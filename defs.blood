@@ -330,7 +330,7 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
     let _ = pack.set_block_state_props(ID_NS, "cable", [
         id_h("down"), id_h("up"), id_h("north"), id_h("south"), id_h("west"), id_h("east"), id_h("facade"),
     ])
-    set_immoveable(mut pack, "cable", content.MBLX_NEIGHBOR_EVENT)
+    set_immoveable(mut pack, "cable", content.MBLX_NEIGHBOR_EVENT | content.MBLX_DYNAMIC_SHAPE)
     add_cable_shapes(mut pack)
 
     add_blk_item(mut pack, mut bid, "variablestore",
@@ -379,7 +379,7 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
             0u16, MC_METAL),
         .Metal, true, 0u32)
     let _ = pack.set_block_state_props(ID_NS, "squeezer", [id_h("axis"), id_h("height")])
-    set_immoveable(mut pack, "squeezer", content.MBLX_STEP_ON_EVENT | content.MBLX_ENTITY_INSIDE_EVENT | content.MBLX_NEIGHBOR_EVENT)
+    set_immoveable(mut pack, "squeezer", content.MBLX_STEP_ON_EVENT | content.MBLX_ENTITY_INSIDE_EVENT | content.MBLX_NEIGHBOR_EVENT | content.MBLX_FALL_ON_EVENT)
     add_squeezer_shapes(mut pack)
 
     add_blk_item(mut pack, mut bid, "drying_basin",
@@ -408,13 +408,17 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
         .Metal, true, 0u32)
     set_immoveable(mut pack, "mechanical_drying_basin", 0u32)
 
-    // Invisible light (15 when lit=true; variable 1..14 integer light property awaits GAP-ID-03).
+    // Invisible light (exact 0..=15 state-driven emission via MBLX_LIGHT_FROM_PROP, gated by STATE_LIT).
     pack.add_block(ID_NS, "invisible_light",
         mk_blk(3.0f32, 3.0f32, 15u8, 0u16, content.RENDER_CUTOUT,
             content.BLK_AIR | content.BLK_REPLACEABLE | content.BLK_NO_COLLISION | content.BLK_NO_SUFFOCATE | content.BLK_SUB_BOX_SHAPE,
             content.STATE_LIT, 0u32))
     let _ = pack.set_block_sound(ID_NS, "invisible_light", .Metal)
     let _ = pack.set_block_state_props(ID_NS, "invisible_light", [id_h("light")])
+    let il_ex: content.BlockExtras = content.block_extras_default()
+    il_ex.flags = content.MBLX_LIGHT_FROM_PROP | content.MBLX_NO_LOOT_TABLE | content.MBLX_PROPAGATES_SKYLIGHT
+    il_ex.push_reaction = content.PUSH_POPPED
+    let _ = pack.set_block_extras(ID_NS, "invisible_light", il_ex)
     let empty_shape: [content.QuarterBox; 0] = []
     set_msh2_all(mut pack, "invisible_light", content.MSH2_STATE_DEFAULT, empty_shape)
     bid += 1u32
@@ -450,6 +454,12 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
     lf_ex.fire_burn = 60u16
     lf_ex.push_reaction = content.PUSH_POPPED
     let _ = pack.set_block_extras(ID_NS, "menril_leaves", lf_ex)
+    // Constant #76B4B8 tint for falling leaf particles (menril_leaves.json has no tintindex so the block texture stays untinted).
+    pack.set_block_tint(ID_NS, "menril_leaves", content.BLOCK_TINT_CONSTANT, 0xFF76_B4B8u32)
+    pack.set_block_anim_particle(
+        ID_NS, "menril_leaves", "minecraft:tinted_leaves", 0.01f32,
+        content.BLOCK_ANIM_PARTICLE_TINT_LEAF | content.BLOCK_ANIM_PARTICLE_BELOW | content.BLOCK_ANIM_PARTICLE_RAIN_DRIP,
+    )
 
     add_blk_item(mut pack, mut bid, "menril_sapling",
         mk_blk(0.0f32, 0.0f32, 0u8, 0u16, content.RENDER_CUTOUT,

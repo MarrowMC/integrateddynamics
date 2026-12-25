@@ -161,25 +161,30 @@ priv fn ms_find_existing(ms: IdMetaStore, raw: [u8], own_only: bool) -> Option<u
     .None
 }
 
-priv fn ms_intern_patch(mut ms: IdMetaStore, patch: component.ComponentPatch) -> u32 {
-    let .Some(raw) = component.encode_patch_checked(patch) else { return 0u32 }
-    if ms_find_existing(ms, raw.view_of(), true) is .Some(ex) { return ex }
+priv fn ms_intern_raw(mut ms: IdMetaStore, raw: [u8]) -> u32 {
+    if raw.is_empty() || raw.len() > 65_536u64 { return 0u32 }
+    if ms_find_existing(ms, raw, true) is .Some(ex) { return ex }
     let span: u32 = ID_META_ID_MAX - ID_META_ID_MIN + 1u32
     let start: u32 = if is_id_meta_id(ms.next_id) { ms.next_id - ID_META_ID_MIN } else { 0u32 }
     let probe: u32 = 0u32
     while probe < 65536u32 {
         let cand: u32 = ID_META_ID_MIN + ((start + probe) % span)
         if !ms.table.contains(cand) {
-            if ms.table.insert_with_id(cand, raw.view_of()) {
+            if ms.table.insert_with_id(cand, raw) {
                 ms.next_id = ID_META_ID_MIN + ((start + probe + 1u32) % span)
                 return cand
             }
-            if ms_find_existing(ms, raw.view_of(), false) is .Some(any_id) { return any_id }
+            if ms_find_existing(ms, raw, true) is .Some(own_id) { return own_id }
             return 0u32
         }
         probe += 1u32
     }
     0u32
+}
+
+priv fn ms_intern_patch(mut ms: IdMetaStore, patch: component.ComponentPatch) -> u32 {
+    let .Some(raw) = component.encode_patch_checked(patch) else { return 0u32 }
+    ms_intern_raw(mut ms, raw.view_of())
 }
 
 /// Interns a `VarFacade` (with `ValueType` `custom_model_data` tint color).
@@ -511,39 +516,58 @@ pub fn export_host_mcp1(meta_id: u32) -> Option<Vec<u8>> needs { marrow.WorldRea
     .Some(buf)
 }
 
-/// Hydrates a host-originated `meta_id` into `ms.table`.
+/// Hydrates a host-originated `meta_id` into a permanent Blood-range (`0xB900_xxxx`) entry in `ms.table`
+/// and records `meta_id -> own_id` in `ms.aliases` so transient JVM handles never collide across reloads.
 pub fn IdMetaStore.hydrate_from_host(mut ms: IdMetaStore, meta_id: u32) needs { marrow.WorldRead } {
-    if meta_id == 0u32 || meta_id == 0xFFFF_FFFFu32 { return }
+    if meta_id == 0u32 || meta_id == marrow.META_ID_INVALID { return }
     let rid: u32 = ms.resolve_id(meta_id)
-    if ms.table.contains(rid) { return }
+    if is_id_meta_id(rid) && ms.table.contains(rid) { return }
     let .Some(raw) = export_host_mcp1(meta_id) else { return }
     if component.decode_patch(raw.view_of()).is_some() {
-        if !ms.table.insert_with_id(meta_id, raw.view_of()) {
-            if ms_find_existing(ms, raw.view_of(), false) is .Some(ex) {
-                let _ = ms.aliases.insert(meta_id, ex)
-            }
+        let own: u32 = ms_intern_raw(mut ms, raw.view_of())
+        if own != 0u32 && own != meta_id {
+            let _ = ms.aliases.insert(meta_id, own)
         }
     }
 }
 
-/// Synchronously interns `meta_id` onto the JVM host via `component_merge(0, raw)` (avoids async race).
+/// Synchronously interns `meta_id` onto the host via `component_merge(0, raw)` or `component_intern`.
+/// Returns `marrow.META_ID_INVALID` when the host rejects interning so callers fail closed and retry.
 pub fn IdMetaStore.sync_to_host(mut ms: IdMetaStore, meta_id: u32) -> u32 needs { marrow.WorldWrite } {
-    if meta_id == 0u32 || meta_id == 0xFFFF_FFFFu32 { return 0u32 }
+    if meta_id == 0u32 { return 0u32 }
+    if meta_id == marrow.META_ID_INVALID { return marrow.META_ID_INVALID }
     let rid: u32 = ms.resolve_id(meta_id)
-    let .Some((_h, raw)) = ms.table.lookup_owned(rid) else { return meta_id }
+    let .Some((_h, raw)) = ms.table.lookup_owned(rid) else {
+        return if rid < component.BLOOD_META_ID_MIN { rid } else { marrow.META_ID_INVALID }
+    }
     let live_id: u32 = marrow.WorldWrite.component_merge(0u32, raw.view_of())
-    if live_id != 0u32 && live_id != 0xFFFF_FFFFu32 {
-        if live_id != rid && !ms.table.contains(live_id) {
-            if !ms.table.insert_with_id(live_id, raw.view_of()) {
-                let _ = ms.aliases.insert(live_id, rid)
-            }
+    if live_id != 0u32 && live_id != marrow.META_ID_INVALID {
+        if live_id != rid {
+            let _ = ms.aliases.insert(live_id, rid)
+        }
+        if is_id_meta_id(rid) && raw.len() <= marrow.CMD_COMPONENT_INTERN_MAX_BYTES {
+            let _ = marrow.WorldWrite.component_intern(rid, raw.view_of())
         }
         return live_id
     }
-    if rid >= component.BLOOD_META_ID_MIN && raw.len() <= marrow.CMD_COMPONENT_INTERN_MAX_BYTES {
-        let _ = marrow.WorldWrite.component_intern(rid, raw.view_of())
+    let own: u32 = if is_id_meta_id(rid) { rid } else { ms_intern_raw(mut ms, raw.view_of()) }
+    if own >= component.BLOOD_META_ID_MIN && raw.len() <= marrow.CMD_COMPONENT_INTERN_MAX_BYTES {
+        if marrow.WorldWrite.component_intern(own, raw.view_of()) {
+            return own
+        }
     }
-    rid
+    marrow.META_ID_INVALID
+}
+
+/// Pins the canonical Blood-range alias of `meta_id` on the host (best-effort, non-blocking).
+pub fn IdMetaStore.pin_to_host(ms: IdMetaStore, meta_id: u32) needs { marrow.WorldWrite } {
+    let rid: u32 = ms.resolve_id(meta_id)
+    if !is_id_meta_id(rid) { return }
+    if ms.table.lookup_by_id(rid) is .Some(raw) {
+        if !raw.is_empty() && raw.len() <= marrow.CMD_COMPONENT_INTERN_MAX_BYTES {
+            let _ = marrow.WorldWrite.component_intern(rid, raw)
+        }
+    }
 }
 
 /// Re-mirrors all persisted Blood-range `meta_id`s on `on_world_load`.
@@ -645,7 +669,7 @@ pub fn encode_world_save(w: IdWorld, ms: IdMetaStore) -> Vec<u8> {
     let mi: u64 = 0u64
     while mi < mids.len() && kept.len() < 16_384u64 {
         if ms.table.lookup_by_id(mids[mi]) is .Some(raw) {
-            if !raw.is_empty() && raw.len() <= 65_536u64 { kept.push(mids[mi]) }
+            if mids[mi] >= component.BLOOD_META_ID_MIN && !raw.is_empty() && raw.len() <= 65_536u64 { kept.push(mids[mi]) }
         }
         mi += 1u64
     }
@@ -756,6 +780,18 @@ pub fn encode_world_save(w: IdWorld, ms: IdMetaStore) -> Vec<u8> {
         b.push_u32_le(hcount)
         b.push_bytes(hb.view_of())
         m += 1u64
+    }
+
+    // Persisted pending_drops retry queue (only written when non-empty to keep v1 blobs minimal).
+    let pd_n: u64 = if w.pending_drops.len() > 4096u64 { 4096u64 } else { w.pending_drops.len() }
+    if pd_n > 0u64 {
+        b.push_u32_le(pd_n.to_u32())
+        let pdi: u64 = 0u64
+        while pdi < pd_n {
+            sw_coord(mut b, w.pending_drops[pdi].pos)
+            sw_stack(mut b, w.pending_drops[pdi].stack, ms)
+            pdi += 1u64
+        }
     }
 
     let crc: u32 = id_crc32(b.view_of())
@@ -947,6 +983,21 @@ pub fn decode_world_save(raw: [u8], cfg: IdConfig) -> Option<(IdWorld, IdMetaSto
         m += 1u64
     }
 
+    if off < body_len {
+        if off + 4u64 > body_len { return .None }
+        let pd_n: u64 = wire.get_u32_le(body, off).to_u64()
+        off += 4u64
+        if pd_n > 4096u64 { return .None }
+        let pdi: u64 = 0u64
+        while pdi < pd_n {
+            let .Some(dp) = sr_coord(body, mut off) else { return .None }
+            let .Some(ds) = sr_stack(body, mut off) else { return .None }
+            if !ds.is_empty() && ds.meta_id != 0xFFFF_FFFFu32 {
+                w.pending_drops.push(PendingDrop { pos: dp, stack: ds })
+            }
+            pdi += 1u64
+        }
+    }
     if off != body_len { return .None }
     w.net_dirty = true
     w.facade_rev += 1u64

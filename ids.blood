@@ -672,6 +672,8 @@ pub struct RegistryCache {
     pub fluid_list: Vec<str>
     /// Entity type hash -> `"ns:path"`.
     pub entities: Map<u64, str>
+    /// Sound event hash -> `"ns:path"`.
+    pub sounds: Map<u64, str>
     /// Biome IDs indexed by raw integer registry ID.
     pub biomes: Vec<str>
 }
@@ -687,6 +689,7 @@ pub fn RegistryCache.new() -> RegistryCache {
         fluids: Map.new<u64, str>(),
         fluid_list: Vec.new<str>(),
         entities: Map.new<u64, str>(),
+        sounds: Map.new<u64, str>(),
         biomes: Vec.new<str>(),
     }
 }
@@ -696,7 +699,7 @@ priv fn rc_read_reg(reg_name: str, mut out_list: Vec<str>, mut out_map: Map<u64,
     let rh: u64 = content.id_hash_full(reg_name)
     let empty: [u8; 0] = []
     let total: i64 = marrow.Data.registry_ids(rh, mut empty)
-    if total <= 0i64 || total > 524_288i64 { return }
+    if total <= 0i64 || total > 1_048_576i64 { return }
     let n: u64 = total.to_u64()
     let buf: Vec<u8> = Vec.with_capacity<u8>(n)
     let k: u64 = 0u64
@@ -727,12 +730,24 @@ priv fn rc_read_reg(reg_name: str, mut out_list: Vec<str>, mut out_map: Map<u64,
 
 /// Populates `RegistryCache` from `marrow.Data.registry_ids` if not yet loaded.
 pub fn RegistryCache.ensure_loaded(mut rc: RegistryCache) needs { marrow.Data } {
-    if rc.loaded && !rc.item_list.is_empty() { return }
+    if rc.loaded && !rc.item_list.is_empty() {
+        if rc.sounds.is_empty() {
+            let tmp_s: Vec<str> = Vec.new<str>()
+            rc_read_reg("minecraft:sound_event", mut tmp_s, mut rc.sounds, true)
+        }
+        if rc.biomes.is_empty() {
+            let tmp_b: Map<u64, str> = Map.new<u64, str>()
+            rc_read_reg("minecraft:worldgen/biome", mut rc.biomes, mut tmp_b, false)
+        }
+        return
+    }
     rc_read_reg("minecraft:item", mut rc.item_list, mut rc.items, true)
     rc_read_reg("minecraft:block", mut rc.block_list, mut rc.blocks, true)
     rc_read_reg("minecraft:fluid", mut rc.fluid_list, mut rc.fluids, true)
     let tmp_e: Vec<str> = Vec.new<str>()
     rc_read_reg("minecraft:entity_type", mut tmp_e, mut rc.entities, true)
+    let tmp_s: Vec<str> = Vec.new<str>()
+    rc_read_reg("minecraft:sound_event", mut tmp_s, mut rc.sounds, true)
     let tmp_b: Map<u64, str> = Map.new<u64, str>()
     rc_read_reg("minecraft:worldgen/biome", mut rc.biomes, mut tmp_b, false)
     if !rc.item_list.is_empty() {
@@ -744,6 +759,15 @@ pub fn RegistryCache.ensure_loaded(mut rc: RegistryCache) needs { marrow.Data } 
 pub fn RegistryCache.item_id(rc: RegistryCache, h: u64) -> str {
     if h == 0u64 { return "" }
     match rc.items.lookup(h) {
+        .Some(s) => s,
+        .None => "",
+    }
+}
+
+/// Resolves a sound event hash to `"ns:path"` (or `""` if unknown).
+pub fn RegistryCache.sound_id(rc: RegistryCache, h: u64) -> str {
+    if h == 0u64 { return "" }
+    match rc.sounds.lookup(h) {
         .Some(s) => s,
         .None => "",
     }

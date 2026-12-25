@@ -960,7 +960,8 @@ priv fn eval_fluid_pure(op: u16, args: Vec<IdValue>, ids: IdCatalog, reg: Regist
         let h: u64 = f.fluid_hash
         let known: bool = h == 0u64 || h == ids.f_water || h == ids.f_lava || h == ids.f_menril_resin || h == ids.f_liquid_chorus
         if !known {
-            return .Some(.Err(.BlockedOnCore { gap: "GAP-ID-09", detail: "third-party fluid metadata" }))
+            // Delegate third-party modded fluids to live eval_world_object_op (Data.fluid_info).
+            return .None
         }
         if op == OP_OBJECT_FLUIDSTACK_BLOCK {
             let bn: str = if h == ids.f_water { "minecraft:water" }
@@ -2106,6 +2107,96 @@ priv fn read_entry_tags(kind: u8, entry_hash: u64, max_list: u64) -> Vec<IdValue
     out
 }
 
+@budget(max_heap_allocs: 0)
+priv fn rarity_name(r: u8) -> str {
+    if r == marrow.ITEM_RARITY_UNCOMMON { "UNCOMMON" }
+    else if r == marrow.ITEM_RARITY_RARE { "RARE" }
+    else if r == marrow.ITEM_RARITY_EPIC { "EPIC" }
+    else { "COMMON" }
+}
+
+priv fn read_tag_entries_vec(kind: u8, tag_hash: u64, max_list: u64) -> Vec<u64> needs { marrow.Data } {
+    let empty: [u64; 0] = []
+    let total: i64 = marrow.Data.tag_entries(kind, tag_hash, mut empty)
+    if total <= 0i64 { return Vec.new<u64>() }
+    let cap0: u64 = if max_list > 4096u64 { 4096u64 } else { max_list }
+    let n: u64 = if total.to_u64() > cap0 { cap0 } else { total.to_u64() }
+    if n == 0u64 { return Vec.new<u64>() }
+    let buf: Vec<u64> = Vec.with_capacity<u64>(n)
+    let k: u64 = 0u64
+    while k < n { buf.push(0u64); k += 1u64 }
+    let got: i64 = marrow.Data.tag_entries(kind, tag_hash, mut buf.view_of_mut())
+    if got <= 0i64 { return Vec.new<u64>() }
+    let used: u64 = if got.to_u64() < n { got.to_u64() } else { n }
+    while buf.len() > used {
+        let _ = try { buf.pop()? } catch { NotFound { .. } => 0u64 }
+    }
+    buf
+}
+
+priv fn is_valid_id_str(s: str) -> bool {
+    let b: [u8] = s
+    if b.is_empty() || b.len() > 256u64 { return false }
+    let i: u64 = 0u64
+    while i < b.len() {
+        let c: u8 = b[i]
+        let ok: bool = (c >= 97u8 && c <= 122u8) || (c >= 48u8 && c <= 57u8)
+            || c == 95u8 || c == 45u8 || c == 46u8 || c == 47u8 || c == 58u8
+        if !ok { return false }
+        i += 1u64
+    }
+    true
+}
+
+priv fn read_tooltip_lines_live(item_hash: u64, meta_id: u32, player_id: u32, max_list: u64) -> Vec<IdValue> needs { marrow.WorldRead } {
+    let out: Vec<IdValue> = Vec.new<IdValue>()
+    if item_hash == 0u64 || meta_id == marrow.META_ID_INVALID { return out }
+    let buf: [u8; 4096] = [0u8; 4096]
+    let got: i64 = marrow.WorldRead.item_tooltip_lines_server(item_hash, meta_id, player_id, true, mut buf)
+    if got <= 0i64 { return out }
+    let used: u64 = if got.to_u64() > 4096u64 { 4096u64 } else { got.to_u64() }
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i <= used && out.len() < max_list {
+        if i == used || buf[i] == 10u8 {
+            if i > start || i < used {
+                let so: Option<str> = try { .Some(std.text.from_utf8_slice(buf[start..i])?) } catch { std.Malformed { .. } => .None }
+                if so is .Some(line) { out.push(.Str { v: move line }) }
+            }
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
+/// Reads a live non-player entity's serialized SNBT via `WorldRead.entity_save_nbt` into an `NbtTag`.
+pub fn read_entity_nbt_live(eid: ai.EntityId) -> NbtTag needs { marrow.WorldRead } {
+    if eid.bits == 0u64 { return .End }
+    let sbuf: [u8; 4096] = [0u8; 4096]
+    let got: i64 = marrow.WorldRead.entity_save_nbt(eid, 0u32, mut sbuf)
+    if got <= 0i64 { return .End }
+    let total: u64 = got.to_u64()
+    if total <= 4096u64 {
+        let so: Option<str> = try { .Some(std.text.from_utf8_slice(sbuf[0u64..total])?) } catch { std.Malformed { .. } => .None }
+        if so is .Some(snbt) {
+            if nbt_parse_snbt(snbt) is .Some(t) { return t }
+        }
+        return .End
+    }
+    if total > marrow.ENTITY_SAVE_SNBT_MAX_BYTES { return .End }
+    let big: Vec<u8> = Vec.with_capacity<u8>(total)
+    let k: u64 = 0u64
+    while k < total { big.push(0u8); k += 1u64 }
+    let got2: i64 = marrow.WorldRead.entity_save_nbt(eid, 0u32, mut big.view_of_mut())
+    if got2 <= 0i64 || got2.to_u64() > total { return .End }
+    let so: Option<str> = try { .Some(std.text.from_utf8_slice(big.view_of()[0u64..got2.to_u64()])?) } catch { std.Malformed { .. } => .None }
+    if so is .Some(snbt) {
+        if nbt_parse_snbt(snbt) is .Some(t) { return t }
+    }
+    .End
+}
+
 /// Evaluates a world-backed `Block`, `ItemStack`, `Entity`, or `FluidStack` operator against live Marrow services.
 pub fn eval_world_object_op(
     op: u16,
@@ -2114,7 +2205,7 @@ pub fn eval_world_object_op(
     reg: RegistryCache,
     meta: IdMetaStore,
     max_list: u64,
-) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.Data } {
+) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
     // Block ops
     if op == OP_OBJECT_BLOCK_OPAQUE {
         let sn: str = match as_block(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
@@ -2163,14 +2254,61 @@ pub fn eval_world_object_op(
         let bh: u64 = if sn.is_empty() { 0u64 } else { content.id_hash_full(block_base_id(sn)) }
         return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: read_entry_tags(marrow.TAG_KIND_BLOCK, bh, max_list) } })
     }
+    if op == OP_OBJECT_BLOCK_BREAKSOUND || op == OP_OBJECT_BLOCK_PLACESOUND || op == OP_OBJECT_BLOCK_STEPSOUND {
+        let sn: str = match as_block(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if sn.is_empty() { return .Ok(.Str { v: "" }) }
+        let .Some(sid) = marrow.WorldRead.block_state_id(sn) else { return .Ok(.Str { v: "" }) }
+        let .Some(bs) = marrow.WorldRead.block_sounds(sid) else { return .Ok(.Str { v: "" }) }
+        let sh: u64 = if op == OP_OBJECT_BLOCK_BREAKSOUND { bs.break_hash }
+            else if op == OP_OBJECT_BLOCK_PLACESOUND { bs.place_hash }
+            else { bs.step_hash }
+        return .Ok(.Str { v: reg.sound_id(sh) })
+    }
+    if op == OP_OBJECT_BLOCK_POSSIBLE_PROPERTIES {
+        let sn: str = match as_block(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if sn.is_empty() { return .Ok(.Nbt { v: .End }) }
+        let .Some(sid) = marrow.WorldRead.block_state_id(sn) else { return .Ok(.Nbt { v: .End }) }
+        let buf: [u8; 8192] = [0u8; 8192]
+        let got: i64 = marrow.WorldRead.block_possible_props(sid, mut buf)
+        if got < 0i64 { return .Ok(.Nbt { v: .End }) }
+        let entries: Vec<NbtEntry> = Vec.new<NbtEntry>()
+        if got > 0i64 {
+            let used: u64 = if got.to_u64() > 8192u64 { 8192u64 } else { got.to_u64() }
+            let so: Option<str> = try { .Some(std.text.from_utf8_slice(buf[0u64..used])?) } catch { std.Malformed { .. } => .None }
+            if so is .Some(txt) {
+                let lines: Vec<str> = txt.split("\n")
+                let li: u64 = 0u64
+                while li < lines.len() {
+                    let ln: str = lines[li].trim()
+                    if !ln.is_empty() {
+                        let kv: Vec<str> = ln.split("=")
+                        if kv.len() == 2u64 && !kv[0u64].is_empty() {
+                            let vals: Vec<str> = kv[1u64].split(",")
+                            let items: Vec<NbtTag> = Vec.with_capacity<NbtTag>(vals.len())
+                            let vi: u64 = 0u64
+                            while vi < vals.len() {
+                                let vs: str = vals[vi].trim()
+                                if !vs.is_empty() { items.push(.Str { v: vs }) }
+                                vi += 1u64
+                            }
+                            entries.push(NbtEntry { key: kv[0u64].trim(), val: .List { items: move items } })
+                        }
+                    }
+                    li += 1u64
+                }
+            }
+        }
+        return .Ok(.Nbt { v: .Compound { entries: move entries } })
+    }
     if op == OP_OBJECT_BLOCK_TAG_STACKS {
         let tn: str = match as_str(args[0u64]) { .Ok(x) => x.trim(), .Err(e) => return .Err(e) }
         let th: u64 = content.id_hash_full(if tn.contains(":") { tn } else { "minecraft:${tn}" })
-        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let hs: Vec<u64> = read_tag_entries_vec(marrow.TAG_KIND_BLOCK, th, max_list)
+        let out: Vec<IdValue> = Vec.with_capacity<IdValue>(hs.len())
         let i: u64 = 0u64
-        while i < reg.block_list.len() && out.len() < max_list {
-            let bh: u64 = content.id_hash_full(reg.block_list[i])
-            if marrow.Data.tag_has(th, resource.key_from_bits(bh)) { out.push(.Block { state_name: reg.block_list[i].clone() }) }
+        while i < hs.len() && out.len() < max_list {
+            let nm: str = reg.block_id(hs[i])
+            if !nm.is_empty() { out.push(.Block { state_name: move nm }) }
             i += 1u64
         }
         return .Ok(.List { v: .Mat { elem_vt: VT_BLOCK, items: move out } })
@@ -2216,16 +2354,74 @@ pub fn eval_world_object_op(
         let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
         return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: read_entry_tags(marrow.TAG_KIND_ITEM, s.item_hash, max_list) } })
     }
+    if op == OP_OBJECT_ITEMSTACK_ISENCHANTABLE || op == OP_OBJECT_ITEMSTACK_REPAIRCOST || op == OP_OBJECT_ITEMSTACK_RARITY {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if s.is_empty() || s.meta_id == marrow.META_ID_INVALID {
+            if op == OP_OBJECT_ITEMSTACK_ISENCHANTABLE { return .Ok(.Bool { v: false }) }
+            if op == OP_OBJECT_ITEMSTACK_REPAIRCOST { return .Ok(.Int { v: 0i32 }) }
+            return .Ok(.Str { v: "" })
+        }
+        let .Some(mx) = marrow.WorldRead.item_meta_ex(s.item_hash, s.meta_id) else {
+            if op == OP_OBJECT_ITEMSTACK_ISENCHANTABLE { return .Ok(.Bool { v: false }) }
+            if op == OP_OBJECT_ITEMSTACK_REPAIRCOST { return .Ok(.Int { v: 0i32 }) }
+            return .Ok(.Str { v: "COMMON" })
+        }
+        if op == OP_OBJECT_ITEMSTACK_ISENCHANTABLE { return .Ok(.Bool { v: mx.enchantable }) }
+        if op == OP_OBJECT_ITEMSTACK_REPAIRCOST { return .Ok(.Int { v: mx.repair_cost }) }
+        return .Ok(.Str { v: rarity_name(mx.rarity) })
+    }
+    if op == OP_OBJECT_ITEMSTACK_STRENGTH_VS_BLOCK {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let sn: str = match as_block(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if s.is_empty() || sn.is_empty() || s.meta_id == marrow.META_ID_INVALID { return .Ok(.Double { v: 0.0f64 }) }
+        let .Some(sid) = marrow.WorldRead.block_state_id(sn) else { return .Ok(.Double { v: 0.0f64 }) }
+        return .Ok(.Double { v: marrow.WorldRead.item_destroy_speed(s.item_hash, s.meta_id, sid).to_f64() })
+    }
+    if op == OP_OBJECT_ITEMSTACK_CAN_HARVEST_BLOCK {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let sn: str = match as_block(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if s.is_empty() || sn.is_empty() || s.meta_id == marrow.META_ID_INVALID { return .Ok(.Bool { v: false }) }
+        let .Some(sid) = marrow.WorldRead.block_state_id(sn) else { return .Ok(.Bool { v: false }) }
+        let mask: u32 = marrow.WorldRead.block_tool_check_for(s.item_hash, s.meta_id, sid)
+        return .Ok(.Bool { v: (mask & marrow.TOOL_CHECK_ITEM_CORRECT) != 0u32 })
+    }
+    if op == OP_OBJECT_ITEMSTACK_FUELBURNTIME || op == OP_OBJECT_ITEMSTACK_CANBURN {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let bt: i32 = if s.is_empty() || s.meta_id == marrow.META_ID_INVALID { 0i32 } else {
+            match marrow.WorldRead.item_fuel_info(0i32, s.item_hash, s.meta_id) {
+                .Some(fi) => if fi.burn_ticks > 0i32 { fi.burn_ticks } else { 0i32 },
+                .None => 0i32,
+            }
+        }
+        if op == OP_OBJECT_ITEMSTACK_CANBURN { return .Ok(.Bool { v: bt > 0i32 }) }
+        return .Ok(.Int { v: bt })
+    }
+    if op == OP_OBJECT_ITEMSTACK_TOOLTIP {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: read_tooltip_lines_live(s.item_hash, s.meta_id, 0u32, max_list) } })
+    }
+    if op == OP_OBJECT_ITEMSTACK_ENTITY_TOOLTIP {
+        let reid: u64 = match as_entity(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let s: IdStack = match as_item(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let is_pl: bool = if reid == 0u64 { false } else {
+            match marrow.WorldRead.entity_get(ai.EntityId { bits: reid }) {
+                .Some(ei) => ei.type_hash == ids.e_player,
+                .None => false,
+            }
+        }
+        if !is_pl { return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: Vec.new<IdValue>() } }) }
+        let pid: u32 = (reid & 0xFFFF_FFFFu64).to_u32()
+        return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: read_tooltip_lines_live(s.item_hash, s.meta_id, pid, max_list) } })
+    }
     if op == OP_OBJECT_ITEMSTACK_TAG_STACKS {
         let tn: str = match as_str(args[0u64]) { .Ok(x) => x.trim(), .Err(e) => return .Err(e) }
         let th: u64 = content.id_hash_full(if tn.contains(":") { tn } else { "minecraft:${tn}" })
-        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let hs: Vec<u64> = read_tag_entries_vec(marrow.TAG_KIND_ITEM, th, max_list)
+        let out: Vec<IdValue> = Vec.with_capacity<IdValue>(hs.len())
         let i: u64 = 0u64
-        while i < reg.item_list.len() && out.len() < max_list {
-            let ih: u64 = content.id_hash_full(reg.item_list[i])
-            if marrow.Data.tag_has(th, resource.key_from_bits(ih)) {
-                out.push(.Item { stack: IdStack.new(ih, 0u32, ids.default_max_stack(ih), 1i64) })
-            }
+        while i < hs.len() && out.len() < max_list {
+            let ih: u64 = hs[i]
+            if ih != 0u64 { out.push(.Item { stack: IdStack.new(ih, 0u32, ids.default_max_stack(ih), 1i64) }) }
             i += 1u64
         }
         return .Ok(.List { v: .Mat { elem_vt: VT_ITEM, items: move out } })
@@ -2273,7 +2469,10 @@ pub fn eval_world_object_op(
             return .Ok(.Nbt { v: .End })
         }
         let tag: NbtTag = meta_to_nbt_live(s.item_hash, s.meta_id)
-        if op == OP_OBJECT_ITEMSTACK_HASDATA { return .Ok(.Bool { v: !(tag is .End) }) }
+        if op == OP_OBJECT_ITEMSTACK_HASDATA {
+            let has: bool = match tag { .Compound { entries } => !entries.is_empty(), .End => false, _ => true }
+            return .Ok(.Bool { v: has })
+        }
         if op == OP_OBJECT_ITEMSTACK_DATA { return .Ok(.Nbt { v: move tag }) }
         if op == OP_OBJECT_ITEMSTACK_DATA_KEYS {
             let out: Vec<IdValue> = Vec.new<IdValue>()
@@ -2287,8 +2486,19 @@ pub fn eval_world_object_op(
         return .Ok(.Nbt { v: match nbt_get(tag, k) { .Some(v) => v, .None => .End } })
     }
     if op == OP_OBJECT_ITEMSTACK_WITH_DATA {
-        // Note: mutating/interning a new DataComponentPatch requires WorldWrite; handled in eval_live_with_write or returns unchanged if read-only.
-        return .Err(.BlockedOnCore { gap: "GAP-ID-06", detail: "with_data in read-only eval" })
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x.trim(), .Err(e) => return .Err(e) }
+        let tag: NbtTag = match args[2u64] { .Nbt { v } => nbt_clone(v), _ => return .Err(.TypeError { msg: "expected NBT" }) }
+        if s.is_empty() || tag is .End { return .Ok(.Item { stack: s }) }
+        if s.meta_id == marrow.META_ID_INVALID { return .Err(.TypeError { msg: "invalid item meta_id" }) }
+        let full_k: str = if k.contains(":") { k } else { "minecraft:${k}" }
+        if !is_valid_id_str(full_k) { return .Err(.TypeError { msg: "invalid component id: ${full_k}" }) }
+        let snbt: str = "{\"${full_k}\":${nbt_to_snbt(tag)}}"
+        let nm: u32 = marrow.WorldWrite.component_intern_snbt(s.meta_id, marrow.SNBT_ITEM_COMPONENTS, snbt)
+        if nm == marrow.META_ID_INVALID {
+            return .Err(.TypeError { msg: "invalid component data for ${full_k}" })
+        }
+        return .Ok(.Item { stack: IdStack.new(s.item_hash, nm, s.max_stack, s.count) })
     }
 
     // Fluid tag/modname ops
@@ -2305,14 +2515,51 @@ pub fn eval_world_object_op(
     if op == OP_OBJECT_FLUIDSTACK_TAG_STACKS {
         let tn: str = match as_str(args[0u64]) { .Ok(x) => x.trim(), .Err(e) => return .Err(e) }
         let th: u64 = content.id_hash_full(if tn.contains(":") { tn } else { "minecraft:${tn}" })
-        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let hs: Vec<u64> = read_tag_entries_vec(marrow.TAG_KIND_FLUID, th, max_list)
+        let out: Vec<IdValue> = Vec.with_capacity<IdValue>(hs.len())
         let i: u64 = 0u64
-        while i < reg.fluid_list.len() && out.len() < max_list {
-            let fh: u64 = content.id_hash_full(reg.fluid_list[i])
-            if marrow.Data.tag_has(th, resource.key_from_bits(fh)) { out.push(.Fluid { stack: FluidStack.new(fh, 1000i64) }) }
+        while i < hs.len() && out.len() < max_list {
+            if hs[i] != 0u64 { out.push(.Fluid { stack: FluidStack.new(hs[i], 1000i64) }) }
             i += 1u64
         }
         return .Ok(.List { v: .Mat { elem_vt: VT_FLUID, items: move out } })
+    }
+    if op == OP_OBJECT_FLUIDSTACK_BLOCK || op == OP_OBJECT_FLUIDSTACK_LIGHT_LEVEL
+        || op == OP_OBJECT_FLUIDSTACK_DENSITY || op == OP_OBJECT_FLUIDSTACK_TEMPERATURE
+        || op == OP_OBJECT_FLUIDSTACK_VISCOSITY || op == OP_OBJECT_FLUIDSTACK_IS_LIGHTER_THAN_AIR
+        || op == OP_OBJECT_FLUIDSTACK_RARITY || op == OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_EMPTY
+        || op == OP_OBJECT_FLUIDSTACK_SOUND_FLUID_VAPORIZE || op == OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_FILL
+        || op == OP_OBJECT_FLUIDSTACK_BUCKET
+    {
+        let f: FluidStack = match as_fluid(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let h: u64 = f.fluid_hash
+        let fi_opt: Option<marrow.FluidInfo> = if h == 0u64 { .None } else { marrow.Data.fluid_info(h) }
+        if op == OP_OBJECT_FLUIDSTACK_BLOCK {
+            let sid: u32 = match fi_opt {
+                .Some(fi) => if fi.block_state_id != 0u32 { fi.block_state_id } else { marrow.WorldRead.fluid_to_block(h) ?? 0u32 },
+                .None => if h == 0u64 { 0u32 } else { marrow.WorldRead.fluid_to_block(h) ?? 0u32 },
+            }
+            return .Ok(.Block { state_name: if sid == 0u32 { "" } else { read_block_state_name(sid) } })
+        }
+        let .Some(fi) = fi_opt else {
+            if op == OP_OBJECT_FLUIDSTACK_IS_LIGHTER_THAN_AIR { return .Ok(.Bool { v: false }) }
+            if op == OP_OBJECT_FLUIDSTACK_BUCKET { return .Ok(.Item { stack: IdStack.empty() }) }
+            if op == OP_OBJECT_FLUIDSTACK_RARITY || op == OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_EMPTY
+                || op == OP_OBJECT_FLUIDSTACK_SOUND_FLUID_VAPORIZE || op == OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_FILL
+            { return .Ok(.Str { v: "" }) }
+            return .Ok(.Int { v: 0i32 })
+        }
+        if op == OP_OBJECT_FLUIDSTACK_LIGHT_LEVEL { return .Ok(.Int { v: fi.luminosity.to_i32() }) }
+        if op == OP_OBJECT_FLUIDSTACK_DENSITY { return .Ok(.Int { v: fi.density }) }
+        if op == OP_OBJECT_FLUIDSTACK_TEMPERATURE { return .Ok(.Int { v: (fi.temp_mk / 1000u32).to_i32() }) }
+        if op == OP_OBJECT_FLUIDSTACK_VISCOSITY { return .Ok(.Int { v: if fi.viscosity > 2147483647u32 { std.i32.MAX } else { fi.viscosity.to_i32() } }) }
+        if op == OP_OBJECT_FLUIDSTACK_IS_LIGHTER_THAN_AIR { return .Ok(.Bool { v: fi.is_gas }) }
+        if op == OP_OBJECT_FLUIDSTACK_RARITY { return .Ok(.Str { v: rarity_name(fi.rarity) }) }
+        if op == OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_EMPTY { return .Ok(.Str { v: reg.sound_id(fi.empty_sound_hash) }) }
+        if op == OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_FILL { return .Ok(.Str { v: reg.sound_id(fi.pickup_sound_hash) }) }
+        if op == OP_OBJECT_FLUIDSTACK_SOUND_FLUID_VAPORIZE { return .Ok(.Str { v: reg.sound_id(fi.vaporize_sound_hash) }) }
+        let bh: u64 = fi.bucket_item_hash
+        return .Ok(.Item { stack: if bh == 0u64 { IdStack.empty() } else { IdStack.new(bh, 0u32, ids.default_max_stack(bh), 1i64) } })
     }
 
     // Entity ops
@@ -2323,7 +2570,8 @@ pub fn eval_world_object_op(
         return .Ok(.Bool { v: match info_opt { .Some(i) => (i.flags & marrow.ENTITY_FLAG_MOB) != 0u32, .None => false } })
     }
     if op == OP_OBJECT_ENTITY_ISANIMAL {
-        return .Ok(.Bool { v: match info_opt { .Some(i) => (i.flags & marrow.ENTITY_FLAG_AGEABLE) != 0u32 && (i.flags & marrow.ENTITY_FLAG_HOSTILE) == 0u32, .None => false } })
+        if raw_eid == 0u64 { return .Ok(.Bool { v: false }) }
+        return .Ok(.Bool { v: match marrow.WorldRead.entity_details(eid) { .Some(d) => (d.flags & marrow.ED_FLAG_IS_ANIMAL) != 0u32, .None => false } })
     }
     if op == OP_OBJECT_ENTITY_ISITEM {
         return .Ok(.Bool { v: match info_opt { .Some(i) => i.type_hash == ids.e_item, .None => false } })
@@ -2332,8 +2580,8 @@ pub fn eval_world_object_op(
         return .Ok(.Bool { v: match info_opt { .Some(i) => i.type_hash == ids.e_player, .None => false } })
     }
     if op == OP_OBJECT_ENTITY_ISMINECART {
-        let nm: str = match info_opt { .Some(i) => reg.entity_id(i.type_hash), .None => "" }
-        return .Ok(.Bool { v: nm.ends_with("minecart") })
+        if raw_eid == 0u64 { return .Ok(.Bool { v: false }) }
+        return .Ok(.Bool { v: match marrow.WorldRead.entity_details(eid) { .Some(d) => (d.flags & marrow.ED_FLAG_IS_MINECART) != 0u32, .None => false } })
     }
     if op == OP_OBJECT_ENTITY_ITEMSTACK || op == OP_OBJECT_ENTITY_HELDITEM_MAIN || op == OP_OBJECT_ITEMFRAME_CONTENTS {
         if raw_eid == 0u64 { return .Ok(.Item { stack: IdStack.empty() }) }
@@ -2358,7 +2606,49 @@ pub fn eval_world_object_op(
         return .Ok(.Bool { v: match info_opt { .Some(i) => (i.flags & marrow.ENTITY_FLAG_ON_FIRE) != 0u32, .None => false } })
     }
     if op == OP_OBJECT_ENTITY_ISWET {
-        return .Ok(.Bool { v: match info_opt { .Some(i) => (i.flags & marrow.ENTITY_FLAG_IN_WATER) != 0u32, .None => false } })
+        if raw_eid == 0u64 { return .Ok(.Bool { v: false }) }
+        return .Ok(.Bool { v: match marrow.WorldRead.entity_details(eid) { .Some(d) => (d.flags & marrow.ED_FLAG_IN_WATER_OR_RAIN) != 0u32, .None => false } })
+    }
+    if op == OP_OBJECT_ENTITY_ISEATING {
+        if raw_eid == 0u64 { return .Ok(.Bool { v: false }) }
+        return .Ok(.Bool { v: match marrow.WorldRead.entity_details(eid) { .Some(d) => (d.flags & marrow.ED_FLAG_USING_ITEM) != 0u32, .None => false } })
+    }
+    if op == OP_OBJECT_ENTITY_ISSHEARABLE {
+        if raw_eid == 0u64 { return .Ok(.Bool { v: false }) }
+        return .Ok(.Bool { v: match marrow.WorldRead.entity_details(eid) { .Some(d) => (d.flags & marrow.ED_FLAG_SHEARABLE) != 0u32, .None => false } })
+    }
+    if op == OP_OBJECT_ENTITY_HURTSOUND || op == OP_OBJECT_ENTITY_DEATHSOUND {
+        if raw_eid == 0u64 { return .Ok(.Str { v: "" }) }
+        let .Some((hh, dh)) = marrow.WorldRead.entity_sounds(eid) else { return .Ok(.Str { v: "" }) }
+        return .Ok(.Str { v: reg.sound_id(if op == OP_OBJECT_ENTITY_HURTSOUND { hh } else { dh }) })
+    }
+    if op == OP_OBJECT_ENTITY_CANBREED {
+        if raw_eid == 0u64 { return .Ok(.Bool { v: false }) }
+        return .Ok(.Bool { v: match marrow.WorldRead.entity_details(eid) {
+            .Some(d) => (d.flags & marrow.ED_FLAG_AGEABLE) != 0u32 && d.age == 0i32,
+            .None => false,
+        } })
+    }
+    if op == OP_OBJECT_ENTITY_ISINLOVE {
+        if raw_eid == 0u64 { return .Ok(.Bool { v: false }) }
+        let is_an: bool = match marrow.WorldRead.entity_details(eid) { .Some(d) => (d.flags & marrow.ED_FLAG_IS_ANIMAL) != 0u32, .None => false }
+        if !is_an { return .Ok(.Bool { v: false }) }
+        let tag: NbtTag = read_entity_nbt_live(eid)
+        let in_love: bool = match nbt_get(tag, "InLove") {
+            .Some(.Int { v }) => v > 0i32,
+            .Some(.Short { v }) => v > 0i16,
+            .Some(.Byte { v }) => v > 0i8,
+            _ => false,
+        }
+        return .Ok(.Bool { v: in_love })
+    }
+    if op == OP_OBJECT_ENTITY_CANBREEDWITH {
+        let s: IdStack = match as_item(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if raw_eid == 0u64 || s.is_empty() || s.meta_id == marrow.META_ID_INVALID { return .Ok(.Bool { v: false }) }
+        return .Ok(.Bool { v: marrow.WorldRead.animal_can_breed_with(eid, s.item_hash, s.meta_id) })
+    }
+    if op == OP_OBJECT_ENTITY_NBT {
+        return .Ok(.Nbt { v: read_entity_nbt_live(eid) })
     }
     if op == OP_OBJECT_ENTITY_ISCROUCHING {
         return .Ok(.Bool { v: match info_opt { .Some(i) => (i.flags & marrow.ENTITY_FLAG_SNEAKING) != 0u32, .None => false } })
@@ -2380,9 +2670,24 @@ pub fn eval_world_object_op(
             if i.type_hash == ids.e_player {
                 let pid: u32 = (raw_eid & 0xFFFF_FFFFu64).to_u32()
                 let s: u16 = 0u16
-                while s < 36u16 {
+                while s < 36u16 && out.len() < max_list {
                     out.push(.Item { stack: sh_to_stack(marrow.WorldRead.player_slot_get(pid, s), ids) })
                     s += 1u16
+                }
+            } else {
+                let start: u32 = 0u32
+                let page: [marrow.StackHandle; 64] = [marrow.stack_handle_empty(); 64]
+                while out.len() < max_list && start < 4096u32 {
+                    let tot: i32 = marrow.WorldRead.entity_container_slots(eid, start, mut page)
+                    if tot <= 0i32 || start >= tot.to_u32() { break }
+                    let rem: u32 = tot.to_u32() - start
+                    let take: u64 = if rem > 64u32 { 64u64 } else { rem.to_u64() }
+                    let k: u64 = 0u64
+                    while k < take && out.len() < max_list {
+                        out.push(.Item { stack: sh_to_stack(page[k], ids) })
+                        k += 1u64
+                    }
+                    start += take.to_u32()
                 }
             }
         }
@@ -2490,6 +2795,7 @@ pub fn sh_to_stack(sh: marrow.StackHandle, ids: IdCatalog) -> IdStack {
     if marrow.stack_handle_is_empty(sh) { return IdStack.empty() }
     let ih: u64 = sh.key.bits
     let mr: u32 = (sh.aux_val & 0xFFFF_FFFFu64).to_u32()
+    if mr == marrow.META_ID_INVALID { return IdStack.empty() }
     IdStack.new(ih, mr, ids.default_max_stack(ih), sh.amount)
 }
 
@@ -2528,16 +2834,29 @@ pub fn read_entity_label(eid: ai.EntityId, reg: RegistryCache) -> str needs { ma
     "entity"
 }
 
-/// Reads an item stack's patched `custom_data` SNBT into an `NbtTag`.
+/// Reads an item stack's full non-transient `DataComponentMap` SNBT via `WorldRead.item_components_snbt` into an `NbtTag`.
 pub fn meta_to_nbt_live(item_hash: u64, meta_id: u32) -> NbtTag needs { marrow.WorldRead } {
-    if meta_id == 0u32 { return .End }
-    let buf: [u8; 4096] = [0u8; 4096]
-    let n: u32 = marrow.WorldRead.item_text_for(item_hash, meta_id, marrow.ITEM_TEXT_CUSTOM_DATA, 0u32, mut buf)
-    if n > 0u32 && n <= 4096u32 {
-        let s: Option<str> = try { .Some(std.text.from_utf8_slice(buf[0u64..n.to_u64()])?) } catch { std.Malformed { .. } => .None }
+    if item_hash == 0u64 || meta_id == marrow.META_ID_INVALID { return .End }
+    let sbuf: [u8; 4096] = [0u8; 4096]
+    let got: i64 = marrow.WorldRead.item_components_snbt(item_hash, meta_id, true, mut sbuf)
+    if got <= 0i64 { return .End }
+    let total: u64 = got.to_u64()
+    if total <= 4096u64 {
+        let s: Option<str> = try { .Some(std.text.from_utf8_slice(sbuf[0u64..total])?) } catch { std.Malformed { .. } => .None }
         if s is .Some(snbt) {
             if nbt_parse_snbt(snbt) is .Some(t) { return t }
         }
+        return .End
+    }
+    if total > marrow.ITEM_COMPONENTS_SNBT_MAX_BYTES { return .End }
+    let big: Vec<u8> = Vec.with_capacity<u8>(total)
+    let k: u64 = 0u64
+    while k < total { big.push(0u8); k += 1u64 }
+    let got2: i64 = marrow.WorldRead.item_components_snbt(item_hash, meta_id, true, mut big.view_of_mut())
+    if got2 <= 0i64 || got2.to_u64() > total { return .End }
+    let s: Option<str> = try { .Some(std.text.from_utf8_slice(big.view_of()[0u64..got2.to_u64()])?) } catch { std.Malformed { .. } => .None }
+    if s is .Some(snbt) {
+        if nbt_parse_snbt(snbt) is .Some(t) { return t }
     }
     .End
 }

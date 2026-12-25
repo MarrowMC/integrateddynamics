@@ -142,7 +142,7 @@ pub fn pb_handle_request(req: marrow.PortIoRequest, mut w: IdWorld, ids: IdCatal
             return false
         }
         if req.op == marrow.PORT_IO_OP_INSERT {
-            if req.resource_hash == 0u64 || req.amount <= 0i64 {
+            if req.resource_hash == 0u64 || req.amount <= 0i64 || req.meta_id == marrow.META_ID_INVALID {
                 let _ = marrow.WorldWrite.port_io_reply(0i64, [])
                 return false
             }

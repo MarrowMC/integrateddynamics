@@ -401,12 +401,16 @@ pub fn rd_resolve_out_item_live(reg: RegistryCache, oid: str) -> u64 needs { mar
     if !oid.starts_with("#") { return content.id_hash_full(oid) }
     let tname: str = oid[1u64..oid.len()].clone()
     let th: u64 = content.id_hash_full(tname)
+    let buf: [u64; 64] = [0u64; 64]
+    let cnt: i64 = marrow.Data.tag_entries(marrow.TAG_KIND_ITEM, th, mut buf)
+    if cnt <= 0i64 { return 0u64 }
+    let n: u64 = if cnt.to_u64() > 64u64 { 64u64 } else { cnt.to_u64() }
     let first_mod: u64 = 0u64
     let i: u64 = 0u64
-    while i < reg.item_list.len() {
-        let nm: str = reg.item_list[i]
-        let ih: u64 = content.id_hash_full(nm)
-        if marrow.Data.tag_has(th, resource.key_from_bits(ih)) {
+    while i < n {
+        let ih: u64 = buf[i]
+        if ih != 0u64 {
+            let nm: str = reg.item_id(ih)
             if nm.starts_with("minecraft:") { return ih }
             if first_mod == 0u64 { first_mod = ih }
         }

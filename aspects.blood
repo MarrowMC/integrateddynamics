@@ -247,29 +247,29 @@ priv fn am_add(mut v: Vec<AspectMeta>, id: u16, pk: u8, w: bool, vt: u8, key: st
 }
 
 priv fn am_fill_0(mut v: Vec<AspectMeta>) {
-    am_add(mut v, 0u16, PART_AUDIO_READER, false, VT_INTEGER, "harp", "Harp Note", "GAP-ID-01", false)
-    am_add(mut v, 1u16, PART_AUDIO_READER, false, VT_INTEGER, "basedrum", "Bass Drum Note", "GAP-ID-01", false)
-    am_add(mut v, 2u16, PART_AUDIO_READER, false, VT_INTEGER, "snare", "Snare Note", "GAP-ID-01", false)
-    am_add(mut v, 3u16, PART_AUDIO_READER, false, VT_INTEGER, "hat", "Hat Note", "GAP-ID-01", false)
-    am_add(mut v, 4u16, PART_AUDIO_READER, false, VT_INTEGER, "bass", "Bass Note", "GAP-ID-01", false)
-    am_add(mut v, 5u16, PART_AUDIO_READER, false, VT_INTEGER, "flute", "Flute Note", "GAP-ID-01", false)
-    am_add(mut v, 6u16, PART_AUDIO_READER, false, VT_INTEGER, "bell", "Bell Note", "GAP-ID-01", false)
-    am_add(mut v, 7u16, PART_AUDIO_READER, false, VT_INTEGER, "guitar", "Guitar Note", "GAP-ID-01", false)
-    am_add(mut v, 8u16, PART_AUDIO_READER, false, VT_INTEGER, "chime", "Chime Note", "GAP-ID-01", false)
-    am_add(mut v, 9u16, PART_AUDIO_READER, false, VT_INTEGER, "xylophone", "Xylophone Note", "GAP-ID-01", false)
-    am_add(mut v, 10u16, PART_AUDIO_READER, false, VT_INTEGER, "iron_xylophone", "Iron Xylophone Note", "GAP-ID-01", false)
-    am_add(mut v, 11u16, PART_AUDIO_READER, false, VT_INTEGER, "cow_bell", "Cow Bell Note", "GAP-ID-01", false)
-    am_add(mut v, 12u16, PART_AUDIO_READER, false, VT_INTEGER, "didgeridoo", "Didgeridoo Note", "GAP-ID-01", false)
-    am_add(mut v, 13u16, PART_AUDIO_READER, false, VT_INTEGER, "bit", "Bit Note", "GAP-ID-01", false)
-    am_add(mut v, 14u16, PART_AUDIO_READER, false, VT_INTEGER, "banjo", "Banjo Note", "GAP-ID-01", false)
-    am_add(mut v, 15u16, PART_AUDIO_READER, false, VT_INTEGER, "pling", "Pling Note", "GAP-ID-01", false)
-    am_add(mut v, 16u16, PART_AUDIO_READER, false, VT_INTEGER, "zombie", "Zombie Note", "GAP-ID-01", false)
-    am_add(mut v, 17u16, PART_AUDIO_READER, false, VT_INTEGER, "skeleton", "Skeleton Note", "GAP-ID-01", false)
-    am_add(mut v, 18u16, PART_AUDIO_READER, false, VT_INTEGER, "creeper", "Creeper Note", "GAP-ID-01", false)
-    am_add(mut v, 19u16, PART_AUDIO_READER, false, VT_INTEGER, "dragon", "Dragon Note", "GAP-ID-01", false)
-    am_add(mut v, 20u16, PART_AUDIO_READER, false, VT_INTEGER, "wither_skeleton", "Wither Skeleton Note", "GAP-ID-01", false)
-    am_add(mut v, 21u16, PART_AUDIO_READER, false, VT_INTEGER, "piglin", "Piglin Note", "GAP-ID-01", false)
-    am_add(mut v, 22u16, PART_AUDIO_READER, false, VT_INTEGER, "custom_head", "Custom Head Note", "GAP-ID-01", false)
+    am_add(mut v, 0u16, PART_AUDIO_READER, false, VT_INTEGER, "harp", "Harp Note", "", false)
+    am_add(mut v, 1u16, PART_AUDIO_READER, false, VT_INTEGER, "basedrum", "Bass Drum Note", "", false)
+    am_add(mut v, 2u16, PART_AUDIO_READER, false, VT_INTEGER, "snare", "Snare Note", "", false)
+    am_add(mut v, 3u16, PART_AUDIO_READER, false, VT_INTEGER, "hat", "Hat Note", "", false)
+    am_add(mut v, 4u16, PART_AUDIO_READER, false, VT_INTEGER, "bass", "Bass Note", "", false)
+    am_add(mut v, 5u16, PART_AUDIO_READER, false, VT_INTEGER, "flute", "Flute Note", "", false)
+    am_add(mut v, 6u16, PART_AUDIO_READER, false, VT_INTEGER, "bell", "Bell Note", "", false)
+    am_add(mut v, 7u16, PART_AUDIO_READER, false, VT_INTEGER, "guitar", "Guitar Note", "", false)
+    am_add(mut v, 8u16, PART_AUDIO_READER, false, VT_INTEGER, "chime", "Chime Note", "", false)
+    am_add(mut v, 9u16, PART_AUDIO_READER, false, VT_INTEGER, "xylophone", "Xylophone Note", "", false)
+    am_add(mut v, 10u16, PART_AUDIO_READER, false, VT_INTEGER, "iron_xylophone", "Iron Xylophone Note", "", false)
+    am_add(mut v, 11u16, PART_AUDIO_READER, false, VT_INTEGER, "cow_bell", "Cow Bell Note", "", false)
+    am_add(mut v, 12u16, PART_AUDIO_READER, false, VT_INTEGER, "didgeridoo", "Didgeridoo Note", "", false)
+    am_add(mut v, 13u16, PART_AUDIO_READER, false, VT_INTEGER, "bit", "Bit Note", "", false)
+    am_add(mut v, 14u16, PART_AUDIO_READER, false, VT_INTEGER, "banjo", "Banjo Note", "", false)
+    am_add(mut v, 15u16, PART_AUDIO_READER, false, VT_INTEGER, "pling", "Pling Note", "", false)
+    am_add(mut v, 16u16, PART_AUDIO_READER, false, VT_INTEGER, "zombie", "Zombie Note", "", false)
+    am_add(mut v, 17u16, PART_AUDIO_READER, false, VT_INTEGER, "skeleton", "Skeleton Note", "", false)
+    am_add(mut v, 18u16, PART_AUDIO_READER, false, VT_INTEGER, "creeper", "Creeper Note", "", false)
+    am_add(mut v, 19u16, PART_AUDIO_READER, false, VT_INTEGER, "dragon", "Dragon Note", "", false)
+    am_add(mut v, 20u16, PART_AUDIO_READER, false, VT_INTEGER, "wither_skeleton", "Wither Skeleton Note", "", false)
+    am_add(mut v, 21u16, PART_AUDIO_READER, false, VT_INTEGER, "piglin", "Piglin Note", "", false)
+    am_add(mut v, 22u16, PART_AUDIO_READER, false, VT_INTEGER, "custom_head", "Custom Head Note", "", false)
     am_add(mut v, 23u16, PART_BLOCK_READER, false, VT_BOOLEAN, "block", "Is Block", "", false)
     am_add(mut v, 24u16, PART_BLOCK_READER, false, VT_STRING, "dimension", "Dimension", "", false)
     am_add(mut v, 25u16, PART_BLOCK_READER, false, VT_INTEGER, "posx", "Position X", "", false)
@@ -286,8 +286,8 @@ priv fn am_fill_0(mut v: Vec<AspectMeta>) {
     am_add(mut v, 36u16, PART_ENTITY_READER, false, VT_ITEM, "itemframecontents", "Frame Item", "", false)
     am_add(mut v, 37u16, PART_EXTRADIM_READER, false, VT_INTEGER, "random", "Random", "", false)
     am_add(mut v, 38u16, PART_EXTRADIM_READER, false, VT_INTEGER, "playercount", "Player Count", "", false)
-    am_add(mut v, 39u16, PART_EXTRADIM_READER, false, VT_INTEGER, "ticktime", "Tick Time", "GAP-ID-05", false)
-    am_add(mut v, 40u16, PART_EXTRADIM_READER, false, VT_DOUBLE, "tps", "TPS", "GAP-ID-05", false)
+    am_add(mut v, 39u16, PART_EXTRADIM_READER, false, VT_INTEGER, "ticktime", "Tick Time", "", false)
+    am_add(mut v, 40u16, PART_EXTRADIM_READER, false, VT_DOUBLE, "tps", "TPS", "", false)
     am_add(mut v, 41u16, PART_EXTRADIM_READER, false, VT_LIST, "players", "All Players", "", false)
     am_add(mut v, 42u16, PART_FLUID_READER, false, VT_BOOLEAN, "full", "Tank Full", "", false)
     am_add(mut v, 43u16, PART_FLUID_READER, false, VT_BOOLEAN, "empty", "Tank Empty", "", false)
@@ -354,20 +354,20 @@ priv fn am_fill_1(mut v: Vec<AspectMeta>) {
     am_add(mut v, 101u16, PART_REDSTONE_READER, false, VT_BOOLEAN, "high", "High (15)", "", false)
     am_add(mut v, 102u16, PART_REDSTONE_READER, false, VT_BOOLEAN, "clock", "Clock", "", true)
     am_add(mut v, 103u16, PART_REDSTONE_READER, false, VT_INTEGER, "value", "Redstone Value", "", false)
-    am_add(mut v, 104u16, PART_REDSTONE_READER, false, VT_INTEGER, "comparator", "Comparator", "GAP-ID-02", false)
+    am_add(mut v, 104u16, PART_REDSTONE_READER, false, VT_INTEGER, "comparator", "Comparator", "", false)
     am_add(mut v, 105u16, PART_WORLD_READER, false, VT_BOOLEAN, "clear", "Weather Clear", "", false)
     am_add(mut v, 106u16, PART_WORLD_READER, false, VT_BOOLEAN, "raining", "Raining", "", false)
     am_add(mut v, 107u16, PART_WORLD_READER, false, VT_BOOLEAN, "thunder", "Thundering", "", false)
     am_add(mut v, 108u16, PART_WORLD_READER, false, VT_BOOLEAN, "isday", "Is Day", "", false)
     am_add(mut v, 109u16, PART_WORLD_READER, false, VT_BOOLEAN, "isnight", "Is Night", "", false)
-    am_add(mut v, 110u16, PART_WORLD_READER, false, VT_INTEGER, "raincountdown", "Rain Countdown", "GAP-ID-05", false)
-    am_add(mut v, 111u16, PART_WORLD_READER, false, VT_INTEGER, "ticktime", "Tick Time", "GAP-ID-05", false)
+    am_add(mut v, 110u16, PART_WORLD_READER, false, VT_INTEGER, "raincountdown", "Rain Countdown", "", false)
+    am_add(mut v, 111u16, PART_WORLD_READER, false, VT_INTEGER, "ticktime", "Tick Time", "", false)
     am_add(mut v, 112u16, PART_WORLD_READER, false, VT_INTEGER, "daytime", "Day Time", "", false)
     am_add(mut v, 113u16, PART_WORLD_READER, false, VT_INTEGER, "lightlevel", "Light Level", "", false)
-    am_add(mut v, 114u16, PART_WORLD_READER, false, VT_DOUBLE, "tps", "TPS", "GAP-ID-05", false)
+    am_add(mut v, 114u16, PART_WORLD_READER, false, VT_DOUBLE, "tps", "TPS", "", false)
     am_add(mut v, 115u16, PART_WORLD_READER, false, VT_LONG, "time", "Time", "", false)
     am_add(mut v, 116u16, PART_WORLD_READER, false, VT_LONG, "totaltime", "Total Time", "", false)
-    am_add(mut v, 117u16, PART_WORLD_READER, false, VT_STRING, "worldname", "World Name", "GAP-ID-05", false)
+    am_add(mut v, 117u16, PART_WORLD_READER, false, VT_STRING, "worldname", "World Name", "", false)
     am_add(mut v, 118u16, PART_WORLD_READER, false, VT_LIST, "players", "Dim Players", "", false)
     am_add(mut v, 119u16, PART_AUDIO_WRITER, true, VT_INTEGER, "harp", "Harp Note", "", true)
     am_add(mut v, 120u16, PART_AUDIO_WRITER, true, VT_INTEGER, "basedrum", "Bass Drum Note", "", true)
@@ -393,19 +393,19 @@ priv fn am_fill_1(mut v: Vec<AspectMeta>) {
     am_add(mut v, 140u16, PART_AUDIO_WRITER, true, VT_INTEGER, "piglin", "Piglin Note", "", true)
     am_add(mut v, 141u16, PART_AUDIO_WRITER, true, VT_INTEGER, "custom_head", "Custom Head Note", "", true)
     am_add(mut v, 142u16, PART_AUDIO_WRITER, true, VT_STRING, "sound", "Play Sound", "", true)
-    am_add(mut v, 143u16, PART_AUDIO_WRITER, true, VT_STRING, "text", "Speak Text", "GAP-ID-08", true)
+    am_add(mut v, 143u16, PART_AUDIO_WRITER, true, VT_STRING, "text", "Speak Text", "", true)
     am_add(mut v, 144u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "angry_villager", "Angry Villager", "", true)
     am_add(mut v, 145u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "bubble", "Bubble", "", true)
     am_add(mut v, 146u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "cloud", "Cloud", "", true)
     am_add(mut v, 147u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "crit", "Crit", "", true)
     am_add(mut v, 148u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "damage_indicator", "Damage Indicator", "", true)
-    am_add(mut v, 149u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dragon_breath", "Dragon Breath", "GAP-ID-07", true)
+    am_add(mut v, 149u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dragon_breath", "Dragon Breath", "", true)
     am_add(mut v, 150u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dripping_lava", "Dripping Lava", "", true)
     am_add(mut v, 151u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "falling_lava", "Falling Lava", "", true)
     am_add(mut v, 152u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "landing_lava", "Landing Lava", "", true)
     am_add(mut v, 153u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dripping_water", "Dripping Water", "", true)
     am_add(mut v, 154u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "falling_water", "Falling Water", "", true)
-    am_add(mut v, 155u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "effect", "Effect", "GAP-ID-07", true)
+    am_add(mut v, 155u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "effect", "Effect", "", true)
     am_add(mut v, 156u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "elder_guardian", "Elder Guardian", "", true)
     am_add(mut v, 157u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "enchanted_hit", "Enchanted Hit", "", true)
     am_add(mut v, 158u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "enchant", "Enchant", "", true)
@@ -424,7 +424,7 @@ priv fn am_fill_1(mut v: Vec<AspectMeta>) {
     am_add(mut v, 171u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "happy_villager", "Happy Villager", "", true)
     am_add(mut v, 172u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "composter", "Composter", "", true)
     am_add(mut v, 173u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "heart", "Heart", "", true)
-    am_add(mut v, 174u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "instant_effect", "Instant Effect", "GAP-ID-07", true)
+    am_add(mut v, 174u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "instant_effect", "Instant Effect", "", true)
     am_add(mut v, 175u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "item_slime", "Item Slime", "", true)
     am_add(mut v, 176u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "item_snowball", "Item Snowball", "", true)
     am_add(mut v, 177u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "large_smoke", "Large Smoke", "", true)
@@ -532,6 +532,156 @@ pub fn instrument_sound_id(idx: u8) -> str {
         21u8 => "minecraft:block.note_block.imitate.piglin",
         _ => "minecraft:block.note_block.harp",
     }
+}
+
+/// Maps `xxh64(NoteBlockInstrument.getSerializedName(), 0)` to the upstream `0..23` Audio Reader index.
+/// Using the serialized name hash stays immune to the 4 copper `TRUMPET*` ordinals added in MC `26.4.1`.
+pub fn note_instrument_from_hash(h: u64) -> Option<u8> {
+    if h == 0u64 { return .None }
+    let names: [str; 23] = [
+        "harp", "basedrum", "snare", "hat", "bass", "flute", "bell", "guitar",
+        "chime", "xylophone", "iron_xylophone", "cow_bell", "didgeridoo", "bit",
+        "banjo", "pling", "zombie", "skeleton", "creeper", "dragon",
+        "wither_skeleton", "piglin", "custom_head",
+    ]
+    let i: u64 = 0u64
+    while i < 23u64 {
+        if std.hash.xxh64(names[i], 0u64) == h { return .Some(i.to_u8()) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Strips ASCII control characters and truncates to `marrow.NARRATE_MAX_BYTES` (`256`) on a UTF-8 boundary.
+pub fn sanitize_narrate_text(s: str) -> str {
+    let raw: [u8] = s
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(if raw.len() > 256u64 { 256u64 } else { raw.len() })
+    let i: u64 = 0u64
+    while i < raw.len() && out.len() < marrow.NARRATE_MAX_BYTES {
+        let c: u8 = raw[i]
+        if c >= 32u8 && c != 127u8 { out.push_byte(c) }
+        else if c == 9u8 || c == 10u8 || c == 13u8 { out.push_byte(32u8) }
+        i += 1u64
+    }
+    let v: Vec<u8> = std.bytes.Bytes.into_vec(move out)
+    let len: u64 = v.len()
+    while len > 0u64 {
+        let so: Option<str> = try { .Some(std.text.from_utf8_slice(v.view_of()[0u64..len])?) } catch { std.Malformed { .. } => .None }
+        if so is .Some(ok) { return ok.trim() }
+        len -= 1u64
+    }
+    ""
+}
+
+priv fn telemetry_ticktime_ms(avg_ns: i64) -> i32 {
+    if avg_ns <= 0i64 { return 0i32 }
+    let ms: i64 = (avg_ns + 500_000i64) / 1_000_000i64
+    if ms > 2147483647i64 { std.i32.MAX } else { ms.to_i32() }
+}
+
+priv fn telemetry_tps(avg_ns: i64) -> f64 {
+    if avg_ns <= 50_000_000i64 { return 20.0f64 }
+    let ms: f64 = avg_ns.to_f64() / 1_000_000.0f64
+    let t: f64 = 1000.0f64 / ms
+    if t > 20.0f64 { 20.0f64 } else { t }
+}
+
+// 0 = none, 1 = furnace, 2 = blast_furnace, 3 = smoker, 4 = campfire, 5 = crafting_table, 6 = stonecutter.
+priv fn vanilla_recipe_station(state_name: str) -> u8 {
+    let b: str = block_base_id(state_name)
+    if b == "minecraft:furnace" { 1u8 }
+    else if b == "minecraft:blast_furnace" { 2u8 }
+    else if b == "minecraft:smoker" { 3u8 }
+    else if b == "minecraft:campfire" || b == "minecraft:soul_campfire" { 4u8 }
+    else if b == "minecraft:crafting_table" { 5u8 }
+    else if b == "minecraft:stonecutter" { 6u8 }
+    else { 0u8 }
+}
+
+priv fn mk_single_item_recipe(inp: IdStack, out_s: IdStack) -> RecipeVal {
+    let ig_in: IngredientsVal = IngredientsVal.empty()
+    if !inp.is_empty() { ig_in.items.push(inp) }
+    let ig_out: IngredientsVal = IngredientsVal.empty()
+    if !out_s.is_empty() { ig_out.items.push(out_s) }
+    RecipeVal { present: true, input: move ig_in, output: move ig_out }
+}
+
+priv fn vanilla_station_recipes_live(dim: i32, st_kind: u8, reg: RegistryCache, ids: IdCatalog) -> Vec<RecipeVal> needs { marrow.WorldRead } {
+    let out: Vec<RecipeVal> = Vec.new<RecipeVal>()
+    if st_kind >= 1u8 && st_kind <= 4u8 {
+        let ck: u8 = st_kind - 1u8
+        let i: u64 = 0u64
+        while i < reg.item_list.len() && out.len() < 128u64 {
+            let ih: u64 = content.id_hash_full(reg.item_list[i])
+            if marrow.WorldRead.match_cooking(dim, ck, ih, 0u32) is .Some(cm) {
+                let rs: IdStack = sh_to_stack(cm.result, ids)
+                if !rs.is_empty() {
+                    out.push(mk_single_item_recipe(IdStack.new(ih, 0u32, ids.default_max_stack(ih), 1i64), rs))
+                }
+            }
+            i += 1u64
+        }
+    } else if st_kind == 6u8 {
+        let sbuf: [marrow.StackHandle; 16] = [marrow.stack_handle_empty(); 16]
+        let i: u64 = 0u64
+        while i < reg.item_list.len() && out.len() < 128u64 {
+            let ih: u64 = content.id_hash_full(reg.item_list[i])
+            let cnt: u32 = marrow.WorldRead.match_stonecutting(dim, ih, 0u32, 0u32, mut sbuf)
+            let take: u64 = if cnt > 16u32 { 16u64 } else { cnt.to_u64() }
+            let k: u64 = 0u64
+            while k < take && out.len() < 128u64 {
+                let rs: IdStack = sh_to_stack(sbuf[k], ids)
+                if !rs.is_empty() {
+                    out.push(mk_single_item_recipe(IdStack.new(ih, 0u32, ids.default_max_stack(ih), 1i64), rs))
+                }
+                k += 1u64
+            }
+            i += 1u64
+        }
+    }
+    out
+}
+
+priv fn vanilla_station_match_input(dim: i32, st_kind: u8, q: IngredientsVal, ids: IdCatalog) -> Vec<RecipeVal> needs { marrow.WorldRead } {
+    let out: Vec<RecipeVal> = Vec.new<RecipeVal>()
+    if q.items.is_empty() { return out }
+    if st_kind >= 1u8 && st_kind <= 4u8 {
+        let inp: IdStack = q.items[0u64]
+        if !inp.is_empty() && inp.meta_id != marrow.META_ID_INVALID {
+            if marrow.WorldRead.match_cooking(dim, st_kind - 1u8, inp.item_hash, inp.meta_id) is .Some(cm) {
+                let rs: IdStack = sh_to_stack(cm.result, ids)
+                if !rs.is_empty() { out.push(mk_single_item_recipe(IdStack.new(inp.item_hash, inp.meta_id, inp.max_stack, 1i64), rs)) }
+            }
+        }
+    } else if st_kind == 5u8 {
+        let grid: [marrow.StackHandle; 9] = [marrow.stack_handle_empty(); 9]
+        let rem: [marrow.StackHandle; 9] = [marrow.stack_handle_empty(); 9]
+        let i: u64 = 0u64
+        while i < q.items.len() && i < 9u64 {
+            grid[i] = stack_to_sh(q.items[i])
+            i += 1u64
+        }
+        let res: IdStack = sh_to_stack(marrow.WorldRead.match_crafting(dim, 3u8, 3u8, grid, mut rem), ids)
+        if !res.is_empty() {
+            let ig_out: IngredientsVal = IngredientsVal.empty()
+            ig_out.items.push(res)
+            out.push(RecipeVal { present: true, input: ing_clone(q), output: move ig_out })
+        }
+    } else if st_kind == 6u8 {
+        let inp: IdStack = q.items[0u64]
+        if !inp.is_empty() && inp.meta_id != marrow.META_ID_INVALID {
+            let sbuf: [marrow.StackHandle; 32] = [marrow.stack_handle_empty(); 32]
+            let cnt: u32 = marrow.WorldRead.match_stonecutting(dim, inp.item_hash, inp.meta_id, 0u32, mut sbuf)
+            let take: u64 = if cnt > 32u32 { 32u64 } else { cnt.to_u64() }
+            let k: u64 = 0u64
+            while k < take {
+                let rs: IdStack = sh_to_stack(sbuf[k], ids)
+                if !rs.is_empty() { out.push(mk_single_item_recipe(IdStack.new(inp.item_hash, inp.meta_id, inp.max_stack, 1i64), rs)) }
+                k += 1u64
+            }
+        }
+    }
+    out
 }
 
 /// Computes vanilla `NoteBlock.getPitchFromNote(note)` = `2^((note - 12) / 12)`.
@@ -643,8 +793,7 @@ pub fn read_aspect_live(
 ) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.Data } {
     let (tp, ts): (BlockCoord, u8) = part_target(cable_pos, face, settings)
 
-    // 0..22: Audio Reader (23 instruments). Vanilla NoteBlock play events await GAP-ID-01;
-    // notes emitted by an adjacent Audio Writer are captured in `w.notes_prev`.
+    // 0..22: Audio Reader (23 instruments). Captures vanilla BEV_NOTE_BLOCK_PLAY and Audio Writer notes.
     if aspect_id < 23u16 {
         let inst: u8 = aspect_id.to_u8()
         let i: u64 = 0u64
@@ -775,7 +924,10 @@ pub fn read_aspect_live(
         return .Ok(.List { v: .Mat { elem_vt: VT_ENTITY, items: move out } })
     }
     if aspect_id == AR_ED_TICKTIME || aspect_id == AR_ED_TPS {
-        return .Err(.BlockedOnCore { gap: "GAP-ID-05", detail: "server tick time / TPS" })
+        let nbuf: [u8; 0] = []
+        let avg_ns: i64 = match marrow.WorldRead.world_telemetry(tp.dim, mut nbuf) { .Some(t) => t.avg_tick_time_ns, .None => 0i64 }
+        if aspect_id == AR_ED_TICKTIME { return .Ok(.Int { v: telemetry_ticktime_ms(avg_ns) }) }
+        return .Ok(.Double { v: telemetry_tps(avg_ns) })
     }
 
     // 42..55: Fluid Reader (14)
@@ -787,7 +939,18 @@ pub fn read_aspect_live(
                 else if sn.starts_with("minecraft:lava") { ids.f_lava }
                 else if sn.starts_with("integrateddynamics:block_menril_resin") { ids.f_menril_resin }
                 else if sn.starts_with("integrateddynamics:block_liquid_chorus") { ids.f_liquid_chorus }
-                else { 0u64 }
+                else if sid != 0u32 {
+                    let found_f: u64 = 0u64
+                    let fi_i: u64 = 0u64
+                    while fi_i < reg.fluid_list.len() {
+                        let cand: u64 = content.id_hash_full(reg.fluid_list[fi_i])
+                        if marrow.Data.fluid_info(cand) is .Some(fi) {
+                            if fi.block_state_id == sid { found_f = cand; break }
+                        }
+                        fi_i += 1u64
+                    }
+                    found_f
+                } else { 0u64 }
             return .Ok(.Fluid { stack: if fh == 0u64 { FluidStack.empty() } else { FluidStack.new(fh, 1000i64) } })
         }
         let (app, tanks): (bool, Vec<(FluidStack, i64)>) = query_fluids_at(w, tp, ts)
@@ -904,22 +1067,24 @@ pub fn read_aspect_live(
             }
             return .Ok(.Double { v: if act { 2000.0f64 } else { 20.0f64 } })
         }
-        // Recipe handler aspects (own ID machines work; vanilla furnace/crafting table lookup awaits GAP-ART-06)
+        // Recipe handler aspects (own ID machines + vanilla furnace/blast/smoker/campfire/crafting_table/stonecutter).
+        let vrs: u8 = if own_m.is_some() { 0u8 } else { vanilla_recipe_station(read_block_state_name(marrow.WorldRead.get_block(tp.dim, tp.x, tp.y, tp.z))) }
         let is_rh: bool = match own_m {
             .Some(mi) => {
                 let k: MachineKind = w.machines[mi].kind
                 k == .Squeezer || k == .MechSqueezer || k == .DryingBasin || k == .MechDryingBasin
             }
-            .None => false,
+            .None => vrs != 0u8,
         }
         if aspect_id == AR_MACH_ISRECIPE { return .Ok(.Bool { v: is_rh }) }
         if aspect_id == AR_MACH_RECIPES {
             let out: Vec<IdValue> = Vec.new<IdValue>()
-            if own_m is .Some(mi) {
-                let rv: Vec<RecipeVal> = machine_recipes_as_vals(w.machines[mi].kind, recs, ids)
-                let i: u64 = 0u64
-                while i < rv.len() { out.push(.Recipe { v: recipe_clone(rv[i]) }); i += 1u64 }
+            let rv: Vec<RecipeVal> = match own_m {
+                .Some(mi) => machine_recipes_as_vals(w.machines[mi].kind, recs, ids),
+                .None => if vrs != 0u8 { vanilla_station_recipes_live(tp.dim, vrs, reg, ids) } else { Vec.new<RecipeVal>() },
             }
+            let i: u64 = 0u64
+            while i < rv.len() { out.push(.Recipe { v: recipe_clone(rv[i]) }); i += 1u64 }
             return .Ok(.List { v: .Mat { elem_vt: VT_RECIPE, items: move out } })
         }
         let mode: u8 = (aspect_id - AR_MACH_OP_OUT).to_u8()
@@ -953,7 +1118,7 @@ pub fn read_aspect_live(
             return .Ok(.Bool { v: ((server_tick.to_i64() + off) % len) == 0i64 })
         }
         if aspect_id == AR_RS_COMPARATOR {
-            return .Err(.BlockedOnCore { gap: "GAP-ID-02", detail: "comparator analog output read" })
+            return .Ok(.Int { v: marrow.WorldRead.comparator_signal(tp.dim, tp.x, tp.y, tp.z, ts).to_i32() })
         }
         let (wk, st): (u8, u8) = marrow.WorldRead.redstone_signal(tp.dim, tp.x, tp.y, tp.z, ts)
         let lvl: i32 = (if wk > st { wk } else { st }).to_i32()
@@ -974,8 +1139,16 @@ pub fn read_aspect_live(
     if aspect_id == AR_WORLD_THUNDER { return .Ok(.Bool { v: wi.thunder > 0.2f32 }) }
     if aspect_id == AR_WORLD_ISDAY { return .Ok(.Bool { v: dt < 13000i64 || dt > 23000i64 }) }
     if aspect_id == AR_WORLD_ISNIGHT { return .Ok(.Bool { v: dt >= 13000i64 && dt <= 23000i64 }) }
-    if aspect_id == AR_WORLD_RAINCOUNT { return .Err(.BlockedOnCore { gap: "GAP-ID-05", detail: "weather rain countdown" }) }
-    if aspect_id == AR_WORLD_TICKTIME || aspect_id == AR_WORLD_TPS { return .Err(.BlockedOnCore { gap: "GAP-ID-05", detail: "dimension tick time / TPS" }) }
+    if aspect_id == AR_WORLD_RAINCOUNT || aspect_id == AR_WORLD_TICKTIME || aspect_id == AR_WORLD_TPS {
+        let nbuf: [u8; 0] = []
+        let wt_opt: Option<marrow.WorldTelemetry> = marrow.WorldRead.world_telemetry(tp.dim, mut nbuf)
+        if aspect_id == AR_WORLD_RAINCOUNT {
+            return .Ok(.Int { v: match wt_opt { .Some(t) => if t.clear_weather_time > 0i32 { t.clear_weather_time } else { t.rain_time }, .None => 0i32 } })
+        }
+        let avg_ns: i64 = match wt_opt { .Some(t) => t.avg_tick_time_ns, .None => 0i64 }
+        if aspect_id == AR_WORLD_TICKTIME { return .Ok(.Int { v: telemetry_ticktime_ms(avg_ns) }) }
+        return .Ok(.Double { v: telemetry_tps(avg_ns) })
+    }
     if aspect_id == AR_WORLD_DAYTIME { return .Ok(.Int { v: dt.to_i32() }) }
     if aspect_id == AR_WORLD_LIGHT {
         let (bl, sl): (u8, u8) = marrow.WorldRead.light_at(tp.dim, tp.x, tp.y, tp.z)
@@ -983,7 +1156,13 @@ pub fn read_aspect_live(
     }
     if aspect_id == AR_WORLD_TIME { return .Ok(.Long { v: wi.day_time }) }
     if aspect_id == AR_WORLD_TOTALTIME { return .Ok(.Long { v: wi.game_time }) }
-    if aspect_id == AR_WORLD_NAME { return .Err(.BlockedOnCore { gap: "GAP-ID-05", detail: "world level name" }) }
+    if aspect_id == AR_WORLD_NAME {
+        let nbuf: [u8; 256] = [0u8; 256]
+        let .Some(t) = marrow.WorldRead.world_telemetry(tp.dim, mut nbuf) else { return .Ok(.Str { v: "" }) }
+        let used: u64 = if t.name_len.to_u64() > 256u64 { 256u64 } else { t.name_len.to_u64() }
+        let nm: str = try { std.text.from_utf8_slice(nbuf[0u64..used])? } catch { std.Malformed { .. } => "" }
+        return .Ok(.Str { v: move nm })
+    }
     if aspect_id == AR_WORLD_PLAYERS {
         let pbuf: [u32; 64] = [0u32; 64]
         let n: u32 = marrow.WorldRead.player_list(mut pbuf)
@@ -1010,6 +1189,7 @@ pub fn write_aspect_live(
     face: u8,
     mut ps: PartSlot,
     mut notes_curr: Vec<NoteEvent>,
+    mut narrations: Vec<NarrateReq>,
     cat: Vec<AspectMeta>,
 ) -> Result<(), EvalError> needs { marrow.WorldWrite } {
     let props: AspectProps = ps.get_props(aspect_id)
@@ -1023,7 +1203,7 @@ pub fn write_aspect_live(
         let inst: u8 = (aspect_id - AW_AUDIO_BASE).to_u8()
         let vol: f32 = (if props.volume_milli < 0i32 { 0i32 } else if props.volume_milli > 10000i32 { 10000i32 } else { props.volume_milli }).to_f32() / 1000.0f32
         let pitch: f32 = note_pitch(note)
-        marrow.WorldWrite.play_sound(content.id_hash_full(instrument_sound_id(inst)), 0u64, tp.dim, center, vol, pitch, 0u16)
+        marrow.WorldWrite.play_sound(content.id_hash_full(instrument_sound_id(inst)), 0u64, tp.dim, center, vol, pitch, wire.SOUND_SRC_RECORDS)
         let _ = marrow.WorldWrite.spawn_particle(
             tp.dim, content.id_hash_full("minecraft:note"),
             marrow.Vec3d { x: center.x, y: center.y + 0.4f64, z: center.z },
@@ -1041,11 +1221,17 @@ pub fn write_aspect_live(
         let full: str = if sid.contains(":") { sid } else { "minecraft:${sid}" }
         let vol: f32 = (if props.volume_milli < 0i32 { 0i32 } else if props.volume_milli > 10000i32 { 10000i32 } else { props.volume_milli }).to_f32() / 1000.0f32
         let pitch: f32 = (if props.freq_milli < 100i32 { 100i32 } else if props.freq_milli > 2000i32 { 2000i32 } else { props.freq_milli }).to_f32() / 1000.0f32
-        marrow.WorldWrite.play_sound(content.id_hash_full(full), 0u64, tp.dim, center, vol, pitch, 0u16)
+        marrow.WorldWrite.play_sound(content.id_hash_full(full), 0u64, tp.dim, center, vol, pitch, wire.SOUND_SRC_RECORDS)
         return .Ok(())
     }
     if aspect_id == AW_AUDIO_TEXT {
-        return .Err(.BlockedOnCore { gap: "GAP-ID-08", detail: "client TTS Narrator.say" })
+        let raw_t: str = match val { .Str { v } => v, _ => return .Err(.TypeError { msg: "expected String text" }) }
+        let clean: str = sanitize_narrate_text(raw_t)
+        if !clean.is_empty() && narrations.len() < 16u64 {
+            let rng: i32 = if props.range < 1i32 { 32i32 } else if props.range > 128i32 { 128i32 } else { props.range }
+            narrations.push(NarrateReq { pos: tp, range: rng, text: move clean })
+        }
+        return .Ok(())
     }
 
     // Effect Writer: 93 particles
@@ -1069,7 +1255,7 @@ pub fn write_aspect_live(
         let dy: f64 = props.spread_y_milli.to_f64() / 1000.0f64
         let dz: f64 = props.spread_z_milli.to_f64() / 1000.0f64
         let pid: str = "minecraft:${cat[ai].key}"
-        let extra: u64 = if cat[ai].key == "flash" { 0xFFFF_FFFFu64 } else { 0u64 }
+        let extra: u64 = if cat[ai].key == "flash" || cat[ai].key == "effect" || cat[ai].key == "instant_effect" { 0xFFFF_FFFFu64 } else { 0u64 }
         let _ = marrow.WorldWrite.spawn_particle(
             tp.dim, content.id_hash_full(pid),
             marrow.Vec3d { x: px, y: py, z: pz },
@@ -1081,10 +1267,6 @@ pub fn write_aspect_live(
 
     // Redstone Writer: 4 aspects
     if aspect_id >= AW_RS_BOOL && aspect_id <= AW_RS_INT_PULSE {
-        if ps.settings.has_offset() {
-            ps.rs_level = 0i32
-            return .Err(.BlockedOnCore { gap: "GAP-ID-02", detail: "offset remote redstone" })
-        }
         let raw: i32 = if aspect_id == AW_RS_BOOL || aspect_id == AW_RS_BOOL_PULSE {
             match val { .Bool { v } => if v { 15i32 } else { 0i32 }, _ => return .Err(.TypeError { msg: "expected Boolean" }) }
         } else {
@@ -1147,7 +1329,7 @@ pub fn apply_op_live(
     recs: MachineRecipes,
     server_tick: u64,
     mut bud: EvalBudget,
-) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.Data } {
+) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
     if !bud.tick() { return .Err(.BudgetExceeded { msg: "step limit" }) }
     if bud.depth >= bud.max_depth { return .Err(.BudgetExceeded { msg: "recursion depth" }) }
     bud.depth += 1u32
@@ -1163,12 +1345,17 @@ pub fn apply_op_live(
             } else { .Err(.TypeError { msg: "expected Integer" }) }
         }
         .RecipeHandler { pos, mode } => {
-            let rv: Vec<RecipeVal> = match w.find_machine(pos) {
-                .Some(mi) => machine_recipes_as_vals(w.machines[mi].kind, recs, ids),
-                .None => Vec.new<RecipeVal>(),
-            }
             if args.is_empty() { .Err(.TypeError { msg: "expected Ingredients" }) }
             else if args[0u64] is .Ingredients { v: q } {
+                let rv: Vec<RecipeVal> = match w.find_machine(pos) {
+                    .Some(mi) => machine_recipes_as_vals(w.machines[mi].kind, recs, ids),
+                    .None => {
+                        let vrs: u8 = vanilla_recipe_station(read_block_state_name(marrow.WorldRead.get_block(pos.dim, pos.x, pos.y, pos.z)))
+                        if vrs == 0u8 { Vec.new<RecipeVal>() }
+                        else if mode == 0u8 || mode == 2u8 || mode == 4u8 { vanilla_station_match_input(pos.dim, vrs, q, ids) }
+                        else { vanilla_station_recipes_live(pos.dim, vrs, reg, ids) }
+                    }
+                }
                 if mode == 0u8 { // output by input
                     let found: IngredientsVal = IngredientsVal.empty()
                     let i: u64 = 0u64
@@ -1314,7 +1501,7 @@ pub fn eval_facade_live(
     recs: MachineRecipes,
     server_tick: u64,
     mut bud: EvalBudget,
-) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.Data } {
+) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
     if !bud.tick() { return .Err(.BudgetExceeded { msg: "step limit" }) }
     if bud.depth >= bud.max_depth { return .Err(.BudgetExceeded { msg: "recursion depth" }) }
     match f {
@@ -1415,7 +1602,7 @@ pub fn eval_var_live(
     recs: MachineRecipes,
     server_tick: u64,
     mut bud: EvalBudget,
-) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.Data } {
+) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
     if var_id == 0u32 { return .Err(.MissingVar { var_id: 0u32 }) }
     if bud.visiting.contains(var_id) { return .Err(.Cycle { var_id: var_id }) }
     let .Some(f) = find_var_in_net(w, meta, ids, net_id, var_id) else {

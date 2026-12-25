@@ -7,7 +7,9 @@ namespace integrateddynamics
 priv const EV_SNEAKING: u32 = 1u32 << 0u32
 priv const EV_OFFHAND: u32 = 1u32 << 1u32
 priv const EV_CREATIVE: u32 = 1u32 << 2u32
+priv const EV_COMMITTED: u32 = 1u32 << 3u32
 priv const EV_ITEM_META: u32 = 1u32 << 4u32
+priv const S2C_TAG_NARRATE: u8 = 0x4Eu8
 priv const OFFHAND_SLOT: u16 = 40u16
 priv const REACH_SQ: f64 = 64.0f64
 priv const MAX_C2S_PER_TICK: u32 = 32u32
@@ -87,6 +89,12 @@ pub struct IdLiveState {
     pub last_cable_up_tick: u64
     /// Position of the last upgraded unreal cable.
     pub last_cable_up_pos: BlockCoord
+    /// Active non-cable virtual redstone emitter positions and packed 48-bit weak/strong signatures.
+    pub virtual_rs: Vec<(BlockCoord, u64)>
+    /// Pending client-side `Ui.narrate` texts (integrated-server fallback when `Net.send_player` is local).
+    pub pending_narrate: Vec<str>
+    /// Last server tick an `Audio Writer` narration was dispatched (rate limit >= 20 ticks).
+    pub last_narrate_tick: u64
 }
 
 /// Allocates a boxed `IdLiveState`.
@@ -124,6 +132,9 @@ pub fn IdLiveState.new_boxed() -> std.Box<IdLiveState> {
         in_world: false,
         last_cable_up_tick: 0u64,
         last_cable_up_pos: coord(0i32, 0i32, 0i32, 0i32),
+        virtual_rs: Vec.new<(BlockCoord, u64)>(),
+        pending_narrate: Vec.new<str>(),
+        last_narrate_tick: 0u64,
     })
 }
 
@@ -175,12 +186,63 @@ priv fn hk_take_suppress(mut st: IdLiveState, pos: BlockCoord) -> bool {
     false
 }
 
-priv fn hk_drop(mut st: IdLiveState, pos: BlockCoord, s: IdStack) needs { marrow.WorldWrite } {
-    if s.is_empty() { return }
+priv fn hk_drop_try(mut st: IdLiveState, pos: BlockCoord, s: IdStack) -> bool needs { marrow.WorldWrite } {
+    if s.is_empty() { return true }
+    if s.meta_id == marrow.META_ID_INVALID { return false }
     let mid: u32 = if s.meta_id == 0u32 { 0u32 } else { st.meta.sync_to_host(s.meta_id) }
+    if mid == marrow.META_ID_INVALID { return false }
     let wp: marrow.Vec3d = marrow.Vec3d { x: pos.x.to_f64() + 0.5f64, y: pos.y.to_f64() + 0.5f64, z: pos.z.to_f64() + 0.5f64 }
     let sh: marrow.StackHandle = marrow.StackHandle { key: resource.key_from_bits(s.item_hash), amount: s.count, aux_val: mid.to_u64() }
-    let _ = marrow.WorldWrite.drop_item_ex(pos.dim, wp, marrow.Vec3d { x: 0.0f64, y: 0.1f64, z: 0.0f64 }, sh, 10i32)
+    marrow.WorldWrite.drop_item_ex(pos.dim, wp, marrow.Vec3d { x: 0.0f64, y: 0.1f64, z: 0.0f64 }, sh, 10i32)
+}
+
+priv fn hk_queue_pending_drop(mut st: IdLiveState, pos: BlockCoord, s: IdStack) {
+    if s.is_empty() || s.meta_id == marrow.META_ID_INVALID { return }
+    let i: u64 = 0u64
+    while i < st.world.pending_drops.len() {
+        let pd: PendingDrop = st.world.pending_drops[i]
+        if pd.pos == pos && IdStack.same_kind(pd.stack, s) && pd.stack.count <= 1_000_000_000i64 - s.count {
+            st.world.pending_drops[i] = PendingDrop {
+                pos: pos,
+                stack: IdStack.new(s.item_hash, pd.stack.meta_id, pd.stack.max_stack, pd.stack.count + s.count),
+            }
+            st.world.revision += 1u64
+            return
+        }
+        i += 1u64
+    }
+    if st.world.pending_drops.len() < 4096u64 {
+        st.world.pending_drops.push(PendingDrop { pos: pos, stack: s })
+        st.world.revision += 1u64
+    }
+}
+
+priv fn hk_drop(mut st: IdLiveState, pos: BlockCoord, s: IdStack) needs { marrow.WorldWrite } {
+    if s.is_empty() { return }
+    if !hk_drop_try(mut st, pos, s) {
+        hk_queue_pending_drop(mut st, pos, s)
+    }
+}
+
+priv fn hk_flush_pending_drops(mut st: IdLiveState) needs { marrow.WorldWrite, marrow.Save } {
+    if st.world.pending_drops.is_empty() { return }
+    let q: Vec<PendingDrop> = std.mem.replace<Vec<PendingDrop>>(mut st.world.pending_drops, Vec.new<PendingDrop>())
+    let keep: Vec<PendingDrop> = Vec.new<PendingDrop>()
+    let flushed: bool = false
+    let i: u64 = 0u64
+    while i < q.len() {
+        if i < 64u64 && hk_drop_try(mut st, q[i].pos, q[i].stack) {
+            flushed = true
+        } else {
+            keep.push(q[i])
+        }
+        i += 1u64
+    }
+    st.world.pending_drops = move keep
+    if flushed {
+        st.world.revision += 1u64
+        marrow.Save.mark_dirty()
+    }
 }
 
 priv fn hk_read_inv(st: IdLiveState, pid: u32) -> [IdStack; 36] needs { marrow.WorldRead } {
@@ -205,10 +267,14 @@ priv fn hk_read_inv(st: IdLiveState, pid: u32) -> [IdStack; 36] needs { marrow.W
     out
 }
 
-priv fn hk_write_slot(mut st: IdLiveState, pid: u32, slot: u16, s: IdStack) needs { marrow.WorldWrite } {
+priv fn hk_write_slot(mut st: IdLiveState, pid: u32, slot: u16, s: IdStack) -> bool needs { marrow.WorldWrite } {
+    if !s.is_empty() && s.meta_id == marrow.META_ID_INVALID { return false }
     let mid: u32 = if s.is_empty() || s.meta_id == 0u32 { 0u32 } else { st.meta.sync_to_host(s.meta_id) }
+    if mid == marrow.META_ID_INVALID { return false }
     let ns: IdStack = if s.is_empty() { IdStack.empty() } else { IdStack.new(s.item_hash, mid, s.max_stack, s.count) }
-    let _ = marrow.WorldWrite.set_player_slot(pid, slot, stack_to_sh(ns))
+    if !marrow.WorldWrite.set_player_slot(pid, slot, stack_to_sh(ns)) {
+        return false
+    }
     if slot < 36u16 {
         let i: u64 = 0u64
         let done: bool = false
@@ -224,6 +290,7 @@ priv fn hk_write_slot(mut st: IdLiveState, pid: u32, slot: u16, s: IdStack) need
             st.pending_inv.push(PendingInv { pid: pid, slot: slot.to_u8(), stack: ns, expire: st.server_tick + PENDING_INV_TICKS })
         }
     }
+    true
 }
 
 priv fn hk_give_or_drop(mut st: IdLiveState, pid: u32, fallback_pos: BlockCoord, s: IdStack) needs { marrow.WorldRead, marrow.WorldWrite } {
@@ -237,8 +304,9 @@ priv fn hk_give_or_drop(mut st: IdLiveState, pid: u32, fallback_pos: BlockCoord,
                 let room: i64 = inv[i].max_stack.to_i64() - inv[i].count
                 if room > 0i64 {
                     let take: i64 = if rem < room { rem } else { room }
-                    hk_write_slot(mut st, pid, i.to_u16(), IdStack.new(s.item_hash, s.meta_id, inv[i].max_stack, inv[i].count + take))
-                    rem -= take
+                    if hk_write_slot(mut st, pid, i.to_u16(), IdStack.new(s.item_hash, s.meta_id, inv[i].max_stack, inv[i].count + take)) {
+                        rem -= take
+                    }
                 }
             }
             i += 1u64
@@ -248,8 +316,9 @@ priv fn hk_give_or_drop(mut st: IdLiveState, pid: u32, fallback_pos: BlockCoord,
             if inv[j].is_empty() {
                 let cap: i64 = s.max_stack.to_i64()
                 let take: i64 = if rem < cap { rem } else { cap }
-                hk_write_slot(mut st, pid, j.to_u16(), IdStack.new(s.item_hash, s.meta_id, s.max_stack, take))
-                rem -= take
+                if hk_write_slot(mut st, pid, j.to_u16(), IdStack.new(s.item_hash, s.meta_id, s.max_stack, take)) {
+                    rem -= take
+                }
             }
             j += 1u64
         }
@@ -329,6 +398,26 @@ priv fn hk_sync_cable_states(mut st: IdLiveState) needs { marrow.WorldRead, marr
             let wl: bool = cur_sn.contains("waterlogged=true")
             let want: str = st.world.cables[i].state_string(wl)
             let _ = hk_set_block_name(mut st, p, want)
+            let fs: str = st.world.cables[i].facade_state.clone()
+            let empty_b: [content.QuarterBox; 0] = []
+            if !fs.is_empty() {
+                let _ = marrow.WorldWrite.set_block_shape(p.dim, p.x, p.y, p.z, marrow.BLOCK_SHAPE_CH_ALL, empty_b, 0u64)
+                let fsid: u32 = marrow.WorldRead.block_state_id(fs) ?? 0u32
+                if fsid != 0u32 {
+                    let _ = marrow.WorldWrite.set_block_imitate(
+                        p.dim, p.x, p.y, p.z, fsid, 0.0f32,
+                        marrow.IMITATE_SHAPE | marrow.IMITATE_COLLISION_SHAPE | marrow.IMITATE_EXPLOSION_RESISTANCE,
+                    )
+                }
+            } else {
+                let _ = marrow.WorldWrite.set_block_imitate(p.dim, p.x, p.y, p.z, 0u32, 0.0f32, 0u32)
+                if !st.world.cables[i].parts.is_empty() {
+                    let boxes: Vec<content.QuarterBox> = cable_build_shape_boxes(st.world.cables[i])
+                    let _ = marrow.WorldWrite.set_block_shape(p.dim, p.x, p.y, p.z, marrow.BLOCK_SHAPE_CH_ALL, boxes.view_of(), 0u64)
+                } else {
+                    let _ = marrow.WorldWrite.set_block_shape(p.dim, p.x, p.y, p.z, marrow.BLOCK_SHAPE_CH_ALL, empty_b, 0u64)
+                }
+            }
         }
         i += 1u64
     }
@@ -341,7 +430,7 @@ priv fn hk_sync_cable_redstone(mut st: IdLiveState, ci: u64) needs { marrow.Worl
     while pi < st.world.cables[ci].parts.len() {
         let f: u8 = st.world.cables[ci].parts[pi].0
         let lvl: i32 = st.world.cables[ci].parts[pi].1.rs_level
-        if f < 6u8 && lvl > 0i32 && st.world.cables[ci].parts[pi].1.kind == PART_REDSTONE_WRITER {
+        if f < 6u8 && lvl > 0i32 && st.world.cables[ci].parts[pi].1.kind == PART_REDSTONE_WRITER && !st.world.cables[ci].parts[pi].1.settings.has_offset() {
             let lv: u8 = if lvl > 15i32 { 15u8 } else { lvl.to_u8() }
             weak[f.to_u64()] = lv
             if st.world.cables[ci].parts[pi].1.rs_strong { strong[f.to_u64()] = lv }
@@ -359,6 +448,94 @@ priv fn hk_sync_cable_redstone(mut st: IdLiveState, ci: u64) needs { marrow.Worl
         let p: BlockCoord = st.world.cables[ci].pos
         marrow.WorldWrite.redstone_set_sided(p.dim, p.x, p.y, p.z, weak, strong)
     }
+}
+
+priv fn hk_pack_rs(weak: [u8; 6], strong: [u8; 6]) -> u64 {
+    let sig: u64 = 0u64
+    let f: u64 = 0u64
+    while f < 6u64 {
+        sig = sig | (weak[f].to_u64() << (f * 4u64)) | (strong[f].to_u64() << (24u64 + f * 4u64))
+        f += 1u64
+    }
+    sig
+}
+
+priv fn hk_sync_virtual_redstone(mut st: IdLiveState) needs { marrow.WorldWrite } {
+    let next: Vec<(BlockCoord, [u8; 6], [u8; 6])> = Vec.new<(BlockCoord, [u8; 6], [u8; 6])>()
+    let ci: u64 = 0u64
+    while ci < st.world.cables.len() {
+        let cpos: BlockCoord = st.world.cables[ci].pos
+        let pi: u64 = 0u64
+        while pi < st.world.cables[ci].parts.len() {
+            let f: u8 = st.world.cables[ci].parts[pi].0
+            let pk: u8 = st.world.cables[ci].parts[pi].1.kind
+            let lvl: i32 = st.world.cables[ci].parts[pi].1.rs_level
+            if pk == PART_REDSTONE_WRITER && lvl > 0i32 && st.world.cables[ci].parts[pi].1.settings.has_offset() {
+                let (tp, ts): (BlockCoord, u8) = part_target(cpos, f, st.world.cables[ci].parts[pi].1.settings)
+                let ep: BlockCoord = coord_step(tp, ts, 1i32)
+                let out_f: u64 = face_opposite(ts).to_u64()
+                let lv: u8 = if lvl > 15i32 { 15u8 } else { lvl.to_u8() }
+                let is_str: bool = st.world.cables[ci].parts[pi].1.rs_strong
+                let found: bool = false
+                let ni: u64 = 0u64
+                while ni < next.len() {
+                    if next[ni].0 == ep {
+                        let wk: [u8; 6] = next[ni].1
+                        let sr: [u8; 6] = next[ni].2
+                        if lv > wk[out_f] { wk[out_f] = lv }
+                        if is_str && lv > sr[out_f] { sr[out_f] = lv }
+                        next[ni] = (ep, wk, sr)
+                        found = true
+                        break
+                    }
+                    ni += 1u64
+                }
+                if !found && next.len() < 1024u64 {
+                    let wk: [u8; 6] = [0u8; 6]
+                    let sr: [u8; 6] = [0u8; 6]
+                    wk[out_f] = lv
+                    if is_str { sr[out_f] = lv }
+                    next.push((ep, wk, sr))
+                }
+            }
+            pi += 1u64
+        }
+        ci += 1u64
+    }
+    if next.is_empty() && st.virtual_rs.is_empty() { return }
+    let zero: [u8; 6] = [0u8; 6]
+    let oi: u64 = 0u64
+    while oi < st.virtual_rs.len() {
+        let op_pos: BlockCoord = st.virtual_rs[oi].0
+        let still: bool = false
+        let ni: u64 = 0u64
+        while ni < next.len() {
+            if next[ni].0 == op_pos { still = true; break }
+            ni += 1u64
+        }
+        if !still {
+            marrow.WorldWrite.redstone_set_sided(op_pos.dim, op_pos.x, op_pos.y, op_pos.z, zero, zero)
+        }
+        oi += 1u64
+    }
+    let updated: Vec<(BlockCoord, u64)> = Vec.with_capacity<(BlockCoord, u64)>(next.len())
+    let ni: u64 = 0u64
+    while ni < next.len() {
+        let ep: BlockCoord = next[ni].0
+        let sig: u64 = hk_pack_rs(next[ni].1, next[ni].2)
+        let prev_sig: u64 = 0u64
+        let k: u64 = 0u64
+        while k < st.virtual_rs.len() {
+            if st.virtual_rs[k].0 == ep { prev_sig = st.virtual_rs[k].1; break }
+            k += 1u64
+        }
+        if sig != prev_sig {
+            marrow.WorldWrite.redstone_set_sided(ep.dim, ep.x, ep.y, ep.z, next[ni].1, next[ni].2)
+        }
+        updated.push((ep, sig))
+        ni += 1u64
+    }
+    st.virtual_rs = move updated
 }
 
 priv fn hk_update_light_panel(mut st: IdLiveState, cpos: BlockCoord, face: u8, level: u8) needs { marrow.WorldRead, marrow.WorldWrite } {
@@ -399,6 +576,9 @@ priv fn hk_remove_cable_node(mut st: IdLiveState, ci: u64, drop_items: bool, kee
     // Clear emitted redstone & light panel blocks.
     let zero: [u8; 6] = [0u8; 6]
     marrow.WorldWrite.redstone_set_sided(p.dim, p.x, p.y, p.z, zero, zero)
+    let empty_b: [content.QuarterBox; 0] = []
+    let _ = marrow.WorldWrite.set_block_imitate(p.dim, p.x, p.y, p.z, 0u32, 0.0f32, 0u32)
+    let _ = marrow.WorldWrite.set_block_shape(p.dim, p.x, p.y, p.z, marrow.BLOCK_SHAPE_CH_ALL, empty_b, 0u64)
     let pi: u64 = 0u64
     while pi < st.world.cables[ci].parts.len() {
         let f: u8 = st.world.cables[ci].parts[pi].0
@@ -805,16 +985,23 @@ priv fn hk_tick_machines(mut st: IdLiveState) needs { marrow.Core, marrow.WorldR
         } else if k == .CoalGenerator {
             if st.world.machines[mi].progress <= 0i32 && st.world.machines[mi].energy < st.world.machines[mi].energy_cap {
                 let fuel: IdStack = st.world.machines[mi].slots[0u64]
-                let bt: i32 = known_fuel_ticks(st.ids, fuel.item_hash)
-                if bt > 0i32 {
-                    st.world.machines[mi].progress = bt
-                    st.world.machines[mi].max_progress = bt
-                    if fuel.item_hash == st.ids.i_bucket_lava {
-                        st.world.machines[mi].slots[0u64] = IdStack.new(st.ids.i_bucket_empty, 0u32, 16u16, 1i64)
-                    } else {
-                        st.world.machines[mi].slots[0u64] = IdStack.new(fuel.item_hash, fuel.meta_id, fuel.max_stack, fuel.count - 1i64)
+                if !fuel.is_empty() && fuel.meta_id != marrow.META_ID_INVALID {
+                    if marrow.WorldRead.item_fuel_info(p.dim, fuel.item_hash, fuel.meta_id) is .Some(fi) {
+                        if fi.burn_ticks > 0i32 {
+                            st.world.machines[mi].progress = fi.burn_ticks
+                            st.world.machines[mi].max_progress = fi.burn_ticks
+                            let rem_s: IdStack = if fi.remainder_hash != 0u64 && fi.remainder_meta_id != marrow.META_ID_INVALID {
+                                IdStack.new(fi.remainder_hash, fi.remainder_meta_id, st.ids.default_max_stack(fi.remainder_hash), 1i64)
+                            } else { IdStack.empty() }
+                            if fuel.count <= 1i64 {
+                                st.world.machines[mi].slots[0u64] = rem_s
+                            } else {
+                                st.world.machines[mi].slots[0u64] = IdStack.new(fuel.item_hash, fuel.meta_id, fuel.max_stack, fuel.count - 1i64)
+                                if !rem_s.is_empty() { hk_drop(mut st, coord_step(p, 1u8, 1i32), rem_s) }
+                            }
+                            st.world.revision += 1u64
+                        }
                     }
-                    st.world.revision += 1u64
                 }
             }
             let burning: bool = st.world.machines[mi].progress > 0i32
@@ -908,9 +1095,11 @@ priv fn hk_tick_machines(mut st: IdLiveState) needs { marrow.Core, marrow.WorldR
                 if new_vf is .Some(vf) {
                     let raw_m: u32 = st.meta.intern_variable(vf)
                     let live_m: u32 = st.meta.sync_to_host(raw_m)
-                    st.world.machines[mi].slots[1u64] = IdStack.new(win.item_hash, win.meta_id, win.max_stack, win.count - 1i64)
-                    st.world.machines[mi].slots[2u64] = IdStack.new(st.ids.i_variable, live_m, 64u16, 1i64)
-                    st.world.revision += 1u64
+                    if live_m != marrow.META_ID_INVALID {
+                        st.world.machines[mi].slots[1u64] = IdStack.new(win.item_hash, win.meta_id, win.max_stack, win.count - 1i64)
+                        st.world.machines[mi].slots[2u64] = IdStack.new(st.ids.i_variable, live_m, 64u16, 1i64)
+                        st.world.revision += 1u64
+                    }
                 }
             }
         }
@@ -927,7 +1116,7 @@ priv fn hk_tick_machines(mut st: IdLiveState) needs { marrow.Core, marrow.WorldR
     }
 }
 
-priv fn hk_tick_parts(mut st: IdLiveState) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+priv fn hk_tick_parts(mut st: IdLiveState) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Net, marrow.Data } {
     let now: u64 = st.server_tick
     // Swap note event buffers (previous <- current).
     st.world.notes_prev = std.mem.replace<Vec<NoteEvent>>(mut st.world.notes_curr, Vec.new<NoteEvent>())
@@ -1006,8 +1195,37 @@ priv fn hk_tick_parts(mut st: IdLiveState) needs { marrow.Core, marrow.WorldRead
                                     hk_update_light_panel(mut st, cpos, face, lv)
                                 } else {
                                     let notes_tmp: Vec<NoteEvent> = std.mem.replace<Vec<NoteEvent>>(mut st.world.notes_curr, Vec.new<NoteEvent>())
-                                    let wr: Result<(), EvalError> = write_aspect_live(aid, val, cpos, face, mut st.world.cables[ci].parts[pi].1, mut notes_tmp, st.aspects)
+                                    let narr_tmp: Vec<NarrateReq> = Vec.new<NarrateReq>()
+                                    let wr: Result<(), EvalError> = write_aspect_live(aid, val, cpos, face, mut st.world.cables[ci].parts[pi].1, mut notes_tmp, mut narr_tmp, st.aspects)
                                     st.world.notes_curr = move notes_tmp
+                                    if !narr_tmp.is_empty() && (st.last_narrate_tick == 0u64 || now >= st.last_narrate_tick + 20u64) {
+                                        st.last_narrate_tick = now
+                                        let nr_pos: BlockCoord = narr_tmp[0u64].pos
+                                        let nr_r: f64 = narr_tmp[0u64].range.to_f64()
+                                        let nr_txt: str = narr_tmp[0u64].text.clone()
+                                        let raw_t: [u8] = nr_txt
+                                        let pkt: std.bytes.Bytes = std.bytes.Bytes.with_capacity(1u64 + raw_t.len())
+                                        pkt.push_byte(S2C_TAG_NARRATE)
+                                        pkt.push_bytes(raw_t)
+                                        let pbuf: [u32; 64] = [0u32; 64]
+                                        let pn: u32 = marrow.WorldRead.player_list(mut pbuf)
+                                        let p_i: u64 = 0u64
+                                        while p_i < pn.to_u64() && p_i < 64u64 {
+                                            let pid_n: u32 = pbuf[p_i]
+                                            if marrow.WorldRead.player_dim(pid_n) == nr_pos.dim {
+                                                let pp: marrow.Vec3d = marrow.WorldRead.player_pos(pid_n)
+                                                let dx: f64 = pp.x - (nr_pos.x.to_f64() + 0.5f64)
+                                                let dy: f64 = pp.y - (nr_pos.y.to_f64() + 0.5f64)
+                                                let dz: f64 = pp.z - (nr_pos.z.to_f64() + 0.5f64)
+                                                if dx * dx + dy * dy + dz * dz <= nr_r * nr_r {
+                                                    if !marrow.Net.send_player(pid_n, st.net_ch, pkt.view_of()) && st.pending_narrate.len() < 4u64 {
+                                                        st.pending_narrate.push(nr_txt.clone())
+                                                    }
+                                                }
+                                            }
+                                            p_i += 1u64
+                                        }
+                                    }
                                     match wr {
                                         .Ok(_) => {
                                             st.world.cables[ci].parts[pi].1.status = PART_STATUS_ACTIVE
@@ -1093,7 +1311,10 @@ priv fn hk_handle_c2s(mut st: IdLiveState, pid: u32, pkt: IdC2sPacket) needs { m
                 if slot >= 36u16 { return }
                 let inv: [IdStack; 36] = hk_read_inv(st, pid)
                 let cur_s: IdStack = inv[slot.to_u64()]
-                if cur_s.meta_id != 0u32 { st.meta.hydrate_from_host(cur_s.meta_id) }
+                if cur_s.meta_id != 0u32 {
+                    st.meta.hydrate_from_host(cur_s.meta_id)
+                    st.meta.pin_to_host(cur_s.meta_id)
+                }
                 if action == CLICK_SHIFT && !cur_s.is_empty() {
                     if st.screen.kind == .VariableStore || st.screen.kind == .MechSqueezer || st.screen.kind == .MechDryingBasin || st.screen.kind == .CoalGenerator || st.screen.kind == .VarMachine {
                         if st.world.find_machine(st.screen.pos) is .Some(mi) {
@@ -1103,28 +1324,32 @@ priv fn hk_handle_c2s(mut st: IdLiveState, pid: u32, pkt: IdC2sPacket) needs { m
                                 let (lo, hi): (u64, u64) = if mk == .MechSqueezer || mk == .MechDryingBasin { (0u64, 1u64) }
                                     else if mk == .Materializer || mk == .Proxy || mk == .Delay { (0u64, 2u64) }
                                     else { (0u64, st.world.machines[mi].slots.len()) }
-                                let left: i64 = slots_insert_range(mut st.world.machines[mi].slots, lo, hi, cur_s, false)
+                                let left: i64 = slots_insert_range(mut st.world.machines[mi].slots, lo, hi, cur_s, true)
                                 if left != cur_s.count {
-                                    hk_write_slot(mut st, pid, slot, IdStack.new(cur_s.item_hash, cur_s.meta_id, cur_s.max_stack, left))
-                                    st.world.revision += 1u64
-                                    marrow.Save.mark_dirty()
+                                    if hk_write_slot(mut st, pid, slot, IdStack.new(cur_s.item_hash, cur_s.meta_id, cur_s.max_stack, left)) {
+                                        let _ = slots_insert_range(mut st.world.machines[mi].slots, lo, hi, cur_s, false)
+                                        st.world.revision += 1u64
+                                        marrow.Save.mark_dirty()
+                                    }
                                 }
                             }
                         }
                     } else if st.screen.kind == .LogicProgrammer && cur_s.item_hash == st.ids.i_variable {
                         // Shift-click variable card into write slot (4) if empty, else first empty input slot.
                         if st.screen.lp_slots[4u64].is_empty() {
-                            st.screen.lp_slots[4u64] = IdStack.new(cur_s.item_hash, cur_s.meta_id, cur_s.max_stack, 1i64)
-                            hk_write_slot(mut st, pid, slot, IdStack.new(cur_s.item_hash, cur_s.meta_id, cur_s.max_stack, cur_s.count - 1i64))
+                            if hk_write_slot(mut st, pid, slot, IdStack.new(cur_s.item_hash, cur_s.meta_id, cur_s.max_stack, cur_s.count - 1i64)) {
+                                st.screen.lp_slots[4u64] = IdStack.new(cur_s.item_hash, cur_s.meta_id, cur_s.max_stack, 1i64)
+                            }
                         }
                     } else if st.screen.kind == .PartPanel && cur_s.item_hash == st.ids.i_variable {
                         if st.world.find_cable(st.screen.pos) is .Some(ci) {
                             if st.world.cables[ci].find_part(st.screen.face) is .Some(pi) {
                                 if st.world.cables[ci].parts[pi].1.card.is_empty() {
-                                    st.world.cables[ci].parts[pi].1.card = IdStack.new(cur_s.item_hash, cur_s.meta_id, 64u16, 1i64)
-                                    hk_write_slot(mut st, pid, slot, IdStack.new(cur_s.item_hash, cur_s.meta_id, cur_s.max_stack, cur_s.count - 1i64))
-                                    st.world.revision += 1u64
-                                    marrow.Save.mark_dirty()
+                                    if hk_write_slot(mut st, pid, slot, IdStack.new(cur_s.item_hash, cur_s.meta_id, cur_s.max_stack, cur_s.count - 1i64)) {
+                                        st.world.cables[ci].parts[pi].1.card = IdStack.new(cur_s.item_hash, cur_s.meta_id, 64u16, 1i64)
+                                        st.world.revision += 1u64
+                                        marrow.Save.mark_dirty()
+                                    }
                                 }
                             }
                         }
@@ -1133,8 +1358,9 @@ priv fn hk_handle_c2s(mut st: IdLiveState, pid: u32, pkt: IdC2sPacket) needs { m
                 }
                 let car: IdStack = st.screen.carried
                 if apply_slot_click(mut cur_s, mut car, rc, true) {
-                    st.screen.carried = car
-                    hk_write_slot(mut st, pid, slot, cur_s)
+                    if hk_write_slot(mut st, pid, slot, cur_s) {
+                        st.screen.carried = car
+                    }
                 }
             } else if zone == ZONE_MACHINE {
                 let .Some(mi) = st.world.find_machine(st.screen.pos) else { return }
@@ -1193,6 +1419,7 @@ priv fn hk_handle_c2s(mut st: IdLiveState, pid: u32, pkt: IdC2sPacket) needs { m
                     let vf: VarFacade = .Aspect { var_id: vid, part_id: part_id, aspect_id: slot, vt: st.aspects[ai].vt }
                     let raw_m: u32 = st.meta.intern_variable(vf)
                     let live_m: u32 = st.meta.sync_to_host(raw_m)
+                    if live_m == marrow.META_ID_INVALID { return }
                     let bound: IdStack = IdStack.new(st.ids.i_variable, live_m, 64u16, 1i64)
                     if car.count == 1i64 {
                         st.screen.carried = bound
@@ -1278,6 +1505,7 @@ priv fn hk_handle_c2s(mut st: IdLiveState, pid: u32, pkt: IdC2sPacket) needs { m
                     let vid: u32 = facade_var_id(vf)
                     let raw_m: u32 = st.meta.intern_variable(vf)
                     let live_m: u32 = st.meta.sync_to_host(raw_m)
+                    if live_m == marrow.META_ID_INVALID { return }
                     if ws.count == 1i64 {
                         st.screen.lp_slots[4u64] = IdStack.new(st.ids.i_variable, live_m, 64u16, 1i64)
                     } else {
@@ -1370,7 +1598,7 @@ priv fn hk_handle_c2s(mut st: IdLiveState, pid: u32, pkt: IdC2sPacket) needs { m
             let wd: WrenchData = st.meta.read_wrench(held.meta_id)
             wd.mode = if mode <= 5u8 { mode } else { 0u8 }
             let nm: u32 = st.meta.intern_wrench(wd)
-            hk_write_slot(mut st, pid, sl, IdStack.new(st.ids.i_wrench, nm, 1u16, 1i64))
+            let _ = hk_write_slot(mut st, pid, sl, IdStack.new(st.ids.i_wrench, nm, 1u16, 1i64))
             hk_msg(pid, marrow.MSG_KIND_ACTIONBAR, "Wrench: ${wrench_mode_label(wd.mode)}")
             hk_close_screen(mut st, true)
         }
@@ -1430,13 +1658,14 @@ pub fn on_shutdown() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, m
 }
 
 /// Server tick: drains queued C2S, rebuilds dirty networks, ticks machines & parts.
-pub fn on_server_tick() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Data } {
+pub fn on_server_tick() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Net, marrow.Save, marrow.Data } {
     let .Some(lease) = hk_claim() else { return }
     defer marrow.state_release<std.Box<IdLiveState>>(move lease)
     let sl: [IdLiveState] = std.Box.view_of_mut<IdLiveState>(mut lease.value)
     sl[0u64].server_tick += 1u64
     sl[0u64].suppress_pos.clear()
-    if !sl[0u64].reg.loaded { sl[0u64].reg.ensure_loaded() }
+    if !sl[0u64].reg.loaded || sl[0u64].reg.sounds.is_empty() || sl[0u64].reg.biomes.is_empty() { sl[0u64].reg.ensure_loaded() }
+    hk_flush_pending_drops(mut sl[0u64])
     if sl[0u64].screen.cfg_save_req {
         sl[0u64].screen.cfg_save_req = false
         sl[0u64].cfg = IdConfig.sanitize(sl[0u64].screen.cfg_draft)
@@ -1460,6 +1689,7 @@ pub fn on_server_tick() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
     hk_sync_cable_states(mut sl[0u64])
     hk_tick_machines(mut sl[0u64])
     hk_tick_parts(mut sl[0u64])
+    hk_sync_virtual_redstone(mut sl[0u64])
     if sl[0u64].world.revision != sl[0u64].saved_rev && (sl[0u64].server_tick % 40u64) == 0u64 {
         marrow.Save.mark_dirty()
     }
@@ -1471,6 +1701,10 @@ pub fn on_client_tick() needs { marrow.Core, marrow.Ui, marrow.Save } {
     defer marrow.state_release<std.Box<IdLiveState>>(move lease)
     let sl: [IdLiveState] = std.Box.view_of_mut<IdLiveState>(mut lease.value)
     sl[0u64].client_tick += 1u64
+    if sl[0u64].in_world && !sl[0u64].pending_narrate.is_empty() {
+        let q: Vec<str> = std.mem.replace<Vec<str>>(mut sl[0u64].pending_narrate, Vec.new<str>())
+        let _ = marrow.Ui.narrate(q[0u64], false)
+    }
     if sl[0u64].in_world && !sl[0u64].creative_tab_synced {
         let base_cap: i64 = if sl[0u64].cfg.battery_capacity > 0i64 { sl[0u64].cfg.battery_capacity } else { 1_000_000i64 }
         let max_cap: i64 = 40_960_000i64
@@ -1628,13 +1862,112 @@ pub fn on_block_break() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
     let pos: BlockCoord = coord(ev.dim, ev.x, ev.y, ev.z)
     if hk_take_suppress(mut sl[0u64], pos) { return }
     let creative: bool = (ev.flags & EV_CREATIVE) != 0u32
+    let committed: bool = (ev.flags & EV_COMMITTED) != 0u32
     if sl[0u64].world.find_cable(pos) is .Some(ci) {
+        if !creative && !committed {
+            // Cancellable break: drop cards/parts/facade/cable one by one, clearing each as it succeeds;
+            // cancel the break on the first failed drop so nothing is voided or duplicated.
+            while !sl[0u64].world.cables[ci].parts.is_empty() {
+                let last_p: u64 = sl[0u64].world.cables[ci].parts.len() - 1u64
+                let card: IdStack = sl[0u64].world.cables[ci].parts[last_p].1.card
+                if !card.is_empty() {
+                    if !hk_drop_try(mut sl[0u64], pos, card) { marrow.Core.cancel_event(); return }
+                    sl[0u64].world.cables[ci].parts[last_p].1.card = IdStack.empty()
+                    sl[0u64].world.revision += 1u64
+                }
+                let enh: u8 = sl[0u64].world.cables[ci].parts[last_p].1.settings.offset_enhancements
+                if enh > 0u8 {
+                    if !hk_drop_try(mut sl[0u64], pos, IdStack.new(sl[0u64].ids.i_enh_offset, 0u32, 64u16, enh.to_i64())) { marrow.Core.cancel_event(); return }
+                    sl[0u64].world.cables[ci].parts[last_p].1.settings.offset_enhancements = 0u8
+                    sl[0u64].world.revision += 1u64
+                }
+                let pk: u8 = sl[0u64].world.cables[ci].parts[last_p].1.kind
+                let pf: u8 = sl[0u64].world.cables[ci].parts[last_p].0
+                let og: u32 = sl[0u64].world.cables[ci].parts[last_p].1.omni_group
+                let pmid: u32 = if og != 0u32 { sl[0u64].meta.intern_omni_group(og) } else { 0u32 }
+                if !hk_drop_try(mut sl[0u64], pos, IdStack.new(sl[0u64].ids.parts[pk.to_u64()], pmid, 64u16, 1i64)) { marrow.Core.cancel_event(); return }
+                if pk == PART_STATIC_LIGHT_PANEL || pk == PART_DYNAMIC_LIGHT_PANEL { hk_update_light_panel(mut sl[0u64], pos, pf, 0u8) }
+                let _ = try { sl[0u64].world.cables[ci].parts.pop()? } catch { NotFound { .. } => (0u8, PartSlot.new(0u32, 0u8, 1i32)) }
+                sl[0u64].world.cables[ci].state_dirty = true
+                sl[0u64].world.net_dirty = true
+                sl[0u64].world.revision += 1u64
+            }
+            if !sl[0u64].world.cables[ci].facade_state.is_empty() {
+                let fs: str = sl[0u64].world.cables[ci].facade_state.clone()
+                let fih: u64 = sl[0u64].world.cables[ci].facade_item_hash
+                let fm: u32 = sl[0u64].meta.intern_facade(fs, fih)
+                if !hk_drop_try(mut sl[0u64], pos, IdStack.new(sl[0u64].ids.i_facade, fm, 64u16, 1i64)) { marrow.Core.cancel_event(); return }
+                sl[0u64].world.cables[ci].facade_state = ""
+                sl[0u64].world.cables[ci].facade_item_hash = 0u64
+                sl[0u64].world.cables[ci].state_dirty = true
+                sl[0u64].world.facade_rev += 1u64
+                sl[0u64].world.revision += 1u64
+            }
+            if sl[0u64].world.cables[ci].real_cable {
+                if !hk_drop_try(mut sl[0u64], pos, IdStack.new(sl[0u64].ids.b_cable, 0u32, 64u16, 1i64)) { marrow.Core.cancel_event(); return }
+                sl[0u64].world.cables[ci].real_cable = false
+            }
+            marrow.Core.suppress_vanilla_drops()
+            hk_remove_cable_node(mut sl[0u64], ci, false, false)
+            hk_sync_virtual_redstone(mut sl[0u64])
+            marrow.Save.mark_dirty()
+            return
+        }
         marrow.Core.suppress_vanilla_drops()
         hk_remove_cable_node(mut sl[0u64], ci, !creative, false)
+        hk_sync_virtual_redstone(mut sl[0u64])
         marrow.Save.mark_dirty()
         return
     }
     if sl[0u64].world.find_machine(pos) is .Some(mi) {
+        if !creative && !committed {
+            let si: u64 = 0u64
+            while si < sl[0u64].world.machines[mi].slots.len() {
+                let st_i: IdStack = sl[0u64].world.machines[mi].slots[si]
+                if !st_i.is_empty() {
+                    if !hk_drop_try(mut sl[0u64], pos, st_i) {
+                        marrow.Save.mark_dirty()
+                        marrow.Core.cancel_event()
+                        return
+                    }
+                    sl[0u64].world.machines[mi].slots[si] = IdStack.empty()
+                    sl[0u64].world.revision += 1u64
+                }
+                si += 1u64
+            }
+            let mk: MachineKind = sl[0u64].world.machines[mi].kind
+            let en: i64 = sl[0u64].world.machines[mi].energy
+            let ec: i64 = sl[0u64].world.machines[mi].energy_cap
+            let ti: FluidStack = sl[0u64].world.machines[mi].tank_in
+            let to: FluidStack = sl[0u64].world.machines[mi].tank_out
+            let nid: u32 = sl[0u64].world.machines[mi].node_id
+            let (bh, mid): (u64, u32) = match mk {
+                .Squeezer => (sl[0u64].ids.b_squeezer, 0u32),
+                .DryingBasin => (sl[0u64].ids.b_drying_basin, 0u32),
+                .MechSqueezer => (sl[0u64].ids.b_mech_squeezer, sl[0u64].meta.intern_machine(en, ec, ti, FluidStack.empty())),
+                .MechDryingBasin => (sl[0u64].ids.b_mech_drying_basin, sl[0u64].meta.intern_machine(en, ec, ti, to)),
+                .CoalGenerator => (sl[0u64].ids.b_coal_generator, 0u32),
+                .EnergyBattery => {
+                    let bm: u32 = if en > 0i64 || ec != sl[0u64].cfg.battery_capacity { sl[0u64].meta.intern_energy(en, ec) } else { 0u32 }
+                    (sl[0u64].ids.b_energy_battery, bm)
+                }
+                .CreativeBattery => (sl[0u64].ids.b_energy_battery_creative, 0u32),
+                .VariableStore => (sl[0u64].ids.b_variablestore, 0u32),
+                .LogicProgrammer => (sl[0u64].ids.b_logic_programmer, 0u32),
+                .Materializer => (sl[0u64].ids.b_materializer, 0u32),
+                .Proxy => (sl[0u64].ids.b_proxy, sl[0u64].meta.intern_node_id(nid)),
+                .Delay => (sl[0u64].ids.b_delay, sl[0u64].meta.intern_node_id(nid)),
+            }
+            if !hk_drop_try(mut sl[0u64], pos, IdStack.new(bh, mid, 64u16, 1i64)) {
+                marrow.Save.mark_dirty()
+                marrow.Core.cancel_event()
+                return
+            }
+            marrow.Core.suppress_vanilla_drops()
+            hk_remove_machine_node(mut sl[0u64], mi, false)
+            marrow.Save.mark_dirty()
+            return
+        }
         marrow.Core.suppress_vanilla_drops()
         hk_remove_machine_node(mut sl[0u64], mi, !creative)
         marrow.Save.mark_dirty()
@@ -1648,6 +1981,7 @@ priv fn hk_attach_part(mut st: IdLiveState, pos: BlockCoord, face: u8, pk: u8, h
             let sid: u32 = marrow.WorldRead.get_block(pos.dim, pos.x, pos.y, pos.z)
             if sid != 0u32 { return false }
             let cn: CableNode = CableNode.new(pos, false)
+            if marrow.WorldRead.block_state_id(cn.state_string(false)).is_none() { return false }
             st.world.cables.push(move cn)
             st.world.cables.len() - 1u64
         }
@@ -1662,13 +1996,18 @@ priv fn hk_attach_part(mut st: IdLiveState, pos: BlockCoord, face: u8, pk: u8, h
     let ps: PartSlot = PartSlot.new(part_id, pk, st.cfg.default_part_update_freq)
     ps.settings = saved_set
     if pk == PART_CONNECTOR_OMNI { ps.omni_group = st.meta.read_omni_group(held.meta_id) }
+    if !creative {
+        if !hk_write_slot(mut st, pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) {
+            if !st.world.cables[ci].real_cable && st.world.cables[ci].parts.is_empty() && ci + 1u64 == st.world.cables.len() {
+                let _ = try { st.world.cables.pop()? } catch { NotFound { .. } => CableNode.new(pos, false) }
+            }
+            return false
+        }
+    }
     st.world.cables[ci].parts.push((face, move ps))
     st.world.cables[ci].state_dirty = true
     st.world.net_dirty = true
     st.world.revision += 1u64
-    if !creative {
-        hk_write_slot(mut st, pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64))
-    }
     hk_sound(pos, "minecraft:block.metal.place", 0.8f32, 1.0f32)
     hk_grant(pid, "integrateddynamics:root")
     marrow.Save.mark_dirty()
@@ -1690,7 +2029,10 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
     let creative: bool = (ev.flags & EV_CREATIVE) != 0u32
     let hslot: u16 = hk_held_slot(pid, false)
     let held: IdStack = sh_to_stack(marrow.WorldRead.player_slot_get(pid, hslot), sl[0u64].ids)
-    if held.meta_id != 0u32 { sl[0u64].meta.hydrate_from_host(held.meta_id) }
+    if held.meta_id != 0u32 {
+        sl[0u64].meta.hydrate_from_host(held.meta_id)
+        sl[0u64].meta.pin_to_host(held.meta_id)
+    }
     let (hx, hy, hz): (f32, f32, f32) = match marrow.Core.event_hit() {
         .Some(h) => (h.hit_x, h.hit_y, h.hit_z),
         .None => (0.5f32, 0.5f32, 0.5f32),
@@ -1702,13 +2044,15 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
         // Upgrade unreal cable to real cable.
         let held_ih_c: u64 = if held.item_hash != 0u64 { held.item_hash } else { ev.item_hash }
         if held_ih_c == sl[0u64].ids.b_cable && !sl[0u64].world.cables[ci].real_cable {
+            if !creative && !hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) {
+                marrow.Core.cancel_event(); return
+            }
             sl[0u64].world.cables[ci].real_cable = true
             sl[0u64].world.cables[ci].state_dirty = true
             sl[0u64].world.net_dirty = true
             sl[0u64].world.revision += 1u64
             sl[0u64].last_cable_up_tick = sl[0u64].server_tick
             sl[0u64].last_cable_up_pos = pos
-            if !creative { hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) }
             hk_sound(pos, "minecraft:block.metal.place", 0.8f32, 1.0f32)
             marrow.Save.mark_dirty()
             marrow.Core.cancel_event()
@@ -1721,12 +2065,14 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
         // Apply Facade.
         if held.item_hash == sl[0u64].ids.i_facade && sl[0u64].world.cables[ci].facade_state.is_empty() {
             if sl[0u64].meta.read_facade(held.meta_id) is .Some((fs, fih)) {
+                if !creative && !hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) {
+                    marrow.Core.cancel_event(); return
+                }
                 sl[0u64].world.cables[ci].facade_state = move fs
                 sl[0u64].world.cables[ci].facade_item_hash = fih
                 sl[0u64].world.cables[ci].state_dirty = true
                 sl[0u64].world.facade_rev += 1u64
                 sl[0u64].world.revision += 1u64
-                if !creative { hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) }
                 hk_sound(pos, "minecraft:block.stone.place", 0.8f32, 1.0f32)
                 marrow.Save.mark_dirty()
                 marrow.Core.cancel_event()
@@ -1738,8 +2084,10 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
             if hit_part is .Some(pf) {
                 if sl[0u64].world.cables[ci].find_part(pf) is .Some(pi) {
                     if part_supports_offset(sl[0u64].world.cables[ci].parts[pi].1.kind) && sl[0u64].world.cables[ci].parts[pi].1.settings.offset_enhancements < 16u8 {
+                        if !creative && !hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) {
+                            marrow.Core.cancel_event(); return
+                        }
                         sl[0u64].world.cables[ci].parts[pi].1.settings.offset_enhancements += 1u8
-                        if !creative { hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) }
                         hk_msg(pid, marrow.MSG_KIND_ACTIONBAR, "Offset range: ${sl[0u64].world.cables[ci].parts[pi].1.settings.offset_enhancements.to_i32() * 4i32}")
                         sl[0u64].world.revision += 1u64
                         marrow.Save.mark_dirty()
@@ -1827,7 +2175,7 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
                         wd.copied_settings = sl[0u64].world.cables[ci].parts[pi].1.settings
                         wd.copied_props = sl[0u64].world.cables[ci].parts[pi].1.props
                         let nm: u32 = sl[0u64].meta.intern_wrench(wd)
-                        hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(sl[0u64].ids.i_wrench, nm, 1u16, 1i64))
+                        let _ = hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(sl[0u64].ids.i_wrench, nm, 1u16, 1i64))
                         hk_msg(pid, marrow.MSG_KIND_ACTIONBAR, "Copied part config")
                     } else if wd.has_copy {
                         if wd.mode == WRENCH_MODE_CONFIG || wd.mode == WRENCH_MODE_CONFIG_SETTINGS {
@@ -1912,9 +2260,11 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
                     marrow.Save.mark_dirty()
                     marrow.Core.cancel_event()
                 } else if !held.is_empty() {
+                    if !creative && !hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) {
+                        marrow.Core.cancel_event(); return
+                    }
                     sl[0u64].world.machines[mi].slots[0u64] = IdStack.new(held.item_hash, held.meta_id, held.max_stack, 1i64)
                     sl[0u64].world.machines[mi].sq_item_height = 1u8
-                    if !creative { hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) }
                     sl[0u64].world.revision += 1u64
                     marrow.Save.mark_dirty()
                     marrow.Core.cancel_event()
@@ -1927,9 +2277,13 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
             if held.item_hash == sl[0u64].ids.i_bucket_empty && sl[0u64].world.machines[mi].tank_in.amount >= 1000i64 {
                 let fh: u64 = sl[0u64].world.machines[mi].tank_in.fluid_hash
                 if sl[0u64].ids.fluid_to_bucket(fh) is .Some(bh) {
+                    if !creative {
+                        if !hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, 0u32, 16u16, held.count - 1i64)) {
+                            marrow.Core.cancel_event(); return
+                        }
+                    }
                     let _ = tank_extract(mut sl[0u64].world.machines[mi].tank_in, fh, 1000i64, false)
                     if !creative {
-                        hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, 0u32, 16u16, held.count - 1i64))
                         hk_give_or_drop(mut sl[0u64], pid, pos, IdStack.new(bh, 0u32, 1u16, 1i64))
                     }
                     hk_sound(pos, "minecraft:item.bucket.fill", 1.0f32, 1.0f32)
@@ -1940,8 +2294,10 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
             if sl[0u64].ids.bucket_to_fluid(held.item_hash) is .Some(fh) {
                 let cap: i64 = sl[0u64].world.machines[mi].tank_in_cap
                 if tank_insert(mut sl[0u64].world.machines[mi].tank_in, cap, fh, 1000i64, true) == 1000i64 {
+                    if !creative && !hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(sl[0u64].ids.i_bucket_empty, 0u32, 16u16, 1i64)) {
+                        marrow.Core.cancel_event(); return
+                    }
                     let _ = tank_insert(mut sl[0u64].world.machines[mi].tank_in, cap, fh, 1000i64, false)
-                    if !creative { hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(sl[0u64].ids.i_bucket_empty, 0u32, 16u16, 1i64)) }
                     hk_sound(pos, "minecraft:item.bucket.empty", 1.0f32, 1.0f32)
                     sl[0u64].world.revision += 1u64; marrow.Save.mark_dirty(); marrow.Core.cancel_event()
                     return
@@ -1953,8 +2309,10 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
                 hk_give_or_drop(mut sl[0u64], pid, pos, cur)
                 sl[0u64].world.revision += 1u64; marrow.Save.mark_dirty(); marrow.Core.cancel_event()
             } else if !held.is_empty() {
+                if !creative && !hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) {
+                    marrow.Core.cancel_event(); return
+                }
                 sl[0u64].world.machines[mi].slots[0u64] = IdStack.new(held.item_hash, held.meta_id, held.max_stack, 1i64)
-                if !creative { hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) }
                 sl[0u64].world.revision += 1u64; marrow.Save.mark_dirty(); marrow.Core.cancel_event()
             }
             return
@@ -2055,7 +2413,7 @@ pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
         } else if has_block && (wd.mode == WRENCH_MODE_OFFSET || wd.mode == WRENCH_MODE_OFFSET_SIDE) && sl[0u64].world.find_cable(pos).is_none() {
             wd.has_target = true; wd.target = pos; wd.target_side = ev.face
             let nm: u32 = sl[0u64].meta.intern_wrench(wd)
-            hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(sl[0u64].ids.i_wrench, nm, 1u16, 1i64))
+            let _ = hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(sl[0u64].ids.i_wrench, nm, 1u16, 1i64))
             hk_msg(pid, marrow.MSG_KIND_ACTIONBAR, "Offset target: ${pos.x}, ${pos.y}, ${pos.z}")
             marrow.Core.cancel_event()
         }
@@ -2065,8 +2423,11 @@ pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
         if sl[0u64].world.find_machine(pos).is_some() { return }
         let tp: BlockCoord = coord_step(pos, ev.face, 1i32)
         let bn: str = if ih == sl[0u64].ids.i_bucket_resin { "integrateddynamics:block_menril_resin" } else { "integrateddynamics:block_liquid_chorus" }
+        if marrow.WorldRead.block_state_id(bn).is_none() { return }
+        if !creative && !hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(sl[0u64].ids.i_bucket_empty, 0u32, 16u16, 1i64)) {
+            marrow.Core.cancel_event(); return
+        }
         if hk_set_block_name(mut sl[0u64], tp, bn) {
-            if !creative { hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(sl[0u64].ids.i_bucket_empty, 0u32, 16u16, 1i64)) }
             hk_sound(tp, "minecraft:item.bucket.empty", 1.0f32, 1.0f32)
             marrow.Core.cancel_event()
         }
@@ -2075,13 +2436,15 @@ pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
     if has_block && ih == sl[0u64].ids.b_cable {
         if sl[0u64].world.find_cable(pos) is .Some(ci) {
             if !sl[0u64].world.cables[ci].real_cable {
+                if !creative && !hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) {
+                    marrow.Core.cancel_event(); return
+                }
                 sl[0u64].world.cables[ci].real_cable = true
                 sl[0u64].world.cables[ci].state_dirty = true
                 sl[0u64].world.net_dirty = true
                 sl[0u64].world.revision += 1u64
                 sl[0u64].last_cable_up_tick = sl[0u64].server_tick
                 sl[0u64].last_cable_up_pos = pos
-                if !creative { hk_write_slot(mut sl[0u64], pid, hslot, IdStack.new(held.item_hash, held.meta_id, held.max_stack, held.count - 1i64)) }
                 hk_sound(pos, "minecraft:block.metal.place", 0.8f32, 1.0f32)
                 marrow.Save.mark_dirty()
                 marrow.Core.cancel_event()
@@ -2109,7 +2472,7 @@ pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
     }
 }
 
-/// Extended hook `.BlockEvent`: Menril sapling growth/bonemeal, leaf decay, Liquid Chorus teleport, Squeezer neighbor reset.
+/// Extended hook `.BlockEvent`: NoteBlock play capture, Menril sapling growth/bonemeal, Liquid Chorus teleport, Squeezer fall-on & neighbor reset.
 pub fn on_block_event() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
     let .Some(ev) = marrow.WorldWrite.block_event() else { return }
     let .Some(lease) = hk_claim() else { return }
@@ -2117,6 +2480,16 @@ pub fn on_block_event() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
     let sl: [IdLiveState] = std.Box.view_of_mut<IdLiveState>(mut lease.value)
     let pos: BlockCoord = coord(ev.dim, ev.x, ev.y, ev.z)
 
+    if ev.kind == marrow.BEV_NOTE_BLOCK_PLAY {
+        let ih: u64 = marrow.block_event_note_instrument_hash(ev)
+        if note_instrument_from_hash(ih) is .Some(inst) {
+            let note: i32 = if ev.slot > 24u8 { 24i32 } else { ev.slot.to_i32() }
+            if sl[0u64].world.notes_curr.len() < 256u64 {
+                sl[0u64].world.notes_curr.push(NoteEvent { pos: pos, instrument: inst, note: note })
+            }
+        }
+        return
+    }
     if ev.block_hash == sl[0u64].ids.b_menril_sapling {
         if ev.kind == marrow.BEV_BONEMEAL_CHECK {
             let _ = marrow.WorldWrite.block_event_reply(marrow.BEV_REPLY_PASS, 0u32, 0u32)
@@ -2133,7 +2506,47 @@ pub fn on_block_event() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
         }
     }
     if ev.block_hash == sl[0u64].ids.b_liquid_chorus && ev.kind == marrow.BEV_ENTITY_INSIDE {
-        // Player chorus teleport (non-player LivingEntity teleport awaits GAP-RFTB-04).
+        // Random chorus-fruit teleport for players and non-player LivingEntity mobs.
+        if (ev.flags & marrow.BEV_FLAG_PLAYER) == 0u32 && (ev.flags & marrow.BEV_FLAG_LIVING) != 0u32 && ev.entity_id != 0u64 {
+            let key: u32 = (ev.entity_id & 0xFFFF_FFFFu64).to_u32()
+            let last: u64 = match sl[0u64].last_chorus_tp.lookup(key) { .Some(t) => t, .None => 0u64 }
+            if key != 0u32 && sl[0u64].server_tick >= last + 20u64 {
+                let _ = sl[0u64].last_chorus_tp.insert(key, sl[0u64].server_tick)
+                let eid: ai.EntityId = ai.EntityId { bits: ev.entity_id }
+                let (bx, by, bz): (i32, i32, i32) = match marrow.WorldRead.entity_get(eid) {
+                    .Some(ei) => (ei.pos.x.to_i32(), ei.pos.y.to_i32(), ei.pos.z.to_i32()),
+                    .None => (ev.x, ev.y, ev.z),
+                }
+                let attempt: u32 = 0u32
+                let moved: bool = false
+                while attempt < 16u32 && !moved {
+                    let dx: i32 = (rng_next(mut sl[0u64].world.rng) % 17u64).to_i32() - 8i32
+                    let dz: i32 = (rng_next(mut sl[0u64].world.rng) % 17u64).to_i32() - 8i32
+                    if dx != 0i32 || dz != 0i32 {
+                        let tx: i32 = bx + dx
+                        let tz: i32 = bz + dz
+                        let dy: i32 = 4i32
+                        while dy >= -3i32 {
+                            let ty: i32 = by + dy
+                            if marrow.WorldRead.get_block(ev.dim, tx, ty - 1i32, tz) != 0u32
+                                && marrow.WorldRead.get_block(ev.dim, tx, ty, tz) == 0u32
+                                && marrow.WorldRead.get_block(ev.dim, tx, ty + 1i32, tz) == 0u32
+                            {
+                                let res_id: ai.EntityId = marrow.WorldWrite.entity_teleport(eid, ev.dim, marrow.Vec3d { x: tx.to_f64() + 0.5f64, y: ty.to_f64(), z: tz.to_f64() + 0.5f64 }, 0.0f32, 0.0f32, 0u32)
+                                if res_id.bits != 0u64 {
+                                    hk_sound(coord(ev.dim, tx, ty, tz), "minecraft:item.chorus_fruit.teleport", 1.0f32, 1.0f32)
+                                }
+                                moved = true
+                                break
+                            }
+                            dy -= 1i32
+                        }
+                    }
+                    attempt += 1u32
+                }
+            }
+            return
+        }
         if (ev.flags & marrow.BEV_FLAG_PLAYER) != 0u32 {
             let pid: u32 = (ev.entity_id & 0xFFFF_FFFFu64).to_u32()
             let last: u64 = match sl[0u64].last_chorus_tp.lookup(pid) { .Some(t) => t, .None => 0u64 }
@@ -2141,21 +2554,55 @@ pub fn on_block_event() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
                 let _ = sl[0u64].last_chorus_tp.insert(pid, sl[0u64].server_tick)
                 let pp: marrow.Vec3d = marrow.WorldRead.player_pos(pid)
                 let attempt: u32 = 0u32
-                while attempt < 8u32 {
+                let moved: bool = false
+                while attempt < 16u32 && !moved {
                     let dx: i32 = (rng_next(mut sl[0u64].world.rng) % 17u64).to_i32() - 8i32
                     let dz: i32 = (rng_next(mut sl[0u64].world.rng) % 17u64).to_i32() - 8i32
-                    let tx: i32 = pp.x.to_i32() + dx
-                    let ty: i32 = pp.y.to_i32()
-                    let tz: i32 = pp.z.to_i32() + dz
-                    if marrow.WorldRead.get_block(ev.dim, tx, ty - 1i32, tz) != 0u32
-                        && marrow.WorldRead.get_block(ev.dim, tx, ty, tz) == 0u32
-                        && marrow.WorldRead.get_block(ev.dim, tx, ty + 1i32, tz) == 0u32
-                    {
-                        let _ = marrow.WorldWrite.player_teleport(pid, ev.dim, marrow.Vec3d { x: tx.to_f64() + 0.5f64, y: ty.to_f64(), z: tz.to_f64() + 0.5f64 }, 0.0f32, 0.0f32)
-                        hk_sound(coord(ev.dim, tx, ty, tz), "minecraft:item.chorus_fruit.teleport", 1.0f32, 1.0f32)
-                        break
+                    if dx != 0i32 || dz != 0i32 {
+                        let tx: i32 = pp.x.to_i32() + dx
+                        let tz: i32 = pp.z.to_i32() + dz
+                        let dy: i32 = 4i32
+                        while dy >= -3i32 {
+                            let ty: i32 = pp.y.to_i32() + dy
+                            if marrow.WorldRead.get_block(ev.dim, tx, ty - 1i32, tz) != 0u32
+                                && marrow.WorldRead.get_block(ev.dim, tx, ty, tz) == 0u32
+                                && marrow.WorldRead.get_block(ev.dim, tx, ty + 1i32, tz) == 0u32
+                            {
+                                let _ = marrow.WorldWrite.player_teleport(pid, ev.dim, marrow.Vec3d { x: tx.to_f64() + 0.5f64, y: ty.to_f64(), z: tz.to_f64() + 0.5f64 }, 0.0f32, 0.0f32)
+                                hk_sound(coord(ev.dim, tx, ty, tz), "minecraft:item.chorus_fruit.teleport", 1.0f32, 1.0f32)
+                                moved = true
+                                break
+                            }
+                            dy -= 1i32
+                        }
                     }
                     attempt += 1u32
+                }
+            }
+        }
+        return
+    }
+    if ev.block_hash == sl[0u64].ids.b_squeezer && ev.kind == marrow.BEV_FALL_ON {
+        if (ev.flags & marrow.BEV_FLAG_LIVING) != 0u32 {
+            let vy_m: i32 = marrow.block_event_fall_vel_y_milli(ev)
+            let fd_m: i32 = marrow.block_event_fall_distance_milli(ev)
+            let steps: i32 = if vy_m <= -370i32 {
+                1i32 + (((0i32 - vy_m) - 370i32) * 5i32) / 1000i32
+            } else if fd_m >= 750i32 {
+                1i32 + (fd_m - 750i32) / 1000i32
+            } else { 0i32 }
+            if steps > 0i32 {
+                if sl[0u64].world.find_machine(pos) is .Some(mi) {
+                    let nh: i32 = sl[0u64].world.machines[mi].sq_height.to_i32() + steps
+                    hk_squeezer_set_height(mut sl[0u64], mi, (if nh > 7i32 { 7i32 } else { nh }).to_u8())
+                }
+                // Clear airborne tracker for this entity so the same landing is never double-counted.
+                let fi: u64 = 0u64
+                while fi < sl[0u64].world.sq_falls.len() {
+                    if sl[0u64].world.sq_falls[fi].pos == pos && sl[0u64].world.sq_falls[fi].entity_bits == ev.entity_id {
+                        sl[0u64].world.sq_falls[fi].min_vy = 0.0f64
+                    }
+                    fi += 1u64
                 }
             }
         }
@@ -2219,6 +2666,9 @@ pub fn on_world_load() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite,
     sl[0u64].pending_inv.clear()
     sl[0u64].local_c2s.clear()
     sl[0u64].suppress_pos.clear()
+    sl[0u64].virtual_rs.clear()
+    sl[0u64].pending_narrate.clear()
+    sl[0u64].last_narrate_tick = 0u64
     pb_unregister_all(mut sl[0u64].ports)
     sl[0u64].reg.ensure_loaded()
     sl[0u64].cfg = IdConfig.load()
@@ -2236,6 +2686,12 @@ pub fn on_world_load() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite,
                 sl[0u64].meta = move nms
                 sl[0u64].meta.mirror_all_to_host()
                 let cfg: IdConfig = sl[0u64].cfg
+                let ci_l: u64 = 0u64
+                while ci_l < sl[0u64].world.cables.len() {
+                    sl[0u64].world.cables[ci_l].state_dirty = true
+                    sl[0u64].world.cables[ci_l].last_rs_sig = 0u64
+                    ci_l += 1u64
+                }
                 sl[0u64].world.rebuild_networks(cfg)
                 hk_reg_all_ports(mut sl[0u64])
                 sl[0u64].saved_rev = sl[0u64].world.revision
@@ -2347,8 +2803,26 @@ pub fn on_net_c2s() needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.Wo
     }
 }
 
-/// Client-side `NetS2c` receiver (integrated server shares boxed state).
-pub fn on_net_s2c() needs { marrow.Core } {}
+/// Client-side `NetS2c` receiver: dispatches `Audio Writer` `STRING_TEXT` packets to `Ui.narrate`.
+pub fn on_net_s2c() needs { marrow.Core, marrow.Net, marrow.Ui } {
+    let .Some(lease) = hk_claim() else { return }
+    defer marrow.state_release<std.Box<IdLiveState>>(move lease)
+    let sl: [IdLiveState] = std.Box.view_of_mut<IdLiveState>(mut lease.value)
+    let buf: [u8; 512] = [0u8; 512]
+    let i: u32 = 0u32
+    while i < 8u32 {
+        let .Some((_sender, len)) = marrow.Net.recv(sl[0u64].net_ch, mut buf) else { break }
+        let n: u64 = len.to_u64()
+        if n >= 2u64 && n <= 1u64 + marrow.NARRATE_MAX_BYTES && buf[0u64] == S2C_TAG_NARRATE {
+            let so: Option<str> = try { .Some(std.text.from_utf8_slice(buf[1u64..n])?) } catch { std.Malformed { .. } => .None }
+            if so is .Some(raw_t) {
+                let clean: str = sanitize_narrate_text(raw_t)
+                if !clean.is_empty() { let _ = marrow.Ui.narrate(clean, false) }
+            }
+        }
+        i += 1u32
+    }
+}
 
 /// Reloads `.bcfg` config.
 pub fn on_config_reload() needs { marrow.Core, marrow.Save } {
@@ -2399,8 +2873,23 @@ pub fn on_command_exec() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrit
             .Ok(v) => val_eq(v, .Int { v: 42i32 }), .Err(_) => false,
         }
         let ok2: bool = match regex_matches(r"^(a+)+$", "aaaaaaaaaaaaaaaaaaaaaaaa!") { .Some(b) => !b, .None => false }
-        let ok3: bool = sl[0u64].ops.len() == 293u64 && sl[0u64].aspects.len() == 241u64
-        hk_msg(pid, marrow.MSG_KIND_CHAT, "[IntegratedDynamics] Self-test: arith=${ok1} regex=${ok2} catalogs=${ok3} (293 ops, 241 aspects).")
+        let blk_o: u32 = 0u32
+        let oi: u64 = 0u64
+        while oi < sl[0u64].ops.len() { if !sl[0u64].ops[oi].blocked_gap.is_empty() { blk_o += 1u32 }; oi += 1u64 }
+        let blk_a: u32 = 0u32
+        let ai_c: u64 = 0u64
+        while ai_c < sl[0u64].aspects.len() { if !sl[0u64].aspects[ai_c].blocked_gap.is_empty() { blk_a += 1u32 }; ai_c += 1u64 }
+        let ok3: bool = sl[0u64].ops.len() == 293u64 && sl[0u64].aspects.len() == 241u64 && blk_o == 0u32 && blk_a == 0u32
+        sl[0u64].reg.ensure_loaded()
+        let ok_snd: bool = !sl[0u64].reg.sounds.is_empty()
+        let nbuf: [u8; 64] = [0u8; 64]
+        let ok_wt: bool = marrow.WorldRead.world_telemetry(0i32, mut nbuf).is_some()
+        let ok_fi: bool = marrow.Data.fluid_info(sl[0u64].ids.f_menril_resin).is_some()
+        let ok_fuel: bool = marrow.WorldRead.item_fuel_info(0i32, content.id_hash_full("minecraft:coal"), 0u32).is_some()
+        let ok_mx: bool = marrow.WorldRead.item_meta_ex(content.id_hash_full("minecraft:diamond_pickaxe"), 0u32).is_some()
+        let msg: str = "[IntegratedDynamics] Self-test: arith=${ok1} regex=${ok2} catalogs=${ok3} (293/293 ops, 241/241 aspects) snd=${ok_snd} wt=${ok_wt} fi=${ok_fi} fuel=${ok_fuel} mx=${ok_mx}."
+        marrow.Core.log(.Info, msg)
+        hk_msg(pid, marrow.MSG_KIND_CHAT, msg)
         return
     }
     if sub == "generatenetwork" {
@@ -2472,6 +2961,7 @@ pub fn on_craft_eval() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite,
         sl[0u64].world.revision += 1u64
     }
     let live_mid: u32 = if res.meta_id == 0u32 { 0u32 } else { sl[0u64].meta.sync_to_host(res.meta_id) }
+    if live_mid == marrow.META_ID_INVALID { return }
     let out_sh: marrow.StackHandle = marrow.StackHandle {
         key: resource.key_from_bits(res.item_hash),
         amount: res.count,
