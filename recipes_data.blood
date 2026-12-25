@@ -1,0 +1,430 @@
+namespace integrateddynamics
+
+// Exact upstream Integrated Dynamics 26.1.2-1.38.1 machine recipe tables
+// (72 squeezer, 76 mechanical_squeezer, 25 drying_basin, 27 mechanical_drying_basin;
+// 14 optional mod_loaded(evilcraft) recipes excluded; 2 dynamic *_facade recipes
+// are handled directly by the squeezer/mechanical_squeezer logic).
+
+/// One chance-weighted item output of a squeezer or mechanical squeezer recipe.
+pub struct SqOutItem {
+    /// Canonical item ID ("ns:path") or tag ("#ns:path").
+    pub id: str
+    /// Output stack count.
+    pub count: i64
+    /// Roll probability in basis points (1..=10000).
+    pub chance_bps: u32
+}
+
+/// One squeezer or mechanical squeezer recipe definition.
+pub struct SqueezerRecipe {
+    /// Recipe name (relative to recipe/squeezer or recipe/mechanical_squeezer).
+    pub name: str
+    /// Input ingredient ("ns:path", "#ns:tag", or "|"-separated alternatives).
+    pub input_item: str
+    /// Up to 4 output item entries.
+    pub out_items: Vec<SqOutItem>
+    /// Optional output fluid ID ("" when none).
+    pub out_fluid: str
+    /// Output fluid amount in mB (0 when none).
+    pub out_fluid_mb: i64
+    /// Duration in ticks (0 for manual squeezer).
+    pub duration: i32
+}
+
+/// One drying basin or mechanical drying basin recipe definition.
+pub struct DryingRecipe {
+    /// Recipe name (relative to recipe/drying_basin or recipe/mechanical_drying_basin).
+    pub name: str
+    /// Optional input item ingredient ("" when fluid-only).
+    pub input_item: str
+    /// Optional input fluid ID or tag ("" when item-only).
+    pub input_fluid: str
+    /// Required input fluid amount in mB.
+    pub input_fluid_mb: i64
+    /// Optional output item ID ("" when none).
+    pub out_item: str
+    /// Output item count.
+    pub out_item_count: i64
+    /// Optional output fluid ID ("" when none).
+    pub out_fluid: str
+    /// Output fluid amount in mB.
+    pub out_fluid_mb: i64
+    /// Duration in ticks.
+    pub duration: i32
+}
+
+/// Cached collection of all Integrated Dynamics machine recipes.
+pub struct MachineRecipes {
+    /// Manual squeezer recipes.
+    pub squeezer: Vec<SqueezerRecipe>
+    /// Mechanical squeezer recipes.
+    pub mech_squeezer: Vec<SqueezerRecipe>
+    /// Manual drying basin recipes.
+    pub drying: Vec<DryingRecipe>
+    /// Mechanical drying basin recipes.
+    pub mech_drying: Vec<DryingRecipe>
+}
+
+priv fn rd_oi(id: str, count: i64, chance_bps: u32) -> SqOutItem {
+    SqOutItem { id: id.clone(), count: count, chance_bps: chance_bps }
+}
+
+priv fn rd_sq(mut v: Vec<SqueezerRecipe>, name: str, inp: str, move outs: Vec<SqOutItem>, of: str, of_mb: i64, dur: i32) {
+    v.push(SqueezerRecipe { name: name.clone(), input_item: inp.clone(), out_items: move outs, out_fluid: of.clone(), out_fluid_mb: of_mb, duration: dur })
+}
+
+priv fn rd_dr(mut v: Vec<DryingRecipe>, name: str, ii: str, ifl: str, if_mb: i64, oi: str, oi_c: i64, of: str, of_mb: i64, dur: i32) {
+    v.push(DryingRecipe { name: name.clone(), input_item: ii.clone(), input_fluid: ifl.clone(), input_fluid_mb: if_mb, out_item: oi.clone(), out_item_count: oi_c, out_fluid: of.clone(), out_fluid_mb: of_mb, duration: dur })
+}
+
+priv fn rd_build_squeezer() -> Vec<SqueezerRecipe> {
+    let v: Vec<SqueezerRecipe> = Vec.with_capacity<SqueezerRecipe>(72u64)
+    rd_sq(mut v, "base/liquid_chorus", "minecraft:popped_chorus_fruit", Vec.new<SqOutItem>(), "integrateddynamics:liquid_chorus", 125i64, 0i32)
+    rd_sq(mut v, "base/liquid_chorus_proto", "integrateddynamics:proto_chorus", Vec.new<SqOutItem>(), "integrateddynamics:liquid_chorus", 125i64, 0i32)
+    rd_sq(mut v, "base/menril_resin_logs", "integrateddynamics:menril_log", Vec.new<SqOutItem>(), "integrateddynamics:menril_resin", 1000i64, 0i32)
+    rd_sq(mut v, "base/menril_resin_planks", "integrateddynamics:menril_planks", Vec.new<SqOutItem>(), "integrateddynamics:menril_resin", 250i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_blaze_powder", "minecraft:blaze_rod", [rd_oi("minecraft:blaze_powder", 3i64, 10000u32), rd_oi("minecraft:blaze_powder", 1i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_brick", "minecraft:bricks", [rd_oi("minecraft:brick", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_black", "minecraft:wither_rose", [rd_oi("minecraft:black_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_blue", "minecraft:cornflower", [rd_oi("minecraft:blue_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_green", "minecraft:cactus", [rd_oi("minecraft:green_dye", 4i64, 10000u32), rd_oi("minecraft:green_dye", 2i64, 5000u32)], "minecraft:water", 500i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_light_blue", "minecraft:blue_orchid", [rd_oi("minecraft:light_blue_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_light_gray_1", "minecraft:azure_bluet", [rd_oi("minecraft:light_gray_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_light_gray_2", "minecraft:oxeye_daisy", [rd_oi("minecraft:light_gray_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_magenta_1", "minecraft:allium", [rd_oi("minecraft:magenta_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_magenta_2", "minecraft:lilac", [rd_oi("minecraft:magenta_dye", 8i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_orange", "minecraft:orange_tulip", [rd_oi("minecraft:orange_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_pink_1", "minecraft:pink_tulip", [rd_oi("minecraft:pink_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_pink_2", "minecraft:peony", [rd_oi("minecraft:pink_dye", 8i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_pink_3", "minecraft:cactus_flower", [rd_oi("minecraft:pink_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_red_1", "minecraft:red_tulip", [rd_oi("minecraft:red_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_red_2", "minecraft:rose_bush", [rd_oi("minecraft:red_dye", 8i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_red_3", "minecraft:poppy", [rd_oi("minecraft:red_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_white_1", "minecraft:lily_of_the_valley", [rd_oi("minecraft:white_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_white_2", "minecraft:white_tulip", [rd_oi("minecraft:white_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_white_bone", "minecraft:bone", [rd_oi("minecraft:white_dye", 6i64, 10000u32), rd_oi("minecraft:white_dye", 2i64, 5000u32), rd_oi("minecraft:white_dye", 2i64, 5000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_yellow_1", "minecraft:dandelion", [rd_oi("minecraft:yellow_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_yellow_2", "minecraft:sunflower", [rd_oi("minecraft:yellow_dye", 8i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_dye_yellow_3", "minecraft:wildflowers", [rd_oi("minecraft:yellow_dye", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_honey_bottle_sugar", "minecraft:honey_bottle", [rd_oi("minecraft:sugar", 4i64, 10000u32), rd_oi("minecraft:sugar", 1i64, 7500u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_lava", "minecraft:blaze_powder", Vec.new<SqOutItem>(), "minecraft:lava", 250i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_sand", "#c:glass_blocks", [rd_oi("minecraft:sand", 1i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_string", "#minecraft:wool", [rd_oi("minecraft:string", 2i64, 10000u32), rd_oi("minecraft:string", 1i64, 5000u32), rd_oi("minecraft:string", 1i64, 5000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_sugar", "minecraft:sugar_cane", [rd_oi("minecraft:sugar", 4i64, 10000u32), rd_oi("minecraft:sugar", 2i64, 5000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_water_ice", "minecraft:ice", Vec.new<SqOutItem>(), "minecraft:water", 1000i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_water_mud", "minecraft:mud", [rd_oi("minecraft:dirt", 1i64, 10000u32)], "minecraft:water", 250i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_water_snow", "minecraft:snow", Vec.new<SqOutItem>(), "minecraft:water", 1000i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_water_snowball", "minecraft:snowball", Vec.new<SqOutItem>(), "minecraft:water", 250i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_water_sponge", "minecraft:wet_sponge", [rd_oi("minecraft:sponge", 1i64, 10000u32)], "minecraft:water", 50i64, 0i32)
+    rd_sq(mut v, "convenience/minecraft_wind_charge", "minecraft:breeze_rod", [rd_oi("minecraft:wind_charge", 5i64, 10000u32), rd_oi("minecraft:wind_charge", 1i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/coal", "#c:ores/coal", [rd_oi("minecraft:coal", 4i64, 10000u32), rd_oi("minecraft:coal", 1i64, 5000u32), rd_oi("minecraft:coal", 1i64, 5000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/cobbblestone", "minecraft:stone", [rd_oi("minecraft:cobblestone", 1i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/cracked_stone_bricks", "minecraft:stone_bricks", [rd_oi("minecraft:cracked_stone_bricks", 1i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/dust_coal", "minecraft:coal", [rd_oi("#c:dusts/coal", 1i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/dust_obsidian", "minecraft:obsidian", [rd_oi("#c:dusts/obsidian", 1i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/flint", "minecraft:gravel", [rd_oi("minecraft:flint", 1i64, 10000u32), rd_oi("minecraft:flint", 1i64, 5000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/gem_diamond", "#c:ores/diamond", [rd_oi("#c:gems/diamond", 1i64, 10000u32), rd_oi("#c:gems/diamond", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/gem_emerald", "#c:ores/emerald", [rd_oi("#c:gems/emerald", 1i64, 10000u32), rd_oi("#c:gems/emerald", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/gem_lapis", "#c:ores/lapis", [rd_oi("#c:gems/lapis", 8i64, 10000u32), rd_oi("#c:gems/lapis", 2i64, 5000u32), rd_oi("#c:gems/lapis", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/gem_quartz", "#c:ores/quartz", [rd_oi("#c:gems/quartz", 2i64, 10000u32), rd_oi("#c:gems/quartz", 1i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/glowstone_dust", "minecraft:glowstone", [rd_oi("minecraft:glowstone_dust", 4i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/gold_nugget_blackstone", "minecraft:gilded_blackstone", [rd_oi("#c:nuggets/gold", 4i64, 10000u32), rd_oi("#c:nuggets/gold", 5i64, 5000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/gravel", "minecraft:cobblestone", [rd_oi("minecraft:gravel", 1i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/gravel_nether", "minecraft:blackstone", [rd_oi("minecraft:gravel", 2i64, 10000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/netherrite_scrap", "minecraft:ancient_debris", [rd_oi("minecraft:netherite_scrap", 1i64, 10000u32), rd_oi("minecraft:netherite_scrap", 1i64, 7500u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/quartz", "minecraft:nether_quartz_ore", [rd_oi("minecraft:quartz", 2i64, 10000u32), rd_oi("minecraft:quartz", 1i64, 5000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/raw_aluminum", "#c:ores/aluminum", [rd_oi("#c:raw_materials/aluminum", 2i64, 10000u32), rd_oi("#c:raw_materials/aluminum", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_ardite", "#c:ores/ardite", [rd_oi("#c:raw_materials/ardite", 2i64, 10000u32), rd_oi("#c:raw_materials/ardite", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_cobalt", "#c:ores/cobalt", [rd_oi("#c:raw_materials/cobalt", 2i64, 10000u32), rd_oi("#c:raw_materials/cobalt", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_copper", "#c:ores/copper", [rd_oi("#c:raw_materials/copper", 4i64, 10000u32), rd_oi("#c:raw_materials/copper", 2i64, 5000u32), rd_oi("#c:raw_materials/copper", 2i64, 5000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/raw_gold", "#c:ores/gold", [rd_oi("#c:raw_materials/gold", 2i64, 10000u32), rd_oi("#c:raw_materials/gold", 1i64, 7500u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/raw_iron", "#c:ores/iron", [rd_oi("#c:raw_materials/iron", 2i64, 10000u32), rd_oi("#c:raw_materials/iron", 1i64, 7500u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/raw_lead", "#c:ores/lead", [rd_oi("#c:raw_materials/lead", 2i64, 10000u32), rd_oi("#c:raw_materials/lead", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_mithril", "#c:ores/mithril", [rd_oi("#c:raw_materials/mithril", 2i64, 10000u32), rd_oi("#c:raw_materials/mithril", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_nickel", "#c:ores/nickel", [rd_oi("#c:raw_materials/nickel", 2i64, 10000u32), rd_oi("#c:raw_materials/nickel", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_osmium", "#c:ores/osmium", [rd_oi("#c:raw_materials/osmium", 2i64, 10000u32), rd_oi("#c:raw_materials/osmium", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_platinum", "#c:ores/platinum", [rd_oi("#c:raw_materials/platinum", 2i64, 10000u32), rd_oi("#c:raw_materials/platinum", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_silver", "#c:ores/silver", [rd_oi("#c:raw_materials/silver", 2i64, 10000u32), rd_oi("#c:raw_materials/silver", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_tin", "#c:ores/tin", [rd_oi("#c:raw_materials/tin", 2i64, 10000u32), rd_oi("#c:raw_materials/tin", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_tungsten", "#c:ores/tungsten", [rd_oi("#c:raw_materials/tungsten", 2i64, 10000u32), rd_oi("#c:raw_materials/tungsten", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_uranium", "#c:ores/uranium", [rd_oi("#c:raw_materials/uranium", 2i64, 10000u32), rd_oi("#c:raw_materials/uranium", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_zinc", "#c:ores/zinc", [rd_oi("#c:raw_materials/zinc", 2i64, 10000u32), rd_oi("#c:raw_materials/zinc", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/redstone", "#c:ores/redstone", [rd_oi("minecraft:redstone", 8i64, 10000u32), rd_oi("minecraft:redstone", 2i64, 5000u32), rd_oi("minecraft:redstone", 2i64, 5000u32)], "", 0i64, 0i32)
+    rd_sq(mut v, "ore/sand", "minecraft:sandstone", [rd_oi("minecraft:sand", 2i64, 10000u32)], "", 0i64, 0i32)
+    v
+}
+
+priv fn rd_build_mech_squeezer() -> Vec<SqueezerRecipe> {
+    let v: Vec<SqueezerRecipe> = Vec.with_capacity<SqueezerRecipe>(76u64)
+    rd_sq(mut v, "base/liquid_chorus", "minecraft:popped_chorus_fruit", [rd_oi("integrateddynamics:crystalized_chorus_chunk", 2i64, 10000u32), rd_oi("integrateddynamics:crystalized_chorus_chunk", 1i64, 5000u32), rd_oi("integrateddynamics:crystalized_chorus_chunk", 1i64, 5000u32)], "integrateddynamics:liquid_chorus", 125i64, 15i32)
+    rd_sq(mut v, "base/liquid_chorus_proto", "integrateddynamics:proto_chorus", [rd_oi("integrateddynamics:crystalized_chorus_chunk", 1i64, 5000u32), rd_oi("integrateddynamics:crystalized_chorus_chunk", 1i64, 5000u32)], "integrateddynamics:liquid_chorus", 125i64, 15i32)
+    rd_sq(mut v, "base/menril_resin_logs", "integrateddynamics:menril_log", [rd_oi("integrateddynamics:crystalized_menril_chunk", 2i64, 10000u32), rd_oi("integrateddynamics:crystalized_menril_chunk", 1i64, 5000u32), rd_oi("integrateddynamics:crystalized_menril_chunk", 1i64, 5000u32)], "integrateddynamics:menril_resin", 1000i64, 15i32)
+    rd_sq(mut v, "base/menril_resin_planks", "integrateddynamics:menril_planks", [rd_oi("integrateddynamics:crystalized_menril_chunk", 1i64, 10000u32)], "integrateddynamics:menril_resin", 250i64, 15i32)
+    rd_sq(mut v, "convenience/minecraft_blaze_powder", "minecraft:blaze_rod", [rd_oi("minecraft:blaze_powder", 5i64, 10000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "convenience/minecraft_brick", "minecraft:bricks", [rd_oi("minecraft:brick", 4i64, 10000u32)], "", 0i64, 20i32)
+    rd_sq(mut v, "convenience/minecraft_dye_black", "minecraft:wither_rose", [rd_oi("minecraft:black_dye", 4i64, 10000u32), rd_oi("minecraft:black_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_blue", "minecraft:cornflower", [rd_oi("minecraft:blue_dye", 4i64, 10000u32), rd_oi("minecraft:blue_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_green", "minecraft:cactus", [rd_oi("minecraft:green_dye", 4i64, 10000u32), rd_oi("minecraft:green_dye", 2i64, 5000u32)], "minecraft:water", 500i64, 20i32)
+    rd_sq(mut v, "convenience/minecraft_dye_light_blue", "minecraft:blue_orchid", [rd_oi("minecraft:light_blue_dye", 4i64, 10000u32), rd_oi("minecraft:light_blue_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_light_gray_1", "minecraft:azure_bluet", [rd_oi("minecraft:light_gray_dye", 4i64, 10000u32), rd_oi("minecraft:light_gray_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_light_gray_2", "minecraft:oxeye_daisy", [rd_oi("minecraft:light_gray_dye", 4i64, 10000u32), rd_oi("minecraft:light_gray_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_magenta_1", "minecraft:allium", [rd_oi("minecraft:magenta_dye", 4i64, 10000u32), rd_oi("minecraft:magenta_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_magenta_2", "minecraft:lilac", [rd_oi("minecraft:magenta_dye", 8i64, 10000u32), rd_oi("minecraft:magenta_dye", 2i64, 5000u32), rd_oi("minecraft:magenta_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_orange", "minecraft:orange_tulip", [rd_oi("minecraft:orange_dye", 4i64, 10000u32), rd_oi("minecraft:orange_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_pink_1", "minecraft:pink_tulip", [rd_oi("minecraft:pink_dye", 4i64, 10000u32), rd_oi("minecraft:pink_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_pink_2", "minecraft:peony", [rd_oi("minecraft:pink_dye", 8i64, 10000u32), rd_oi("minecraft:pink_dye", 2i64, 5000u32), rd_oi("minecraft:pink_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_pink_3", "minecraft:cactus_flower", [rd_oi("minecraft:pink_dye", 4i64, 10000u32), rd_oi("minecraft:pink_dye", 1i64, 5000u32), rd_oi("minecraft:pink_dye", 1i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_red_1", "minecraft:red_tulip", [rd_oi("minecraft:red_dye", 4i64, 10000u32), rd_oi("minecraft:red_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_red_2", "minecraft:rose_bush", [rd_oi("minecraft:red_dye", 8i64, 10000u32), rd_oi("minecraft:red_dye", 2i64, 5000u32), rd_oi("minecraft:red_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_red_3", "minecraft:poppy", [rd_oi("minecraft:red_dye", 4i64, 10000u32), rd_oi("minecraft:red_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_white_1", "minecraft:lily_of_the_valley", [rd_oi("minecraft:white_dye", 4i64, 10000u32), rd_oi("minecraft:white_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_white_2", "minecraft:white_tulip", [rd_oi("minecraft:white_dye", 4i64, 10000u32), rd_oi("minecraft:white_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_white_bone", "minecraft:bone", [rd_oi("minecraft:white_dye", 6i64, 10000u32), rd_oi("minecraft:white_dye", 2i64, 5000u32), rd_oi("minecraft:white_dye", 2i64, 5000u32)], "", 0i64, 10i32)
+    rd_sq(mut v, "convenience/minecraft_dye_yellow_1", "minecraft:dandelion", [rd_oi("minecraft:yellow_dye", 4i64, 10000u32), rd_oi("minecraft:yellow_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_yellow_2", "minecraft:sunflower", [rd_oi("minecraft:yellow_dye", 8i64, 10000u32), rd_oi("minecraft:yellow_dye", 2i64, 5000u32), rd_oi("minecraft:yellow_dye", 2i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_dye_yellow_3", "minecraft:sunflower", [rd_oi("minecraft:yellow_dye", 4i64, 10000u32), rd_oi("minecraft:yellow_dye", 1i64, 5000u32), rd_oi("minecraft:yellow_dye", 1i64, 5000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_honey_bottle_sugar", "minecraft:honey_bottle", [rd_oi("minecraft:sugar", 5i64, 10000u32), rd_oi("minecraft:sugar", 1i64, 7500u32)], "", 0i64, 20i32)
+    rd_sq(mut v, "convenience/minecraft_lava", "minecraft:blaze_powder", Vec.new<SqOutItem>(), "minecraft:lava", 250i64, 20i32)
+    rd_sq(mut v, "convenience/minecraft_lava_magma_cream", "minecraft:magma_cream", Vec.new<SqOutItem>(), "minecraft:lava", 250i64, 100i32)
+    rd_sq(mut v, "convenience/minecraft_lava_netherrack", "minecraft:netherrack", Vec.new<SqOutItem>(), "minecraft:lava", 1000i64, 750i32)
+    rd_sq(mut v, "convenience/minecraft_sand", "#c:glass_blocks", [rd_oi("minecraft:sand", 1i64, 10000u32)], "", 0i64, 10i32)
+    rd_sq(mut v, "convenience/minecraft_string", "#minecraft:wool", [rd_oi("minecraft:string", 4i64, 10000u32)], "", 0i64, 5i32)
+    rd_sq(mut v, "convenience/minecraft_sugar", "minecraft:sugar_cane", [rd_oi("minecraft:sugar", 4i64, 10000u32), rd_oi("minecraft:sugar", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "convenience/minecraft_water_ice", "minecraft:ice", Vec.new<SqOutItem>(), "minecraft:water", 1000i64, 20i32)
+    rd_sq(mut v, "convenience/minecraft_water_mud", "minecraft:mud", [rd_oi("minecraft:dirt", 1i64, 10000u32)], "minecraft:water", 250i64, 20i32)
+    rd_sq(mut v, "convenience/minecraft_water_snow", "minecraft:snow", Vec.new<SqOutItem>(), "minecraft:water", 1000i64, 20i32)
+    rd_sq(mut v, "convenience/minecraft_water_snowball", "minecraft:snowball", Vec.new<SqOutItem>(), "minecraft:water", 250i64, 10i32)
+    rd_sq(mut v, "convenience/minecraft_water_sponge", "minecraft:wet_sponge", [rd_oi("minecraft:sponge", 1i64, 10000u32)], "minecraft:water", 50i64, 15i32)
+    rd_sq(mut v, "convenience/minecraft_wind_charge", "minecraft:breeze_rod", [rd_oi("minecraft:wind_charge", 6i64, 10000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/coal", "#c:ores/coal", [rd_oi("minecraft:coal", 6i64, 10000u32), rd_oi("minecraft:coal", 1i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/cobbblestone", "minecraft:stone", [rd_oi("minecraft:cobblestone", 1i64, 10000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/cracked_stone_bricks", "minecraft:stone_bricks", [rd_oi("minecraft:cracked_stone_bricks", 1i64, 10000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/dust_coal", "minecraft:coal", [rd_oi("#c:dusts/coal", 1i64, 10000u32)], "", 0i64, 10i32)
+    rd_sq(mut v, "ore/dust_obsidian", "minecraft:obsidian", [rd_oi("#c:dusts/obsidian", 2i64, 10000u32)], "", 0i64, 60i32)
+    rd_sq(mut v, "ore/flint", "minecraft:gravel", [rd_oi("minecraft:flint", 1i64, 10000u32), rd_oi("minecraft:flint", 1i64, 5000u32)], "", 0i64, 30i32)
+    rd_sq(mut v, "ore/gem_diamond", "#c:ores/diamond", [rd_oi("#c:gems/diamond", 2i64, 10000u32), rd_oi("#c:gems/diamond", 1i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/gem_emerald", "#c:ores/emerald", [rd_oi("#c:gems/emerald", 2i64, 10000u32), rd_oi("#c:gems/emerald", 1i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/gem_lapis", "#c:ores/lapis", [rd_oi("#c:gems/lapis", 12i64, 10000u32), rd_oi("#c:gems/lapis", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/gem_prismarine", "minecraft:prismarine_shard", [rd_oi("#c:gems/prismarine", 1i64, 10000u32)], "", 0i64, 30i32)
+    rd_sq(mut v, "ore/gem_quartz", "#c:ores/quartz", [rd_oi("#c:gems/quartz", 3i64, 10000u32), rd_oi("#c:gems/quartz", 1i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/glowstone_dust", "minecraft:glowstone", [rd_oi("minecraft:glowstone_dust", 4i64, 10000u32)], "", 0i64, 30i32)
+    rd_sq(mut v, "ore/gold_nugget_blackstone", "minecraft:gilded_blackstone", [rd_oi("#c:nuggets/gold", 4i64, 10000u32), rd_oi("#c:nuggets/gold", 5i64, 5000u32)], "", 0i64, 30i32)
+    rd_sq(mut v, "ore/gravel", "minecraft:cobblestone", [rd_oi("minecraft:gravel", 1i64, 10000u32), rd_oi("minecraft:flint", 1i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/gravel_nether", "minecraft:blackstone", [rd_oi("minecraft:gravel", 2i64, 10000u32)], "", 0i64, 30i32)
+    rd_sq(mut v, "ore/magma_cream", "minecraft:magma_block", [rd_oi("minecraft:magma_cream", 4i64, 10000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/netherrite_scrap", "minecraft:ancient_debris", [rd_oi("minecraft:netherite_scrap", 1i64, 10000u32), rd_oi("minecraft:netherite_scrap", 1i64, 7500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_aluminum", "#c:ores/aluminum", [rd_oi("#c:raw_materials/aluminum", 3i64, 10000u32), rd_oi("#c:raw_materials/aluminum", 2i64, 5000u32), rd_oi("#c:raw_materials/aluminum", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_ardite", "#c:ores/ardite", [rd_oi("#c:raw_materials/ardite", 3i64, 10000u32), rd_oi("#c:raw_materials/ardite", 2i64, 5000u32), rd_oi("#c:raw_materials/ardite", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_cobalt", "#c:ores/cobalt", [rd_oi("#c:raw_materials/cobalt", 3i64, 10000u32), rd_oi("#c:raw_materials/cobalt", 2i64, 5000u32), rd_oi("#c:raw_materials/cobalt", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_copper", "#c:ores/copper", [rd_oi("#c:raw_materials/copper", 8i64, 10000u32), rd_oi("#c:raw_materials/copper", 2i64, 5000u32), rd_oi("#c:raw_materials/copper", 2i64, 2500u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_gold", "#c:ores/gold", [rd_oi("#c:raw_materials/gold", 3i64, 10000u32), rd_oi("#c:raw_materials/gold", 2i64, 5000u32), rd_oi("#c:raw_materials/gold", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_iron", "#c:ores/iron", [rd_oi("#c:raw_materials/iron", 3i64, 10000u32), rd_oi("#c:raw_materials/iron", 1i64, 5000u32), rd_oi("#c:raw_materials/iron", 1i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_lead", "#c:ores/lead", [rd_oi("#c:raw_materials/lead", 3i64, 10000u32), rd_oi("#c:raw_materials/lead", 2i64, 5000u32), rd_oi("#c:raw_materials/lead", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_mithril", "#c:ores/mithril", [rd_oi("#c:raw_materials/mithril", 3i64, 10000u32), rd_oi("#c:raw_materials/mithril", 2i64, 5000u32), rd_oi("#c:raw_materials/mithril", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_nickel", "#c:ores/nickel", [rd_oi("#c:raw_materials/nickel", 3i64, 10000u32), rd_oi("#c:raw_materials/nickel", 2i64, 5000u32), rd_oi("#c:raw_materials/nickel", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_osmium", "#c:ores/osmium", [rd_oi("#c:raw_materials/osmium", 3i64, 10000u32), rd_oi("#c:raw_materials/osmium", 2i64, 5000u32), rd_oi("#c:raw_materials/osmium", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_platinum", "#c:ores/platinum", [rd_oi("#c:raw_materials/platinum", 3i64, 10000u32), rd_oi("#c:raw_materials/platinum", 2i64, 5000u32), rd_oi("#c:raw_materials/platinum", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_silver", "#c:ores/silver", [rd_oi("#c:raw_materials/silver", 3i64, 10000u32), rd_oi("#c:raw_materials/silver", 2i64, 5000u32), rd_oi("#c:raw_materials/silver", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_tin", "#c:ores/tin", [rd_oi("#c:raw_materials/tin", 3i64, 10000u32), rd_oi("#c:raw_materials/tin", 2i64, 5000u32), rd_oi("#c:raw_materials/tin", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_tungsten", "#c:ores/tungsten", [rd_oi("#c:raw_materials/tungsten", 3i64, 10000u32), rd_oi("#c:raw_materials/tungsten", 2i64, 5000u32), rd_oi("#c:raw_materials/tungsten", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_uranium", "#c:ores/uranium", [rd_oi("#c:raw_materials/uranium", 3i64, 10000u32), rd_oi("#c:raw_materials/uranium", 2i64, 5000u32), rd_oi("#c:raw_materials/uranium", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/raw_zinc", "#c:ores/zinc", [rd_oi("#c:raw_materials/zinc", 3i64, 10000u32), rd_oi("#c:raw_materials/zinc", 2i64, 5000u32), rd_oi("#c:raw_materials/zinc", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/red_sand", "minecraft:red_sandstone", [rd_oi("minecraft:red_sand", 2i64, 10000u32)], "", 0i64, 30i32)
+    rd_sq(mut v, "ore/redstone", "#c:ores/redstone", [rd_oi("minecraft:redstone", 12i64, 10000u32), rd_oi("minecraft:redstone", 2i64, 5000u32)], "", 0i64, 40i32)
+    rd_sq(mut v, "ore/sand", "minecraft:sandstone", [rd_oi("minecraft:sand", 2i64, 10000u32)], "", 0i64, 30i32)
+    v
+}
+
+priv fn rd_build_drying() -> Vec<DryingRecipe> {
+    let v: Vec<DryingRecipe> = Vec.with_capacity<DryingRecipe>(25u64)
+    rd_dr(mut v, "base/crystalized_chorus_block", "", "integrateddynamics:liquid_chorus", 1000i64, "integrateddynamics:crystalized_chorus_block", 1i64, "", 0i64, 300i32)
+    rd_dr(mut v, "base/crystalized_menril_block", "", "integrateddynamics:menril_resin", 1000i64, "integrateddynamics:crystalized_menril_block", 1i64, "", 0i64, 150i32)
+    rd_dr(mut v, "convenience/minecraft_coarse_dirt", "minecraft:dirt", "", 0i64, "minecraft:coarse_dirt", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_dead_bush", "#minecraft:saplings", "", 0i64, "minecraft:dead_bush", 1i64, "", 0i64, 150i32)
+    rd_dr(mut v, "convenience/minecraft_dried_kelp", "minecraft:kelp", "", 0i64, "minecraft:dried_kelp", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_leather", "minecraft:rotten_flesh", "", 0i64, "minecraft:leather", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_mud", "minecraft:mud", "", 0i64, "minecraft:dirt", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_sponge", "minecraft:wet_sponge", "", 0i64, "minecraft:sponge", 1i64, "", 0i64, 200i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta", "minecraft:clay", "", 0i64, "minecraft:terracotta", 1i64, "", 0i64, 400i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_black", "minecraft:black_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_blue", "minecraft:blue_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_brown", "minecraft:brown_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_cyan", "minecraft:cyan_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_gray", "minecraft:gray_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_green", "minecraft:green_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_light_blue", "minecraft:light_blue_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_light_gray", "minecraft:light_gray_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_lime", "minecraft:lime_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_magenta", "minecraft:magenta_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_orange", "minecraft:orange_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_pink", "minecraft:pink_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_purple", "minecraft:purple_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_red", "minecraft:red_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_white", "minecraft:white_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_yellow", "minecraft:yellow_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 100i32)
+    v
+}
+
+priv fn rd_build_mech_drying() -> Vec<DryingRecipe> {
+    let v: Vec<DryingRecipe> = Vec.with_capacity<DryingRecipe>(27u64)
+    rd_dr(mut v, "base/crystalized_chorus_block", "", "integrateddynamics:liquid_chorus", 1000i64, "integrateddynamics:crystalized_chorus_block", 1i64, "", 0i64, 30i32)
+    rd_dr(mut v, "base/crystalized_menril_block", "", "integrateddynamics:menril_resin", 1000i64, "integrateddynamics:crystalized_menril_block", 1i64, "", 0i64, 15i32)
+    rd_dr(mut v, "convenience/minecraft_coarse_dirt", "minecraft:dirt", "", 0i64, "minecraft:coarse_dirt", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_dead_bush", "#minecraft:saplings", "", 0i64, "minecraft:dead_bush", 1i64, "", 0i64, 15i32)
+    rd_dr(mut v, "convenience/minecraft_dried_kelp", "minecraft:kelp", "", 0i64, "minecraft:dried_kelp", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_leather", "minecraft:rotten_flesh", "", 0i64, "minecraft:leather", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_magma", "", "minecraft:lava", 1000i64, "minecraft:magma_block", 1i64, "", 0i64, 100i32)
+    rd_dr(mut v, "convenience/minecraft_mud", "minecraft:mud", "", 0i64, "minecraft:dirt", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_netherrack", "minecraft:magma_block", "", 0i64, "minecraft:netherrack", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_sponge", "minecraft:wet_sponge", "", 0i64, "minecraft:sponge", 1i64, "", 0i64, 20i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta", "minecraft:clay", "", 0i64, "minecraft:terracotta", 1i64, "", 0i64, 40i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_black", "minecraft:black_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_blue", "minecraft:blue_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_brown", "minecraft:brown_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_cyan", "minecraft:cyan_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_gray", "minecraft:gray_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_green", "minecraft:green_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_light_blue", "minecraft:light_blue_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_light_gray", "minecraft:light_gray_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_lime", "minecraft:lime_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_magenta", "minecraft:magenta_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_orange", "minecraft:orange_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_pink", "minecraft:pink_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_purple", "minecraft:purple_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_red", "minecraft:red_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_white", "minecraft:white_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    rd_dr(mut v, "convenience/minecraft_terracotta_clean_yellow", "minecraft:yellow_terracotta", "minecraft:water", 250i64, "minecraft:terracotta", 1i64, "", 0i64, 10i32)
+    v
+}
+
+/// Builds the complete upstream machine recipe catalog.
+pub fn MachineRecipes.new() -> MachineRecipes {
+    MachineRecipes {
+        squeezer: rd_build_squeezer(),
+        mech_squeezer: rd_build_mech_squeezer(),
+        drying: rd_build_drying(),
+        mech_drying: rd_build_mech_drying(),
+    }
+}
+
+/// Matches one ingredient token ("ns:path" or "#ns:tag") against an item hash (pure exact match when no Data service).
+pub fn rd_token_matches_exact(tok: str, item_hash: u64) -> bool {
+    if tok.is_empty() || tok.starts_with("#") { return false }
+    content.id_hash_full(tok) == item_hash
+}
+
+/// Matches a single or "|"-separated item ingredient against an item hash using exact IDs only.
+pub fn rd_ing_matches_exact(ing: str, item_hash: u64) -> bool {
+    if ing.is_empty() { return item_hash == 0u64 }
+    if item_hash == 0u64 { return false }
+    if !ing.contains("|") { return rd_token_matches_exact(ing, item_hash) }
+    let parts: Vec<str> = ing.split("|")
+    let i: u64 = 0u64
+    while i < parts.len() {
+        if rd_token_matches_exact(parts[i], item_hash) { return true }
+        i += 1u64
+    }
+    false
+}
+
+/// Matches a single or "|"-separated item ingredient against an item hash, checking datapack tags via Data.tag_has.
+pub fn rd_ing_matches_live(ing: str, item_hash: u64) -> bool needs { marrow.Data } {
+    if ing.is_empty() { return item_hash == 0u64 }
+    if item_hash == 0u64 { return false }
+    if !ing.contains("|") {
+        if ing.starts_with("#") {
+            let tname: str = ing[1u64..ing.len()].clone()
+            return marrow.Data.tag_has(content.id_hash_full(tname), resource.key_from_bits(item_hash))
+        }
+        return content.id_hash_full(ing) == item_hash
+    }
+    let parts: Vec<str> = ing.split("|")
+    let i: u64 = 0u64
+    while i < parts.len() {
+        let p: str = parts[i].clone()
+        if p.starts_with("#") {
+            let tname: str = p[1u64..p.len()].clone()
+            if marrow.Data.tag_has(content.id_hash_full(tname), resource.key_from_bits(item_hash)) { return true }
+        } else if content.id_hash_full(p) == item_hash {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Finds the first matching squeezer recipe index (exact match preferred, then tag match).
+pub fn find_squeezer_recipe_live(list: Vec<SqueezerRecipe>, item_hash: u64) -> Option<u64> needs { marrow.Data } {
+    if item_hash == 0u64 { return .None }
+    let i: u64 = 0u64
+    while i < list.len() {
+        if rd_ing_matches_exact(list[i].input_item, item_hash) { return .Some(i) }
+        i += 1u64
+    }
+    let j: u64 = 0u64
+    while j < list.len() {
+        if rd_ing_matches_live(list[j].input_item, item_hash) { return .Some(j) }
+        j += 1u64
+    }
+    .None
+}
+
+/// Finds the first matching drying basin recipe index for an (item, fluid, fluid_mb) input.
+pub fn find_drying_recipe_live(list: Vec<DryingRecipe>, item_hash: u64, fluid_hash: u64, fluid_mb: i64) -> Option<u64> needs { marrow.Data } {
+    let i: u64 = 0u64
+    while i < list.len() {
+        let r_ii: str = list[i].input_item.clone()
+        let r_if: str = list[i].input_fluid.clone()
+        let item_ok: bool = if r_ii.is_empty() { item_hash == 0u64 } else { rd_ing_matches_live(r_ii, item_hash) }
+        if item_ok {
+            let fl_ok: bool = if r_if.is_empty() {
+                true
+            } else if fluid_mb < list[i].input_fluid_mb || fluid_hash == 0u64 {
+                false
+            } else if r_if.starts_with("#") {
+                let tn: str = r_if[1u64..r_if.len()].clone()
+                marrow.Data.tag_has(content.id_hash_full(tn), resource.key_from_bits(fluid_hash))
+            } else {
+                content.id_hash_full(r_if) == fluid_hash
+            }
+            if fl_ok { return .Some(i) }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Resolves a recipe output ID ("ns:path" or "#ns:tag") to a canonical item hash, or 0 if an output tag is empty.
+/// Prefers `minecraft:` entries first, then first registered member in registry order.
+pub fn rd_resolve_out_item_live(reg: RegistryCache, oid: str) -> u64 needs { marrow.Data } {
+    if oid.is_empty() { return 0u64 }
+    if !oid.starts_with("#") { return content.id_hash_full(oid) }
+    let tname: str = oid[1u64..oid.len()].clone()
+    let th: u64 = content.id_hash_full(tname)
+    let first_mod: u64 = 0u64
+    let i: u64 = 0u64
+    while i < reg.item_list.len() {
+        let nm: str = reg.item_list[i]
+        let ih: u64 = content.id_hash_full(nm)
+        if marrow.Data.tag_has(th, resource.key_from_bits(ih)) {
+            if nm.starts_with("minecraft:") { return ih }
+            if first_mod == 0u64 { first_mod = ih }
+        }
+        i += 1u64
+    }
+    first_mod
+}
+
+/// Returns true when every tag-based output of a squeezer recipe resolves to at least one item
+/// (matching upstream `neoforge:not(tag_empty)` recipe conditions so inputs are never voided).
+pub fn rd_squeezer_outputs_ok_live(reg: RegistryCache, r: SqueezerRecipe) -> bool needs { marrow.Data } {
+    let i: u64 = 0u64
+    while i < r.out_items.len() {
+        let oid: str = r.out_items[i].id
+        if oid.starts_with("#") && rd_resolve_out_item_live(reg, oid) == 0u64 {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}

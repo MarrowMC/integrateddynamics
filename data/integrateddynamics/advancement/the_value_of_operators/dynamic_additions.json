@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.dynamic_additions"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.dynamic_additions.desc"
+    }
+  },
+  "parent": "integrateddynamics:logic_operations/logic_programming",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

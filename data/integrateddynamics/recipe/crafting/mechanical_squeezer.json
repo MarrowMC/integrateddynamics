@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " D ",
+    "BSB",
+    " O "
+  ],
+  "key": {
+    "D": "#c:gems/diamond",
+    "O": "#c:obsidians",
+    "B": "integrateddynamics:energy_battery",
+    "S": "integrateddynamics:squeezer"
+  },
+  "result": {
+    "id": "integrateddynamics:mechanical_squeezer"
+  }
+}

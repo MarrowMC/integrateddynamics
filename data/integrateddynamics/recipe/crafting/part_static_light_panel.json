@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " B ",
+    "BVR",
+    " B "
+  ],
+  "key": {
+    "V": "integrateddynamics:variable_transformer_output",
+    "B": "integrateddynamics:menril_berries",
+    "R": "#c:dusts/redstone"
+  },
+  "result": {
+    "id": "integrateddynamics:part_static_light_panel"
+  }
+}

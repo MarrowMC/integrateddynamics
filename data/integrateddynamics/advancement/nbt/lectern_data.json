@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.lectern_data"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.lectern_data.desc"
+    }
+  },
+  "parent": "integrateddynamics:basic_network_components/block_reading",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

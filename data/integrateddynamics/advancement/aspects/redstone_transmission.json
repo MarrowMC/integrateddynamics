@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.redstone_transmission"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.redstone_transmission.desc"
+    }
+  },
+  "parent": "integrateddynamics:aspects/redstone_observement",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

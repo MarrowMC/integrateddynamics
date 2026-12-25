@@ -1,0 +1,460 @@
+namespace integrateddynamics
+
+// Dynamic `PortBus` (`.PortIo`, `PORT_FLAG_DYNAMIC`) registration & handler for
+// items, fluids, and energy, plus cross-mod neighbor readers/pushers (works
+// seamlessly with vanilla containers, hoppers, `functionalstorage`, `storagedrawers`,
+// `mekanism`, `enderio`, `laserio`, and `refinedstorage`).
+
+/// One registered `PortBus` endpoint.
+@derive(Copy, Eq)
+pub struct IdPortEp {
+    /// Block coordinate.
+    pub pos: BlockCoord
+    /// `PORT_DOMAIN_*`.
+    pub domain: u64
+}
+
+priv fn pb_has(eps: Vec<IdPortEp>, pos: BlockCoord, domain: u64) -> bool {
+    let i: u64 = 0u64
+    while i < eps.len() {
+        if eps[i].pos == pos && eps[i].domain == domain { return true }
+        i += 1u64
+    }
+    false
+}
+
+priv fn pb_add(mut eps: Vec<IdPortEp>, pos: BlockCoord, domain: u64, cap: i64) needs { marrow.WorldWrite } {
+    if pb_has(eps, pos, domain) { return }
+    if marrow.WorldWrite.port_register(pos.dim, pos.x, pos.y, pos.z, mesh.FACE_NONE, domain, marrow.PORT_ACCESS_BOTH, cap) {
+        let _ = marrow.WorldWrite.port_set_flags(pos.dim, pos.x, pos.y, pos.z, mesh.FACE_NONE, domain, marrow.PORT_FLAG_DYNAMIC)
+        eps.push(IdPortEp { pos: pos, domain: domain })
+    }
+}
+
+/// Registers all applicable `PortBus` endpoints for a machine node.
+pub fn pb_register_machine(mut eps: Vec<IdPortEp>, pos: BlockCoord, kind: MachineKind) needs { marrow.WorldWrite } {
+    match kind {
+        .Squeezer => {
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ITEM, 64i64)
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_FLUID, 10_000i64)
+        }
+        .DryingBasin => {
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ITEM, 64i64)
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_FLUID, 1_000i64)
+        }
+        .MechSqueezer => {
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ITEM, 320i64)
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_FLUID, 100_000i64)
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ENERGY, 100_000i64)
+        }
+        .MechDryingBasin => {
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ITEM, 320i64)
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_FLUID, 200_000i64)
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ENERGY, 100_000i64)
+        }
+        .CoalGenerator => {
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ITEM, 64i64)
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ENERGY, 10_000i64)
+        }
+        .EnergyBattery => {
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ENERGY, 655_360_000i64)
+        }
+        .CreativeBattery => {
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ENERGY, 2_147_483_647i64)
+        }
+        .VariableStore => {
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ITEM, 2880i64)
+        }
+        .Materializer => {
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ITEM, 192i64)
+        }
+        .Proxy => {
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ITEM, 192i64)
+        }
+        .Delay => {
+            pb_add(mut eps, pos, marrow.PORT_DOMAIN_ITEM, 192i64)
+        }
+        _ => {}
+    }
+}
+
+/// Unregisters all `PortBus` endpoints at `pos`.
+pub fn pb_unregister_pos(mut eps: Vec<IdPortEp>, pos: BlockCoord) needs { marrow.WorldWrite } {
+    let i: u64 = 0u64
+    while i < eps.len() {
+        if eps[i].pos == pos {
+            let _ = marrow.WorldWrite.port_unregister(pos.dim, pos.x, pos.y, pos.z, mesh.FACE_NONE, eps[i].domain)
+            let last: u64 = eps.len() - 1u64
+            if i != last { eps[i] = eps[last] }
+            let _ = try { eps.pop()? } catch { NotFound { .. } => IdPortEp { pos: pos, domain: 0u64 } }
+        } else {
+            i += 1u64
+        }
+    }
+}
+
+/// Unregisters all `PortBus` endpoints.
+pub fn pb_unregister_all(mut eps: Vec<IdPortEp>) needs { marrow.WorldWrite } {
+    let i: u64 = 0u64
+    while i < eps.len() {
+        let e: IdPortEp = eps[i]
+        let _ = marrow.WorldWrite.port_unregister(e.pos.dim, e.pos.x, e.pos.y, e.pos.z, mesh.FACE_NONE, e.domain)
+        i += 1u64
+    }
+    eps.clear()
+}
+
+/// Registers `PortBus` endpoints for every machine in `w`.
+pub fn pb_register_all(mut eps: Vec<IdPortEp>, w: IdWorld) needs { marrow.WorldWrite } {
+    let i: u64 = 0u64
+    while i < w.machines.len() {
+        pb_register_machine(mut eps, w.machines[i].pos, w.machines[i].kind)
+        i += 1u64
+    }
+}
+
+/// Handles one synchronous `.PortIo` request and sends `port_io_reply`. Returns `true` if `w` mutated.
+pub fn pb_handle_request(req: marrow.PortIoRequest, mut w: IdWorld, ids: IdCatalog, cfg: IdConfig) -> bool needs { marrow.WorldWrite } {
+    let pos: BlockCoord = coord(req.dim, req.x, req.y, req.z)
+    let .Some(mi) = w.find_machine(pos) else {
+        let _ = marrow.WorldWrite.port_io_reply(0i64, [])
+        return false
+    }
+    let kind: MachineKind = w.machines[mi].kind
+    if req.domain == marrow.PORT_DOMAIN_ITEM {
+        if req.op == marrow.PORT_IO_OP_QUERY {
+            let ns: u64 = w.machines[mi].slots.len()
+            let out: Vec<marrow.PortSlotView> = Vec.new<marrow.PortSlotView>()
+            let start: u64 = req.slot_start.to_u64()
+            let i: u64 = start
+            while i < ns && out.len() < 64u64 {
+                let st: IdStack = w.machines[mi].slots[i]
+                out.push(marrow.PortSlotView {
+                    resource_hash: st.item_hash,
+                    amount: st.count,
+                    capacity: st.max_stack.to_i64(),
+                    meta_id: st.meta_id,
+                    flags: 0u32,
+                })
+                i += 1u64
+            }
+            let _ = marrow.WorldWrite.port_io_reply(ns.to_i64(), out.view_of())
+            return false
+        }
+        if req.op == marrow.PORT_IO_OP_INSERT {
+            if req.resource_hash == 0u64 || req.amount <= 0i64 {
+                let _ = marrow.WorldWrite.port_io_reply(0i64, [])
+                return false
+            }
+            if kind == .VariableStore && req.resource_hash != ids.i_variable {
+                let _ = marrow.WorldWrite.port_io_reply(0i64, [])
+                return false
+            }
+            if kind == .Squeezer && w.machines[mi].sq_height != 1u8 {
+                let _ = marrow.WorldWrite.port_io_reply(0i64, [])
+                return false
+            }
+            let (lo, hi): (u64, u64) = match kind {
+                .MechSqueezer => (0u64, 1u64),
+                .MechDryingBasin => (0u64, 1u64),
+                .Materializer => (1u64, 2u64),
+                .Proxy => (1u64, 2u64),
+                .Delay => (1u64, 2u64),
+                _ => (0u64, w.machines[mi].slots.len()),
+            }
+            let ms: u16 = if kind == .Squeezer || kind == .DryingBasin { 1u16 } else { ids.default_max_stack(req.resource_hash) }
+            let want: i64 = if (kind == .Squeezer || kind == .DryingBasin) && req.amount > 1i64 { 1i64 } else { req.amount }
+            let st: IdStack = IdStack.new(req.resource_hash, req.meta_id, ms, want)
+            let left: i64 = slots_insert_range(mut w.machines[mi].slots, lo, hi, st, req.simulate)
+            let acc: i64 = want - left
+            if acc > 0i64 && !req.simulate { w.revision += 1u64 }
+            let _ = marrow.WorldWrite.port_io_reply(acc, [])
+            return acc > 0i64 && !req.simulate
+        }
+        if req.op == marrow.PORT_IO_OP_EXTRACT {
+            if req.amount <= 0i64 {
+                let _ = marrow.WorldWrite.port_io_reply(0i64, [])
+                return false
+            }
+            let (lo, hi): (u64, u64) = match kind {
+                .MechSqueezer => (1u64, 5u64),
+                .MechDryingBasin => (1u64, 5u64),
+                .Materializer => (2u64, 3u64),
+                .Proxy => (2u64, 3u64),
+                .Delay => (2u64, 3u64),
+                _ => (0u64, w.machines[mi].slots.len()),
+            }
+            let rem: i64 = req.amount
+            let i: u64 = lo
+            while i < hi && i < w.machines[mi].slots.len() && rem > 0i64 {
+                let s: IdStack = w.machines[mi].slots[i]
+                if !s.is_empty() && (req.resource_hash == 0u64 || (s.item_hash == req.resource_hash && s.meta_id == req.meta_id)) {
+                    let take: i64 = if rem < s.count { rem } else { s.count }
+                    if !req.simulate {
+                        w.machines[mi].slots[i] = IdStack.new(s.item_hash, s.meta_id, s.max_stack, s.count - take)
+                    }
+                    rem -= take
+                }
+                i += 1u64
+            }
+            let got: i64 = req.amount - rem
+            if got > 0i64 && !req.simulate { w.revision += 1u64 }
+            let _ = marrow.WorldWrite.port_io_reply(got, [])
+            return got > 0i64 && !req.simulate
+        }
+    } else if req.domain == marrow.PORT_DOMAIN_FLUID {
+        if req.op == marrow.PORT_IO_OP_QUERY {
+            let out: Vec<marrow.PortSlotView> = Vec.new<marrow.PortSlotView>()
+            if w.machines[mi].tank_in_cap > 0i64 {
+                let t: FluidStack = w.machines[mi].tank_in
+                out.push(marrow.PortSlotView { resource_hash: t.fluid_hash, amount: t.amount, capacity: w.machines[mi].tank_in_cap, meta_id: 0u32, flags: 0u32 })
+            }
+            if w.machines[mi].tank_out_cap > 0i64 {
+                let t: FluidStack = w.machines[mi].tank_out
+                out.push(marrow.PortSlotView { resource_hash: t.fluid_hash, amount: t.amount, capacity: w.machines[mi].tank_out_cap, meta_id: 0u32, flags: 0u32 })
+            }
+            let _ = marrow.WorldWrite.port_io_reply(out.len().to_i64(), out.view_of())
+            return false
+        }
+        if req.op == marrow.PORT_IO_OP_INSERT {
+            if kind != .DryingBasin && kind != .MechDryingBasin {
+                let _ = marrow.WorldWrite.port_io_reply(0i64, [])
+                return false
+            }
+            let cap: i64 = w.machines[mi].tank_in_cap
+            let acc: i64 = tank_insert(mut w.machines[mi].tank_in, cap, req.resource_hash, req.amount, req.simulate)
+            if acc > 0i64 && !req.simulate { w.revision += 1u64 }
+            let _ = marrow.WorldWrite.port_io_reply(acc, [])
+            return acc > 0i64 && !req.simulate
+        }
+        if req.op == marrow.PORT_IO_OP_EXTRACT {
+            let got: i64 = if kind == .MechDryingBasin {
+                tank_extract(mut w.machines[mi].tank_out, req.resource_hash, req.amount, req.simulate)
+            } else {
+                tank_extract(mut w.machines[mi].tank_in, req.resource_hash, req.amount, req.simulate)
+            }
+            if got > 0i64 && !req.simulate { w.revision += 1u64 }
+            let _ = marrow.WorldWrite.port_io_reply(got, [])
+            return got > 0i64 && !req.simulate
+        }
+    } else if req.domain == marrow.PORT_DOMAIN_ENERGY {
+        if req.op == marrow.PORT_IO_OP_QUERY {
+            let v: [marrow.PortSlotView; 1] = [marrow.PortSlotView {
+                resource_hash: ids.res_energy,
+                amount: w.machines[mi].energy,
+                capacity: w.machines[mi].energy_cap,
+                meta_id: 0u32,
+                flags: 0u32,
+            }]
+            let _ = marrow.WorldWrite.port_io_reply(1i64, v)
+            return false
+        }
+        if req.op == marrow.PORT_IO_OP_INSERT {
+            if kind == .CoalGenerator || kind == .CreativeBattery || req.amount <= 0i64 {
+                let _ = marrow.WorldWrite.port_io_reply(0i64, [])
+                return false
+            }
+            let rate: i64 = if kind == .EnergyBattery { battery_rate_for(cfg, w.machines[mi].energy_cap) } else { w.machines[mi].energy_cap }
+            let space: i64 = w.machines[mi].energy_cap - w.machines[mi].energy
+            let lim: i64 = if req.amount < rate { req.amount } else { rate }
+            let acc: i64 = if lim < space { lim } else { if space > 0i64 { space } else { 0i64 } }
+            if acc > 0i64 && !req.simulate { w.machines[mi].energy += acc; w.revision += 1u64 }
+            let _ = marrow.WorldWrite.port_io_reply(acc, [])
+            return acc > 0i64 && !req.simulate
+        }
+        if req.op == marrow.PORT_IO_OP_EXTRACT {
+            if req.amount <= 0i64 || (kind != .EnergyBattery && kind != .CreativeBattery && kind != .CoalGenerator) {
+                let _ = marrow.WorldWrite.port_io_reply(0i64, [])
+                return false
+            }
+            if kind == .CreativeBattery {
+                let _ = marrow.WorldWrite.port_io_reply(req.amount, [])
+                return false
+            }
+            let rate: i64 = if kind == .EnergyBattery { battery_rate_for(cfg, w.machines[mi].energy_cap) } else { 1000i64 }
+            let lim: i64 = if req.amount < rate { req.amount } else { rate }
+            let got: i64 = if lim < w.machines[mi].energy { lim } else { w.machines[mi].energy }
+            if got > 0i64 && !req.simulate { w.machines[mi].energy -= got; w.revision += 1u64 }
+            let _ = marrow.WorldWrite.port_io_reply(got, [])
+            return got > 0i64 && !req.simulate
+        }
+    }
+    let _ = marrow.WorldWrite.port_io_reply(0i64, [])
+    false
+}
+
+/// Snapshot of an external (or own) inventory at `(pos, side)` for `Inventory Reader`.
+pub struct InvSnap {
+    /// True if a valid item handler exists at `pos`.
+    pub applicable: bool
+    /// Total slot count.
+    pub slots: u32
+    /// Number of non-empty slots.
+    pub filled: u32
+    /// Total item count across all slots.
+    pub total_count: i64
+    /// Total capacity across all slots (for `full` and `fill_ratio`).
+    pub total_cap: i64
+    /// True when every slot is at capacity (and `slots > 0`).
+    pub full: bool
+    /// Sampled item stacks (up to 64 slots).
+    pub items: Vec<IdStack>
+}
+
+/// Queries item storage at `(pos, side)` across own machines, cross-mod `PortBus`, and vanilla containers.
+pub fn query_inventory_at(w: IdWorld, ids: IdCatalog, pos: BlockCoord, side: u8) -> InvSnap needs { marrow.WorldRead } {
+    let snap: InvSnap = InvSnap { applicable: false, slots: 0u32, filled: 0u32, total_count: 0i64, total_cap: 0i64, full: false, items: Vec.new<IdStack>() }
+    // 1. Own machine (avoids re-entering `.PortIo` on self).
+    if w.find_machine(pos) is .Some(mi) {
+        let ns: u64 = w.machines[mi].slots.len()
+        if ns > 0u64 {
+            snap.applicable = true
+            snap.slots = ns.to_u32()
+            snap.full = true
+            let i: u64 = 0u64
+            while i < ns {
+                let s: IdStack = w.machines[mi].slots[i]
+                let cap: i64 = s.max_stack.to_i64()
+                snap.total_cap += cap
+                if !s.is_empty() { snap.filled += 1u32; snap.total_count += s.count }
+                if s.count < cap { snap.full = false }
+                snap.items.push(s)
+                i += 1u64
+            }
+            return snap
+        }
+    }
+    // 2. Cross-mod `PortBus` (e.g. `functionalstorage`, `storagedrawers`, `mekanism`).
+    let pbuf: [marrow.PortSlotView; 64] = [marrow.port_slot_view_empty(); 64]
+    let got: u32 = marrow.WorldRead.port_slots_query(pos.dim, pos.x, pos.y, pos.z, side, marrow.PORT_DOMAIN_ITEM, 0u32, mut pbuf)
+    let got2: u32 = if got == 0u32 && side != mesh.FACE_NONE {
+        marrow.WorldRead.port_slots_query(pos.dim, pos.x, pos.y, pos.z, mesh.FACE_NONE, marrow.PORT_DOMAIN_ITEM, 0u32, mut pbuf)
+    } else { got }
+    if got2 > 0u32 {
+        snap.applicable = true
+        snap.slots = got2
+        snap.full = true
+        let i: u64 = 0u64
+        while i < got2.to_u64() && i < 64u64 {
+            let pv: marrow.PortSlotView = pbuf[i]
+            let cap: i64 = if pv.capacity > 0i64 { pv.capacity } else { 64i64 }
+            snap.total_cap += cap
+            if pv.resource_hash != 0u64 && pv.amount > 0i64 {
+                snap.filled += 1u32
+                snap.total_count += pv.amount
+                snap.items.push(IdStack.new(pv.resource_hash, pv.meta_id, ids.default_max_stack(pv.resource_hash), pv.amount))
+            } else {
+                snap.items.push(IdStack.empty())
+            }
+            if pv.amount < cap { snap.full = false }
+            i += 1u64
+        }
+        return snap
+    }
+    // 3. Vanilla `Container` (chest, barrel, hopper, furnace, dropper, etc.).
+    let lt: [u8; 0] = []
+    if marrow.WorldRead.container_info(pos.dim, pos.x, pos.y, pos.z, 0u32, mut lt) is .Some(ci) {
+        if ci.slot_count > 0u32 {
+            snap.applicable = true
+            snap.slots = ci.slot_count
+            snap.full = true
+            let lim: u32 = if ci.slot_count > 64u32 { 64u32 } else { ci.slot_count }
+            let i: u32 = 0u32
+            while i < lim {
+                let sh: marrow.StackHandle = marrow.WorldRead.container_slot_get(pos.dim, pos.x, pos.y, pos.z, i.to_u16())
+                let s: IdStack = sh_to_stack(sh, ids)
+                let cap: i64 = s.max_stack.to_i64()
+                snap.total_cap += cap
+                if !s.is_empty() { snap.filled += 1u32; snap.total_count += s.count }
+                if s.count < cap { snap.full = false }
+                snap.items.push(s)
+                i += 1u32
+            }
+            return snap
+        }
+    }
+    snap
+}
+
+/// Queries fluid tanks `(fluid, capacity)` at `(pos, side)` across own machines and cross-mod `PortBus`.
+pub fn query_fluids_at(w: IdWorld, pos: BlockCoord, side: u8) -> (bool, Vec<(FluidStack, i64)>) needs { marrow.WorldRead } {
+    let out: Vec<(FluidStack, i64)> = Vec.new<(FluidStack, i64)>()
+    if w.find_machine(pos) is .Some(mi) {
+        if w.machines[mi].tank_in_cap > 0i64 { out.push((w.machines[mi].tank_in, w.machines[mi].tank_in_cap)) }
+        if w.machines[mi].tank_out_cap > 0i64 { out.push((w.machines[mi].tank_out, w.machines[mi].tank_out_cap)) }
+        if !out.is_empty() { return (true, out) }
+    }
+    let pbuf: [marrow.PortSlotView; 16] = [marrow.port_slot_view_empty(); 16]
+    let got: u32 = marrow.WorldRead.port_slots_query(pos.dim, pos.x, pos.y, pos.z, side, marrow.PORT_DOMAIN_FLUID, 0u32, mut pbuf)
+    let got2: u32 = if got == 0u32 && side != mesh.FACE_NONE {
+        marrow.WorldRead.port_slots_query(pos.dim, pos.x, pos.y, pos.z, mesh.FACE_NONE, marrow.PORT_DOMAIN_FLUID, 0u32, mut pbuf)
+    } else { got }
+    if got2 > 0u32 {
+        let i: u64 = 0u64
+        while i < got2.to_u64() && i < 16u64 {
+            out.push((FluidStack.new(pbuf[i].resource_hash, pbuf[i].amount), pbuf[i].capacity))
+            i += 1u64
+        }
+        return (true, out)
+    }
+    (false, out)
+}
+
+/// Queries energy `(applicable, stored, capacity, can_extract, can_insert)` at `(pos, side)`.
+pub fn query_energy_at(w: IdWorld, pos: BlockCoord, side: u8) -> (bool, i64, i64, bool, bool) needs { marrow.WorldRead } {
+    if w.find_machine(pos) is .Some(mi) {
+        let k: MachineKind = w.machines[mi].kind
+        if w.machines[mi].energy_cap > 0i64 {
+            let ce: bool = k == .EnergyBattery || k == .CreativeBattery || k == .CoalGenerator
+            let ci: bool = k == .EnergyBattery || k == .MechSqueezer || k == .MechDryingBasin
+            return (true, w.machines[mi].energy, w.machines[mi].energy_cap, ce, ci)
+        }
+    }
+    let pbuf: [marrow.PortSlotView; 4] = [marrow.port_slot_view_empty(); 4]
+    let got: u32 = marrow.WorldRead.port_slots_query(pos.dim, pos.x, pos.y, pos.z, side, marrow.PORT_DOMAIN_ENERGY, 0u32, mut pbuf)
+    let got2: u32 = if got == 0u32 && side != mesh.FACE_NONE {
+        marrow.WorldRead.port_slots_query(pos.dim, pos.x, pos.y, pos.z, mesh.FACE_NONE, marrow.PORT_DOMAIN_ENERGY, 0u32, mut pbuf)
+    } else { got }
+    if got2 > 0u32 {
+        return (true, pbuf[0u64].amount, pbuf[0u64].capacity, true, true)
+    }
+    (false, 0i64, 0i64, false, false)
+}
+
+/// Pushes up to `amount` mB of `fluid_hash` from `src` into adjacent `dst` (own machine first, then `PortBus`).
+pub fn push_fluid_to(mut w: IdWorld, dst: BlockCoord, dst_face: u8, fluid_hash: u64, amount: i64) -> i64 needs { marrow.WorldWrite } {
+    if fluid_hash == 0u64 || amount <= 0i64 { return 0i64 }
+    if w.find_machine(dst) is .Some(mi) {
+        let k: MachineKind = w.machines[mi].kind
+        if k == .DryingBasin || k == .MechDryingBasin {
+            let cap: i64 = w.machines[mi].tank_in_cap
+            let acc: i64 = tank_insert(mut w.machines[mi].tank_in, cap, fluid_hash, amount, false)
+            if acc > 0i64 { w.revision += 1u64 }
+            return acc
+        }
+        return 0i64
+    }
+    let a1: i64 = marrow.WorldWrite.port_insert(dst.dim, dst.x, dst.y, dst.z, dst_face, marrow.PORT_DOMAIN_FLUID, fluid_hash, 0u32, amount, false)
+    if a1 > 0i64 { return a1 }
+    marrow.WorldWrite.port_insert(dst.dim, dst.x, dst.y, dst.z, mesh.FACE_NONE, marrow.PORT_DOMAIN_FLUID, fluid_hash, 0u32, amount, false)
+}
+
+/// Pushes up to `amount` FE into adjacent `dst` (own machine first, then `PortBus`).
+pub fn push_energy_to(mut w: IdWorld, ids: IdCatalog, cfg: IdConfig, dst: BlockCoord, dst_face: u8, amount: i64) -> i64 needs { marrow.WorldWrite } {
+    if amount <= 0i64 { return 0i64 }
+    if w.find_machine(dst) is .Some(mi) {
+        let k: MachineKind = w.machines[mi].kind
+        if k == .EnergyBattery || k == .MechSqueezer || k == .MechDryingBasin {
+            let rate: i64 = if k == .EnergyBattery { battery_rate_for(cfg, w.machines[mi].energy_cap) } else { w.machines[mi].energy_cap }
+            let space: i64 = w.machines[mi].energy_cap - w.machines[mi].energy
+            let lim: i64 = if amount < rate { amount } else { rate }
+            let acc: i64 = if lim < space { lim } else { if space > 0i64 { space } else { 0i64 } }
+            if acc > 0i64 { w.machines[mi].energy += acc; w.revision += 1u64 }
+            return acc
+        }
+        return 0i64
+    }
+    let a1: i64 = marrow.WorldWrite.port_insert(dst.dim, dst.x, dst.y, dst.z, dst_face, marrow.PORT_DOMAIN_ENERGY, ids.res_energy, 0u32, amount, false)
+    if a1 > 0i64 { return a1 }
+    marrow.WorldWrite.port_insert(dst.dim, dst.x, dst.y, dst.z, mesh.FACE_NONE, marrow.PORT_DOMAIN_ENERGY, ids.res_energy, 0u32, amount, false)
+}

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "VCV",
+    "CSC",
+    "VCV"
+  ],
+  "key": {
+    "V": "integrateddynamics:variable",
+    "C": "integrateddynamics:crystalized_menril_chunk",
+    "S": "integrateddynamics:variablestore"
+  },
+  "result": {
+    "id": "integrateddynamics:proxy"
+  }
+}

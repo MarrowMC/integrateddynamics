@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " W ",
+    "BVB",
+    " W "
+  ],
+  "key": {
+    "V": "integrateddynamics:variable_transformer_input",
+    "W": "minecraft:water_bucket",
+    "B": "minecraft:bucket"
+  },
+  "result": {
+    "id": "integrateddynamics:part_fluid_reader"
+  }
+}

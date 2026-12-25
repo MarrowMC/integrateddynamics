@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/template_torch",
+  "textures": {
+    "torch": "integrateddynamics:block/menril_torch"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.state_latching"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.state_latching.desc"
+    }
+  },
+  "parent": "integrateddynamics:saving_state/variable_delaying",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

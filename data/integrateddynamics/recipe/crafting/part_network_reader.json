@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " X ",
+    "XVX",
+    " X "
+  ],
+  "key": {
+    "V": "integrateddynamics:variable_transformer_input",
+    "X": "integrateddynamics:cable"
+  },
+  "result": {
+    "id": "integrateddynamics:part_network_reader"
+  }
+}

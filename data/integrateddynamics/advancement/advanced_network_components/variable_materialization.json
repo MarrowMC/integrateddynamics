@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:materializer"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.variable_materialization"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.variable_materialization.desc"
+    }
+  },
+  "parent": "integrateddynamics:logic_operations/arithmetic_addition",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

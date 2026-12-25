@@ -1,0 +1,234 @@
+namespace integrateddynamics
+
+// Server, common, and client configuration matching upstream GeneralConfig and
+// Block*Config / BlockEntity*Config / Item*Config defaults.
+
+/// Runtime configuration for Integrated Dynamics.
+@derive(Copy, Eq)
+pub struct IdConfig {
+    /// Default update interval in ticks for newly placed parts (>= 1).
+    pub default_part_update_freq: i32
+    /// Network energy consumption multiplier (0 disables passive drain, matching upstream).
+    pub energy_consumption_multiplier: i32
+    /// Base Energy Battery capacity in FE (default 1,000,000).
+    pub battery_capacity: i64
+    /// Maximum combined Energy Battery capacity in FE (default 655,360,000).
+    pub battery_max_capacity: i64
+    /// Minimum Energy Battery transfer rate in FE/t (default 2,000).
+    pub battery_min_rate: i64
+    /// Capacity divisor for Energy Battery transfer rate (default 2,000).
+    pub battery_rate_fraction: i64
+    /// Coal Generator output in FE/t (default 20).
+    pub coal_gen_fe_per_tick: i64
+    /// Mechanical Squeezer energy capacity in FE (default 100,000).
+    pub mech_squeezer_capacity: i64
+    /// Mechanical Squeezer energy consumption in FE/t (default 80).
+    pub mech_squeezer_rate: i64
+    /// Mechanical Squeezer auto-eject fluid rate in mB/t (default 500).
+    pub mech_squeezer_eject_mb: i64
+    /// Mechanical Drying Basin energy capacity in FE (default 100,000).
+    pub mech_drying_capacity: i64
+    /// Mechanical Drying Basin energy consumption in FE/t (default 80).
+    pub mech_drying_rate: i64
+    /// Maximum Delay ring-buffer history capacity (default 1024).
+    pub delay_max_history: i32
+    /// 1-in-N chance for a generated Menril trunk log to be filled (default 10).
+    pub filled_menril_log_chance: i32
+    /// Maximum line-of-sight range for Mono-Directional Connectors in blocks (default 64).
+    pub mono_connector_max_range: i32
+    /// Maximum offset radius per axis for `enhancement_offset` (default 16).
+    pub max_part_offset: i32
+    /// Maximum render distance for Display Panel overlays in blocks (default 15).
+    pub part_overlay_render_dist: i32
+    /// Maximum evaluator steps per single evaluation (DoS guard, default 8192).
+    pub max_eval_steps: u32
+    /// Maximum evaluator recursion depth (DoS guard, default 64).
+    pub max_eval_depth: u32
+    /// Maximum materialized list length (DoS guard, default 2048).
+    pub max_list_len: u32
+    /// Whether `GENERAL_DECODE` and Logic Programmer Decode are enabled.
+    pub value_decoding_enabled: bool
+    /// Maximum uncompressed encoded value length in bytes (default 65536).
+    pub value_encoding_max_len: u32
+    /// Maximum nesting depth for encoded values (default 64).
+    pub value_encoding_max_depth: u32
+    /// Whether Light Panels place `invisible_light` blocks in front of them.
+    pub invisible_light_block: bool
+    /// Whether Menril trees generate naturally in Overworld chunks (1-in-100).
+    pub generate_menril_trees: bool
+    /// Whether Menril Berries grant brief Night Vision when eaten.
+    pub menril_berries_night_vision: bool
+    /// Base consumption for mono connector (default 32).
+    pub mono_base_consumption: i32
+    /// Base consumption for omni connector (default 128).
+    pub omni_base_consumption: i32
+    /// Base consumption for variable store (default 4).
+    pub variablestore_base_consumption: i32
+    /// Base consumption for proxy/delay (default 2).
+    pub proxy_base_consumption: i32
+    /// Base consumption for active display panel (default 2).
+    pub display_active_consumption: i32
+}
+
+/// Returns upstream default `IdConfig`.
+@budget(max_heap_allocs: 0)
+pub fn IdConfig.defaults() -> IdConfig {
+    IdConfig {
+        default_part_update_freq: 1i32,
+        energy_consumption_multiplier: 0i32,
+        battery_capacity: 1_000_000i64,
+        battery_max_capacity: 655_360_000i64,
+        battery_min_rate: 2_000i64,
+        battery_rate_fraction: 2_000i64,
+        coal_gen_fe_per_tick: 20i64,
+        mech_squeezer_capacity: 100_000i64,
+        mech_squeezer_rate: 80i64,
+        mech_squeezer_eject_mb: 500i64,
+        mech_drying_capacity: 100_000i64,
+        mech_drying_rate: 80i64,
+        delay_max_history: 1024i32,
+        filled_menril_log_chance: 10i32,
+        mono_connector_max_range: 64i32,
+        max_part_offset: 16i32,
+        part_overlay_render_dist: 15i32,
+        max_eval_steps: 8192u32,
+        max_eval_depth: 64u32,
+        max_list_len: 2048u32,
+        value_decoding_enabled: true,
+        value_encoding_max_len: 65536u32,
+        value_encoding_max_depth: 64u32,
+        invisible_light_block: true,
+        generate_menril_trees: true,
+        menril_berries_night_vision: true,
+        mono_base_consumption: 32i32,
+        omni_base_consumption: 128i32,
+        variablestore_base_consumption: 4i32,
+        proxy_base_consumption: 2i32,
+        display_active_consumption: 2i32,
+    }
+}
+
+/// Clamps every field of `c` into safe bounds.
+@budget(max_heap_allocs: 0)
+pub fn IdConfig.sanitize(c: IdConfig) -> IdConfig {
+    let o: IdConfig = c
+    if o.default_part_update_freq < 1i32 { o.default_part_update_freq = 1i32 }
+    if o.default_part_update_freq > 1200i32 { o.default_part_update_freq = 1200i32 }
+    if o.energy_consumption_multiplier < 0i32 { o.energy_consumption_multiplier = 0i32 }
+    if o.energy_consumption_multiplier > 1000i32 { o.energy_consumption_multiplier = 1000i32 }
+    if o.battery_capacity < 1000i64 { o.battery_capacity = 1000i64 }
+    if o.battery_max_capacity < o.battery_capacity { o.battery_max_capacity = o.battery_capacity }
+    if o.battery_min_rate < 1i64 { o.battery_min_rate = 1i64 }
+    if o.battery_rate_fraction < 1i64 { o.battery_rate_fraction = 1i64 }
+    if o.coal_gen_fe_per_tick < 1i64 { o.coal_gen_fe_per_tick = 1i64 }
+    if o.mech_squeezer_capacity < 1000i64 { o.mech_squeezer_capacity = 1000i64 }
+    if o.mech_squeezer_rate < 0i64 { o.mech_squeezer_rate = 0i64 }
+    if o.mech_squeezer_eject_mb < 1i64 { o.mech_squeezer_eject_mb = 1i64 }
+    if o.mech_drying_capacity < 1000i64 { o.mech_drying_capacity = 1000i64 }
+    if o.mech_drying_rate < 0i64 { o.mech_drying_rate = 0i64 }
+    if o.delay_max_history < 1i32 { o.delay_max_history = 1i32 }
+    if o.delay_max_history > 4096i32 { o.delay_max_history = 4096i32 }
+    if o.filled_menril_log_chance < 1i32 { o.filled_menril_log_chance = 1i32 }
+    if o.mono_connector_max_range < 1i32 { o.mono_connector_max_range = 1i32 }
+    if o.mono_connector_max_range > 256i32 { o.mono_connector_max_range = 256i32 }
+    if o.max_part_offset < 1i32 { o.max_part_offset = 1i32 }
+    if o.max_part_offset > 64i32 { o.max_part_offset = 64i32 }
+    if o.part_overlay_render_dist < 4i32 { o.part_overlay_render_dist = 4i32 }
+    if o.part_overlay_render_dist > 128i32 { o.part_overlay_render_dist = 128i32 }
+    if o.max_eval_steps < 64u32 { o.max_eval_steps = 64u32 }
+    if o.max_eval_steps > 262_144u32 { o.max_eval_steps = 262_144u32 }
+    if o.max_eval_depth < 4u32 { o.max_eval_depth = 4u32 }
+    if o.max_eval_depth > 128u32 { o.max_eval_depth = 128u32 }
+    if o.max_list_len < 16u32 { o.max_list_len = 16u32 }
+    if o.max_list_len > 16_384u32 { o.max_list_len = 16_384u32 }
+    if o.value_encoding_max_len < 64u32 { o.value_encoding_max_len = 64u32 }
+    if o.value_encoding_max_len > 65536u32 { o.value_encoding_max_len = 65536u32 }
+    if o.value_encoding_max_depth < 4u32 { o.value_encoding_max_depth = 4u32 }
+    if o.value_encoding_max_depth > 128u32 { o.value_encoding_max_depth = 128u32 }
+    o
+}
+
+/// Computes Energy Battery max transfer rate in FE/t for a given capacity.
+@budget(max_heap_allocs: 0)
+pub fn battery_rate_for(cfg: IdConfig, capacity: i64) -> i64 {
+    let frac: i64 = if cfg.battery_rate_fraction > 0i64 { capacity / cfg.battery_rate_fraction } else { 0i64 }
+    if frac > cfg.battery_min_rate { frac } else { cfg.battery_min_rate }
+}
+
+/// Returns base passive energy consumption for a part kind (before multiplier).
+@budget(max_heap_allocs: 0)
+pub fn part_base_consumption(cfg: IdConfig, kind: u8, active: bool) -> i32 {
+    if kind == PART_CONNECTOR_MONO { return cfg.mono_base_consumption }
+    if kind == PART_CONNECTOR_OMNI { return cfg.omni_base_consumption }
+    if kind == PART_STATIC_LIGHT_PANEL || kind == PART_DYNAMIC_LIGHT_PANEL { return 0i32 }
+    if kind == PART_DISPLAY_PANEL { return if active { cfg.display_active_consumption } else { 1i32 } }
+    1i32
+}
+
+priv fn cfg_get_i64(key: str, def: i64) -> i64 needs { marrow.Save } {
+    let s: str = marrow.Save.cfg_get(key, "")
+    if s.is_empty() { return def }
+    try { std.num.parse_i64(s.trim())? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def }
+}
+
+priv fn cfg_get_bool(key: str, def: bool) -> bool needs { marrow.Save } {
+    let s: str = marrow.Save.cfg_get(key, "")
+    if s.is_empty() { return def }
+    let t: str = s.trim()
+    if t == "true" || t == "1" { return true }
+    if t == "false" || t == "0" { return false }
+    def
+}
+
+/// Loads `IdConfig` from `marrow.Save` (`.bcfg`), falling back to upstream defaults.
+pub fn IdConfig.load() -> IdConfig needs { marrow.Save } {
+    let d: IdConfig = IdConfig.defaults()
+    d.default_part_update_freq = cfg_get_i64("integrateddynamics.default_part_update_freq", d.default_part_update_freq.to_i64()).to_i32()
+    d.energy_consumption_multiplier = cfg_get_i64("integrateddynamics.energy_consumption_multiplier", d.energy_consumption_multiplier.to_i64()).to_i32()
+    d.battery_capacity = cfg_get_i64("integrateddynamics.battery_capacity", d.battery_capacity)
+    d.coal_gen_fe_per_tick = cfg_get_i64("integrateddynamics.coal_gen_fe_per_tick", d.coal_gen_fe_per_tick)
+    d.mech_squeezer_capacity = cfg_get_i64("integrateddynamics.mech_squeezer_capacity", d.mech_squeezer_capacity)
+    d.mech_squeezer_rate = cfg_get_i64("integrateddynamics.mech_squeezer_rate", d.mech_squeezer_rate)
+    d.mech_squeezer_eject_mb = cfg_get_i64("integrateddynamics.mech_squeezer_eject_mb", d.mech_squeezer_eject_mb)
+    d.mech_drying_capacity = cfg_get_i64("integrateddynamics.mech_drying_capacity", d.mech_drying_capacity)
+    d.mech_drying_rate = cfg_get_i64("integrateddynamics.mech_drying_rate", d.mech_drying_rate)
+    d.delay_max_history = cfg_get_i64("integrateddynamics.delay_max_history", d.delay_max_history.to_i64()).to_i32()
+    d.filled_menril_log_chance = cfg_get_i64("integrateddynamics.filled_menril_log_chance", d.filled_menril_log_chance.to_i64()).to_i32()
+    d.mono_connector_max_range = cfg_get_i64("integrateddynamics.mono_connector_max_range", d.mono_connector_max_range.to_i64()).to_i32()
+    d.max_part_offset = cfg_get_i64("integrateddynamics.max_part_offset", d.max_part_offset.to_i64()).to_i32()
+    d.part_overlay_render_dist = cfg_get_i64("integrateddynamics.part_overlay_render_dist", d.part_overlay_render_dist.to_i64()).to_i32()
+    d.max_eval_steps = cfg_get_i64("integrateddynamics.max_eval_steps", d.max_eval_steps.to_i64()).to_u32()
+    d.max_eval_depth = cfg_get_i64("integrateddynamics.max_eval_depth", d.max_eval_depth.to_i64()).to_u32()
+    d.max_list_len = cfg_get_i64("integrateddynamics.max_list_len", d.max_list_len.to_i64()).to_u32()
+    d.value_decoding_enabled = cfg_get_bool("integrateddynamics.value_decoding_enabled", d.value_decoding_enabled)
+    d.invisible_light_block = cfg_get_bool("integrateddynamics.invisible_light_block", d.invisible_light_block)
+    d.generate_menril_trees = cfg_get_bool("integrateddynamics.generate_menril_trees", d.generate_menril_trees)
+    d.menril_berries_night_vision = cfg_get_bool("integrateddynamics.menril_berries_night_vision", d.menril_berries_night_vision)
+    IdConfig.sanitize(d)
+}
+
+/// Persists `IdConfig` into `marrow.Save` (`.bcfg`).
+pub fn IdConfig.save(c: IdConfig) needs { marrow.Save } {
+    let s: IdConfig = IdConfig.sanitize(c)
+    marrow.Save.cfg_set("integrateddynamics.default_part_update_freq", "${s.default_part_update_freq}")
+    marrow.Save.cfg_set("integrateddynamics.energy_consumption_multiplier", "${s.energy_consumption_multiplier}")
+    marrow.Save.cfg_set("integrateddynamics.battery_capacity", "${s.battery_capacity}")
+    marrow.Save.cfg_set("integrateddynamics.coal_gen_fe_per_tick", "${s.coal_gen_fe_per_tick}")
+    marrow.Save.cfg_set("integrateddynamics.mech_squeezer_capacity", "${s.mech_squeezer_capacity}")
+    marrow.Save.cfg_set("integrateddynamics.mech_squeezer_rate", "${s.mech_squeezer_rate}")
+    marrow.Save.cfg_set("integrateddynamics.mech_squeezer_eject_mb", "${s.mech_squeezer_eject_mb}")
+    marrow.Save.cfg_set("integrateddynamics.mech_drying_capacity", "${s.mech_drying_capacity}")
+    marrow.Save.cfg_set("integrateddynamics.mech_drying_rate", "${s.mech_drying_rate}")
+    marrow.Save.cfg_set("integrateddynamics.delay_max_history", "${s.delay_max_history}")
+    marrow.Save.cfg_set("integrateddynamics.filled_menril_log_chance", "${s.filled_menril_log_chance}")
+    marrow.Save.cfg_set("integrateddynamics.mono_connector_max_range", "${s.mono_connector_max_range}")
+    marrow.Save.cfg_set("integrateddynamics.max_part_offset", "${s.max_part_offset}")
+    marrow.Save.cfg_set("integrateddynamics.part_overlay_render_dist", "${s.part_overlay_render_dist}")
+    marrow.Save.cfg_set("integrateddynamics.max_eval_steps", "${s.max_eval_steps}")
+    marrow.Save.cfg_set("integrateddynamics.max_eval_depth", "${s.max_eval_depth}")
+    marrow.Save.cfg_set("integrateddynamics.max_list_len", "${s.max_list_len}")
+    marrow.Save.cfg_set("integrateddynamics.value_decoding_enabled", if s.value_decoding_enabled { "true" } else { "false" })
+    marrow.Save.cfg_set("integrateddynamics.invisible_light_block", if s.invisible_light_block { "true" } else { "false" })
+    marrow.Save.cfg_set("integrateddynamics.generate_menril_trees", if s.generate_menril_trees { "true" } else { "false" })
+    marrow.Save.cfg_set("integrateddynamics.menril_berries_night_vision", if s.menril_berries_night_vision { "true" } else { "false" })
+}

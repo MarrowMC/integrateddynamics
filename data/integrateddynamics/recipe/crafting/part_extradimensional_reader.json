@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " E ",
+    "PVP",
+    " E "
+  ],
+  "key": {
+    "V": "integrateddynamics:variable_transformer_input",
+    "P": "#c:ender_pearls",
+    "E": "minecraft:ender_eye"
+  },
+  "result": {
+    "id": "integrateddynamics:part_extradimensional_reader"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "integrateddynamics:item/variable",
+    "layer1": "integrateddynamics:item/variable_tint"
+  }
+}

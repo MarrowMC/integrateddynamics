@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable_transformer_output"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.variable_output"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.variable_output.desc"
+    }
+  },
+  "parent": "integrateddynamics:network_foundations/variables",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

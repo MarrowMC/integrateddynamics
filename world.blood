@@ -1,0 +1,1401 @@
+namespace integrateddynamics
+
+// Authoritative world state for Integrated Dynamics:
+// - Multipart 6-face `CableNode`s (real & unreal cables, force-disconnect mask,
+//   facade mimic, 6 `PartSlot`s with `PartSettings`, `AspectProps`, slots,
+//   live `DisplaySnap`, pulse state, omni group, mono link).
+// - All 12 `MachineNode` kinds (Squeezer, DryingBasin, MechSqueezer,
+//   MechDryingBasin, CoalGenerator, EnergyBattery, CreativeBattery,
+//   VariableStore [45 slots], LogicProgrammer, Materializer [3], Proxy [3],
+//   Delay [3 + ring-buffer history]).
+// - Connected-component `NetworkGraph` (BFS across cables, connectable
+//   machines, line-of-sight Mono-Directional Connectors, and cross-dimension
+//   Omni-Directional Connectors).
+// - All 11 `marrow:custom_crafting` recipes with strict conservation.
+// - Menril tree geometry (exact TrunkPlacerMenril + FoliagePlacerMenril).
+
+/// Per-part configuration settings (Part Settings + Part Offset screens).
+@derive(Copy, Eq)
+pub struct PartSettings {
+    /// Network channel (-1 = all, 0 = default).
+    pub channel: i32
+    /// Update interval in ticks (>= 1).
+    pub update_interval: i32
+    /// Execution priority (higher runs first).
+    pub priority: i32
+    /// Minimum update interval in ticks (>= 1).
+    pub min_interval: i32
+    /// Override target side (`0..=5`, or `255` = default opposite of part face).
+    pub target_side: u8
+    /// Target offset X (requires `offset_max > 0` via `enhancement_offset`).
+    pub offset_x: i32
+    /// Target offset Y.
+    pub offset_y: i32
+    /// Target offset Z.
+    pub offset_z: i32
+    /// Number of installed `enhancement_offset` items (each grants +4 max offset, capped by config).
+    pub offset_enhancements: u8
+    /// Whether this part is enabled.
+    pub enabled: bool
+}
+
+/// Default `PartSettings`.
+@budget(max_heap_allocs: 0)
+pub fn PartSettings.defaults(freq: i32) -> PartSettings {
+    PartSettings {
+        channel: 0i32,
+        update_interval: if freq < 1i32 { 1i32 } else { freq },
+        priority: 0i32,
+        min_interval: 1i32,
+        target_side: 255u8,
+        offset_x: 0i32,
+        offset_y: 0i32,
+        offset_z: 0i32,
+        offset_enhancements: 0u8,
+        enabled: true,
+    }
+}
+
+/// Returns true when the part targets a non-default offset position.
+@budget(max_heap_allocs: 0)
+pub fn PartSettings.has_offset(s: PartSettings) -> bool {
+    s.offset_x != 0i32 || s.offset_y != 0i32 || s.offset_z != 0i32
+}
+
+/// Typed aspect properties (shared compact struct covering all upstream `IAspectProperties`).
+@derive(Copy, Eq)
+pub struct AspectProps {
+    /// Inventory slot index (for `Inventory.OBJECT_ITEM_STACK_SLOT`) or tank index (for `Fluid.*`).
+    pub slot_or_tank: i32
+    /// Audio volume (default 3.0, stored as milli-units for exact Eq/save: 3000 = 3.0).
+    pub volume_milli: i32
+    /// Audio pitch/frequency (default 1000 = 1.0).
+    pub freq_milli: i32
+    /// Audio text range in blocks (default 32).
+    pub range: i32
+    /// Particle offset X/Y/Z in milli-blocks (default 500 = 0.5).
+    pub off_x_milli: i32
+    /// Particle offset Y in milli-blocks.
+    pub off_y_milli: i32
+    /// Particle offset Z in milli-blocks.
+    pub off_z_milli: i32
+    /// Particle count per write (default 1, clamped 0..=64).
+    pub particles: i32
+    /// Particle spread X/Y/Z in milli-blocks (default 0).
+    pub spread_x_milli: i32
+    /// Particle spread Y in milli-blocks.
+    pub spread_y_milli: i32
+    /// Particle spread Z in milli-blocks.
+    pub spread_z_milli: i32
+    /// Redstone writer strong (direct) power flag.
+    pub strong_power: bool
+    /// Redstone pulse length in ticks (default 1).
+    pub pulse_length: i32
+    /// Redstone reader clock period in ticks (default 20).
+    pub clock_length: i32
+    /// Redstone reader clock offset in ticks (default 0).
+    pub clock_offset: i32
+}
+
+/// Default `AspectProps` matching upstream `AspectReadBuilders` / `AspectWriteBuilders`.
+@budget(max_heap_allocs: 0)
+pub fn AspectProps.defaults() -> AspectProps {
+    AspectProps {
+        slot_or_tank: 0i32,
+        volume_milli: 3000i32,
+        freq_milli: 1000i32,
+        range: 32i32,
+        off_x_milli: 500i32,
+        off_y_milli: 500i32,
+        off_z_milli: 500i32,
+        particles: 1i32,
+        spread_x_milli: 0i32,
+        spread_y_milli: 0i32,
+        spread_z_milli: 0i32,
+        strong_power: false,
+        pulse_length: 1i32,
+        clock_length: 20i32,
+        clock_offset: 0i32,
+    }
+}
+
+/// Display Panel snapshot kinds for fast 3D rendering without re-evaluating on the render thread.
+pub const DISP_NONE: u8 = 0u8
+/// Text (boolean, number, string, entity, operator, NBT, error).
+pub const DISP_TEXT: u8 = 1u8
+/// Item or block icon + optional count label.
+pub const DISP_ITEM: u8 = 2u8
+/// Fluid swatch + mB label.
+pub const DISP_FLUID: u8 = 3u8
+/// Multi-line list preview (up to 4 lines).
+pub const DISP_LIST: u8 = 4u8
+/// Recipe / ingredients preview (input item -> output item + summary).
+pub const DISP_RECIPE: u8 = 5u8
+
+/// Cached 3D render snapshot for a `Display Panel` (or preview in GUI).
+pub struct DisplaySnap {
+    /// `DISP_*` kind.
+    pub kind: u8
+    /// `VT_*` color source.
+    pub vt: u8
+    /// True when displaying an evaluation error.
+    pub is_error: bool
+    /// Primary text line.
+    pub text: str
+    /// Optional secondary lines (for `DISP_LIST` / `DISP_RECIPE`).
+    pub lines: Vec<str>
+    /// Primary item/block-item hash (for `DISP_ITEM` / `DISP_RECIPE` input).
+    pub item_hash: u64
+    /// Primary item `meta_id`.
+    pub item_meta: u32
+    /// Primary item count.
+    pub item_count: i64
+    /// Secondary item hash (for `DISP_RECIPE` output).
+    pub item2_hash: u64
+    /// Fluid hash (for `DISP_FLUID`).
+    pub fluid_hash: u64
+    /// Fluid amount in mB.
+    pub fluid_mb: i64
+}
+
+/// Empty `DisplaySnap`.
+pub fn DisplaySnap.empty() -> DisplaySnap {
+    DisplaySnap {
+        kind: DISP_NONE, vt: VT_ANY, is_error: false,
+        text: "", lines: Vec.new<str>(),
+        item_hash: 0u64, item_meta: 0u32, item_count: 0i64,
+        item2_hash: 0u64, fluid_hash: 0u64, fluid_mb: 0i64,
+    }
+}
+
+/// One attached part on a face (`0..=5`) of a `CableNode`.
+pub struct PartSlot {
+    /// Globally unique persistent part ID (referenced by `VarFacade.Aspect`).
+    pub part_id: u32
+    /// `PART_*` kind (`0..21`).
+    pub kind: u8
+    /// Part settings (channel, interval, priority, offset, target side).
+    pub settings: PartSettings
+    /// Aspect properties (shared or per-active-aspect; indexed override stored in `aspect_props`).
+    pub props: AspectProps
+    /// Per-aspect property overrides `(aspect_id, AspectProps)`.
+    pub aspect_props: Vec<(u16, AspectProps)>
+    /// Variable card slots:
+    /// - Display / Dynamic Light Panel: slot 0 = input variable card.
+    /// - Writer: `(aspect_id, card)` stored in `writer_cards` (at most 1 active card per upstream, or per-slot!).
+    /// - Reader: transient write slot 0 (auto-binds on insert).
+    pub card: IdStack
+    /// Active writer aspect ID (`0xFFFF` when none).
+    pub active_aspect: u16
+    /// Visual status (`PART_STATUS_*`).
+    pub status: u8
+    /// Last error message (empty when ok).
+    pub last_err: str
+    /// Last evaluated Display Panel snapshot.
+    pub display: DisplaySnap
+    /// Last emitted redstone level (`0..=15`, `-1` when none).
+    pub rs_level: i32
+    /// Whether emitted redstone is strong (direct).
+    pub rs_strong: bool
+    /// Last pulse trigger value (for `BOOLEAN_PULSE` / `INTEGER_PULSE`).
+    pub last_pulse_val: i32
+    /// Remaining pulse ticks.
+    pub pulse_ticks: i32
+    /// Last emitted light level (`0..=15`) for light panels.
+    pub light_level: u8
+    /// Omni-directional connector group ID (`0` = unbound).
+    pub omni_group: u32
+    /// Whether a mono-directional connector currently has a linked partner.
+    pub mono_linked: bool
+    /// Linked mono partner coordinate (valid when `mono_linked`).
+    pub mono_peer: BlockCoord
+    /// Last evaluation duration in microseconds (for `/integrateddynamics networkdiagnostics`).
+    pub last_eval_us: u32
+    /// Tick counter for `update_interval`.
+    pub tick_accum: i32
+}
+
+/// Creates a fresh `PartSlot`.
+pub fn PartSlot.new(part_id: u32, kind: u8, default_freq: i32) -> PartSlot {
+    PartSlot {
+        part_id: part_id,
+        kind: kind,
+        settings: PartSettings.defaults(default_freq),
+        props: AspectProps.defaults(),
+        aspect_props: Vec.new<(u16, AspectProps)>(),
+        card: IdStack.empty(),
+        active_aspect: 0xFFFFu16,
+        status: if kind == PART_STATIC_LIGHT_PANEL { PART_STATUS_ACTIVE } else { PART_STATUS_INACTIVE },
+        last_err: "",
+        display: DisplaySnap.empty(),
+        rs_level: 0i32,
+        rs_strong: false,
+        last_pulse_val: 0i32,
+        pulse_ticks: 0i32,
+        light_level: if kind == PART_STATIC_LIGHT_PANEL { 15u8 } else { 0u8 },
+        omni_group: 0u32,
+        mono_linked: false,
+        mono_peer: coord(0i32, 0i32, 0i32, 0i32),
+        last_eval_us: 0u32,
+        tick_accum: 0i32,
+    }
+}
+
+/// Gets `AspectProps` for `aspect_id` on `ps`.
+pub fn PartSlot.get_props(ps: PartSlot, aspect_id: u16) -> AspectProps {
+    let i: u64 = 0u64
+    while i < ps.aspect_props.len() {
+        if ps.aspect_props[i].0 == aspect_id { return ps.aspect_props[i].1 }
+        i += 1u64
+    }
+    ps.props
+}
+
+/// Sets `AspectProps` for `aspect_id` on `ps`.
+pub fn PartSlot.set_props(mut ps: PartSlot, aspect_id: u16, ap: AspectProps) {
+    let i: u64 = 0u64
+    while i < ps.aspect_props.len() {
+        if ps.aspect_props[i].0 == aspect_id {
+            ps.aspect_props[i] = (aspect_id, ap)
+            return
+        }
+        i += 1u64
+    }
+    if ps.aspect_props.len() < 32u64 {
+        ps.aspect_props.push((aspect_id, ap))
+    }
+    ps.props = ap
+}
+
+/// Computes the `(target_pos, target_side)` for a part mounted on `cable_pos` face `face`.
+@budget(max_heap_allocs: 0)
+pub fn part_target(cable_pos: BlockCoord, face: u8, s: PartSettings) -> (BlockCoord, u8) {
+    let base: BlockCoord = coord_step(cable_pos, face, 1i32)
+    let tp: BlockCoord = coord(base.dim, base.x + s.offset_x, base.y + s.offset_y, base.z + s.offset_z)
+    let ts: u8 = if s.target_side < 6u8 { s.target_side } else { face_opposite(face) }
+    (tp, ts)
+}
+
+/// One multipart `integrateddynamics:cable` block in the world.
+pub struct CableNode {
+    /// Block coordinate.
+    pub pos: BlockCoord
+    /// True when a real `cable` item occupies the center (false = unreal cable created by placing a part alone).
+    pub real_cable: bool
+    /// 6-bit mask of active cable-to-neighbor connections (bit `f` = face `f`).
+    pub conn_mask: u8
+    /// 6-bit mask of wrench-forced disconnections.
+    pub disconnect_mask: u8
+    /// Mimicked block state name when a `facade` is installed (`""` = none).
+    pub facade_state: str
+    /// Mimicked block item hash (for dropping the exact `facade` item).
+    pub facade_item_hash: u64
+    /// Attached parts (up to 6, stored as `(face, PartSlot)`).
+    pub parts: Vec<(u8, PartSlot)>
+    /// Assigned connected-component network ID (`0` = unassigned).
+    pub net_id: u32
+    /// True when the blockstate needs to be re-pushed via `WorldWrite.set_block`.
+    pub state_dirty: bool
+    /// Last pushed weak/strong redstone signature (for change detection).
+    pub last_rs_sig: u64
+}
+
+/// Creates a new `CableNode`.
+pub fn CableNode.new(pos: BlockCoord, real_cable: bool) -> CableNode {
+    CableNode {
+        pos: pos,
+        real_cable: real_cable,
+        conn_mask: 0u8,
+        disconnect_mask: 0u8,
+        facade_state: "",
+        facade_item_hash: 0u64,
+        parts: Vec.new<(u8, PartSlot)>(),
+        net_id: 0u32,
+        state_dirty: true,
+        last_rs_sig: 0u64,
+    }
+}
+
+/// Finds the index in `c.parts` for `face`, or `.None`.
+@budget(max_heap_allocs: 0)
+pub fn CableNode.find_part(c: CableNode, face: u8) -> Option<u64> {
+    let i: u64 = 0u64
+    while i < c.parts.len() {
+        if c.parts[i].0 == face { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Returns the 6-bit mask of faces with an attached part.
+@budget(max_heap_allocs: 0)
+pub fn CableNode.part_mask(c: CableNode) -> u8 {
+    let m: u8 = 0u8
+    let i: u64 = 0u64
+    while i < c.parts.len() {
+        let f: u8 = c.parts[i].0
+        if f < 6u8 { m = m | (1u8 << f) }
+        i += 1u64
+    }
+    m
+}
+
+/// Formats the canonical Minecraft `BlockState` string for a `CableNode`.
+pub fn CableNode.state_string(c: CableNode, waterlogged: bool) -> str {
+    let pm: u8 = c.part_mask()
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(140u64)
+    b.push_str("integrateddynamics:cable[")
+    let f: u8 = 0u8
+    while f < 6u8 {
+        if f > 0u8 { b.push_byte(44u8) }
+        b.push_str(face_name(f))
+        b.push_byte(61u8)
+        let bit: u8 = 1u8 << f
+        if (pm & bit) != 0u8 { b.push_str("part") }
+        else if (c.conn_mask & bit) != 0u8 { b.push_str("cable") }
+        else { b.push_str("none") }
+        f += 1u8
+    }
+    b.push_str(",facade=")
+    b.push_str(if !c.facade_state.is_empty() { "true" } else { "false" })
+    b.push_str(",waterlogged=")
+    b.push_str(if waterlogged { "true" } else { "false" })
+    b.push_byte(93u8)
+    try { b.to_str()? } catch { std.Malformed { .. } => "integrateddynamics:cable" }
+}
+
+/// Picks which attached part face (`0..=5`) was hit by block-local `(hx, hy, hz)` in `0..=1`, or `.None` for the cable core.
+@budget(max_heap_allocs: 0)
+pub fn cable_pick_part_face(c: CableNode, hx: f32, hy: f32, hz: f32, clicked_face: u8) -> Option<u8> {
+    let pm: u8 = c.part_mask()
+    if pm == 0u8 { return .None }
+    // Pick the attached part whose outer face is closest to the hit point (within the 3.5/16 = 0.22 slab).
+    let best_f: u8 = 255u8
+    let best_d: f32 = 0.2201f32
+    if (pm & 1u8) != 0u8 && hy < best_d { best_d = hy; best_f = 0u8 }
+    if (pm & 2u8) != 0u8 && (1.0f32 - hy) < best_d { best_d = 1.0f32 - hy; best_f = 1u8 }
+    if (pm & 4u8) != 0u8 && hz < best_d { best_d = hz; best_f = 2u8 }
+    if (pm & 8u8) != 0u8 && (1.0f32 - hz) < best_d { best_d = 1.0f32 - hz; best_f = 3u8 }
+    if (pm & 16u8) != 0u8 && hx < best_d { best_d = hx; best_f = 4u8 }
+    if (pm & 32u8) != 0u8 && (1.0f32 - hx) < best_d { best_d = 1.0f32 - hx; best_f = 5u8 }
+    if best_f < 6u8 { return .Some(best_f) }
+    // If hit is on the clicked face and a part sits there (e.g. facaded cable), pick it.
+    if clicked_face < 6u8 && (pm & (1u8 << clicked_face)) != 0u8 && !c.facade_state.is_empty() {
+        return .Some(clicked_face)
+    }
+    .None
+}
+
+/// Picks which cable arm/side (`0..=5`) was clicked for wrench disconnect/reconnect.
+@budget(max_heap_allocs: 0)
+pub fn cable_pick_side(hx: f32, hy: f32, hz: f32, clicked_face: u8) -> u8 {
+    if hy < 0.35f32 { return 0u8 }
+    if hy > 0.65f32 { return 1u8 }
+    if hz < 0.35f32 { return 2u8 }
+    if hz > 0.65f32 { return 3u8 }
+    if hx < 0.35f32 { return 4u8 }
+    if hx > 0.65f32 { return 5u8 }
+    if clicked_face < 6u8 { clicked_face } else { 2u8 }
+}
+
+/// Machine block kinds.
+@derive(Copy, Eq)
+pub enum MachineKind {
+    /// Manual Squeezer (jump to crush, redstone resets).
+    Squeezer
+    /// Manual Drying Basin.
+    DryingBasin
+    /// FE-powered Mechanical Squeezer.
+    MechSqueezer
+    /// FE-powered Mechanical Drying Basin.
+    MechDryingBasin
+    /// Coal Generator (20 FE/t default).
+    CoalGenerator
+    /// Combinable Energy Battery.
+    EnergyBattery
+    /// Infinite Creative Energy Battery.
+    CreativeBattery
+    /// 45-slot (9x5) Variable Store.
+    VariableStore
+    /// Logic Programmer block.
+    LogicProgrammer
+    /// Materializer (3 slots: read, write_in, write_out).
+    Materializer
+    /// Proxy (3 slots + unique `node_id`).
+    Proxy
+    /// Delay (3 slots + unique `node_id` + history ring buffer).
+    Delay
+}
+
+/// Maps `MachineKind` to a compact byte for save/load.
+@budget(max_heap_allocs: 0)
+pub fn machine_kind_to_u8(k: MachineKind) -> u8 {
+    match k {
+        .Squeezer => 0u8,
+        .DryingBasin => 1u8,
+        .MechSqueezer => 2u8,
+        .MechDryingBasin => 3u8,
+        .CoalGenerator => 4u8,
+        .EnergyBattery => 5u8,
+        .CreativeBattery => 6u8,
+        .VariableStore => 7u8,
+        .LogicProgrammer => 8u8,
+        .Materializer => 9u8,
+        .Proxy => 10u8,
+        .Delay => 11u8,
+    }
+}
+
+/// Maps a byte back to `MachineKind`.
+@budget(max_heap_allocs: 0)
+pub fn machine_kind_from_u8(b: u8) -> Option<MachineKind> {
+    match b {
+        0u8 => .Some(.Squeezer),
+        1u8 => .Some(.DryingBasin),
+        2u8 => .Some(.MechSqueezer),
+        3u8 => .Some(.MechDryingBasin),
+        4u8 => .Some(.CoalGenerator),
+        5u8 => .Some(.EnergyBattery),
+        6u8 => .Some(.CreativeBattery),
+        7u8 => .Some(.VariableStore),
+        8u8 => .Some(.LogicProgrammer),
+        9u8 => .Some(.Materializer),
+        10u8 => .Some(.Proxy),
+        11u8 => .Some(.Delay),
+        _ => .None,
+    }
+}
+
+/// Returns true when `k` connects to adjacent `Logic Cable`s as a network element.
+@budget(max_heap_allocs: 0)
+pub fn machine_is_cable_connectable(k: MachineKind) -> bool {
+    match k {
+        .VariableStore => true,
+        .Proxy => true,
+        .Materializer => true,
+        .Delay => true,
+        .EnergyBattery => true,
+        .CreativeBattery => true,
+        .CoalGenerator => true,
+        .MechSqueezer => true,
+        .MechDryingBasin => true,
+        _ => false,
+    }
+}
+
+/// Maps a block hash to `MachineKind`, if it is a stateful ID machine.
+@budget(max_heap_allocs: 0)
+pub fn machine_kind_for_hash(ids: IdCatalog, h: u64) -> Option<MachineKind> {
+    if h == ids.b_squeezer { return .Some(.Squeezer) }
+    if h == ids.b_drying_basin { return .Some(.DryingBasin) }
+    if h == ids.b_mech_squeezer { return .Some(.MechSqueezer) }
+    if h == ids.b_mech_drying_basin { return .Some(.MechDryingBasin) }
+    if h == ids.b_coal_generator { return .Some(.CoalGenerator) }
+    if h == ids.b_energy_battery { return .Some(.EnergyBattery) }
+    if h == ids.b_energy_battery_creative { return .Some(.CreativeBattery) }
+    if h == ids.b_variablestore { return .Some(.VariableStore) }
+    if h == ids.b_logic_programmer { return .Some(.LogicProgrammer) }
+    if h == ids.b_materializer { return .Some(.Materializer) }
+    if h == ids.b_proxy { return .Some(.Proxy) }
+    if h == ids.b_delay { return .Some(.Delay) }
+    .None
+}
+
+/// Authoritative state of one placed Integrated Dynamics machine block.
+pub struct MachineNode {
+    /// Block coordinate.
+    pub pos: BlockCoord
+    /// Machine kind.
+    pub kind: MachineKind
+    /// Horizontal facing (`2..=5`) or squeezer axis (`0` = x, `1` = z).
+    pub facing: u8
+    /// Inventory slots (Squeezer 1, DryingBasin 1, Mech* 5 [0=in, 1..4=out], CoalGen 1, VarStore 45, Mat/Proxy/Delay 3).
+    pub slots: Vec<IdStack>
+    /// Primary fluid tank (Squeezer out 10000mB, DryingBasin 1000mB, MechSqueezer out 100000mB, MechDrying in 100000mB).
+    pub tank_in: FluidStack
+    /// Primary fluid tank capacity in mB.
+    pub tank_in_cap: i64
+    /// Secondary fluid tank (MechDrying out 100000mB).
+    pub tank_out: FluidStack
+    /// Secondary fluid tank capacity in mB.
+    pub tank_out_cap: i64
+    /// Stored energy in FE.
+    pub energy: i64
+    /// Maximum energy capacity in FE.
+    pub energy_cap: i64
+    /// Current recipe/burn progress in ticks.
+    pub progress: i32
+    /// Total recipe/burn duration in ticks.
+    pub max_progress: i32
+    /// Squeezer height (`1..=7`, 1 = top/open, 7 = fully crushed).
+    pub sq_height: u8
+    /// Squeezer item crushed height (`1..=7`).
+    pub sq_item_height: u8
+    /// True when `lit` blockstate is active.
+    pub lit: bool
+    /// Mechanical Squeezer auto-eject fluid toggle.
+    pub auto_eject: bool
+    /// Unique persistent ID for `Proxy` or `Delay`.
+    pub node_id: u32
+    /// `Delay` history capacity (`1..=delay_max_history`, default 5).
+    pub delay_cap: i32
+    /// `Delay` update interval in ticks (default 1).
+    pub delay_interval: i32
+    /// `Delay` tick accumulator.
+    pub delay_accum: i32
+    /// `Delay` recorded history values (newest at index 0, matching upstream `BlockEntityDelay`).
+    pub delay_history: Vec<IdValue>
+    /// Last error string (for Materializer / Proxy / Delay GUI).
+    pub last_err: str
+    /// Assigned network ID (`0` = none).
+    pub net_id: u32
+    /// Last emitted comparator level (`0..=15`).
+    pub last_comp: u8
+}
+
+/// Creates a new `MachineNode` with upstream default capacities and slot counts.
+pub fn MachineNode.new(pos: BlockCoord, kind: MachineKind, facing: u8, cfg: IdConfig) -> MachineNode {
+    let nslots: u64 = match kind {
+        .Squeezer => 1u64,
+        .DryingBasin => 1u64,
+        .MechSqueezer => 5u64,
+        .MechDryingBasin => 5u64,
+        .CoalGenerator => 1u64,
+        .VariableStore => 45u64,
+        .Materializer => 3u64,
+        .Proxy => 3u64,
+        .Delay => 3u64,
+        _ => 0u64,
+    }
+    let slots: Vec<IdStack> = Vec.with_capacity<IdStack>(nslots)
+    let i: u64 = 0u64
+    while i < nslots { slots.push(IdStack.empty()); i += 1u64 }
+    let (ti_cap, to_cap, e_cap, e_init): (i64, i64, i64, i64) = match kind {
+        .Squeezer => (10_000i64, 0i64, 0i64, 0i64),
+        .DryingBasin => (1_000i64, 0i64, 0i64, 0i64),
+        .MechSqueezer => (100_000i64, 0i64, cfg.mech_squeezer_capacity, 0i64),
+        .MechDryingBasin => (100_000i64, 100_000i64, cfg.mech_drying_capacity, 0i64),
+        .CoalGenerator => (0i64, 0i64, 10_000i64, 0i64),
+        .EnergyBattery => (0i64, 0i64, cfg.battery_capacity, 0i64),
+        .CreativeBattery => (0i64, 0i64, 2_147_483_647i64, 2_147_483_647i64),
+        _ => (0i64, 0i64, 0i64, 0i64),
+    }
+    MachineNode {
+        pos: pos,
+        kind: kind,
+        facing: facing,
+        slots: move slots,
+        tank_in: FluidStack.empty(),
+        tank_in_cap: ti_cap,
+        tank_out: FluidStack.empty(),
+        tank_out_cap: to_cap,
+        energy: e_init,
+        energy_cap: e_cap,
+        progress: 0i32,
+        max_progress: 0i32,
+        sq_height: 1u8,
+        sq_item_height: 1u8,
+        lit: false,
+        auto_eject: false,
+        node_id: 0u32,
+        delay_cap: 5i32,
+        delay_interval: 1i32,
+        delay_accum: 0i32,
+        delay_history: Vec.new<IdValue>(),
+        last_err: "",
+        net_id: 0u32,
+        last_comp: 255u8,
+    }
+}
+
+/// Summary stats for one connected Integrated Dynamics network.
+@derive(Copy, Eq)
+pub struct NetSummary {
+    /// Network ID (`>= 1`).
+    pub net_id: u32
+    /// Number of cables + connectable machines + parts.
+    pub element_count: i32
+    /// Number of attached parts.
+    pub part_count: i32
+    /// Number of Energy Batteries (including creative).
+    pub battery_count: i32
+    /// Total stored energy across batteries in FE.
+    pub energy_stored: i64
+    /// Total energy capacity across batteries in FE.
+    pub energy_max: i64
+    /// Total passive consumption rate in FE/t.
+    pub consumption_rate: i32
+    /// True when the network had enough energy this tick.
+    pub powered: bool
+}
+
+/// One captured note-play event (from `Audio Writer`, and `BEV_NOTE_BLOCK_PLAY` once `GAP-ID-01` lands).
+@derive(Copy, Eq)
+pub struct NoteEvent {
+    /// Position of the note.
+    pub pos: BlockCoord
+    /// Instrument index (`0..23`).
+    pub instrument: u8
+    /// Note pitch (`0..=24`).
+    pub note: i32
+}
+
+/// Tracks a living entity falling onto a `Squeezer` across ticks (so real jumps crush it).
+@derive(Copy, Eq)
+pub struct SqueezerFall {
+    /// Squeezer position.
+    pub pos: BlockCoord
+    /// Entity ID bits.
+    pub entity_bits: u64
+    /// Previous tick Y position.
+    pub prev_y: f64
+    /// Peak downward velocity observed while airborne above the squeezer.
+    pub min_vy: f64
+    /// Last tick seen.
+    pub last_tick: u64
+}
+
+/// Complete authoritative Integrated Dynamics world state.
+pub struct IdWorld {
+    /// All placed cable/multipart nodes.
+    pub cables: Vec<CableNode>
+    /// All placed machine nodes.
+    pub machines: Vec<MachineNode>
+    /// Connected-component network summaries (rebuilt when `net_dirty`).
+    pub networks: Vec<NetSummary>
+    /// True when cable/machine topology changed and `rebuild_networks` must run.
+    pub net_dirty: bool
+    /// Global variable ID counter (starts at 1).
+    pub next_var_id: u32
+    /// Global part ID counter (starts at 1).
+    pub next_part_id: u32
+    /// Global proxy ID counter (starts at 1).
+    pub next_proxy_id: u32
+    /// Global delay ID counter (starts at 1).
+    pub next_delay_id: u32
+    /// Global omni-directional connector group counter (starts at 1).
+    pub next_omni_group: u32
+    /// Variable ID -> human-readable label (set via `Labeller`).
+    pub labels: Map<u32, str>
+    /// Previous-tick note events (read by `Audio Reader`).
+    pub notes_prev: Vec<NoteEvent>
+    /// Current-tick note events.
+    pub notes_curr: Vec<NoteEvent>
+    /// Squeezer airborne entity tracker (transient, not persisted).
+    pub sq_falls: Vec<SqueezerFall>
+    /// Monotonic revision bumped on any persistent mutation.
+    pub revision: u64
+    /// Monotonic revision bumped when any cable facade changes (drives `Gpu.set_block_mimic`).
+    pub facade_rev: u64
+    /// Gameplay RNG state.
+    pub rng: u64
+}
+
+/// Creates an empty `IdWorld`.
+pub fn IdWorld.new() -> IdWorld {
+    IdWorld {
+        cables: Vec.new<CableNode>(),
+        machines: Vec.new<MachineNode>(),
+        networks: Vec.new<NetSummary>(),
+        net_dirty: false,
+        next_var_id: 1u32,
+        next_part_id: 1u32,
+        next_proxy_id: 1u32,
+        next_delay_id: 1u32,
+        next_omni_group: 1u32,
+        labels: Map.new<u32, str>(),
+        notes_prev: Vec.new<NoteEvent>(),
+        notes_curr: Vec.new<NoteEvent>(),
+        sq_falls: Vec.new<SqueezerFall>(),
+        revision: 1u64,
+        facade_rev: 1u64,
+        rng: 0x1D_2641_CAFE_BABEu64,
+    }
+}
+
+/// Allocates the next unique variable ID.
+@budget(max_heap_allocs: 0)
+pub fn IdWorld.alloc_var_id(mut w: IdWorld) -> u32 {
+    let id: u32 = w.next_var_id
+    w.next_var_id = if id >= 0x3FFF_FFFFu32 { 1u32 } else { id + 1u32 }
+    w.revision += 1u64
+    id
+}
+
+/// Allocates the next unique part ID.
+@budget(max_heap_allocs: 0)
+pub fn IdWorld.alloc_part_id(mut w: IdWorld) -> u32 {
+    let id: u32 = w.next_part_id
+    w.next_part_id = if id >= 0x3FFF_FFFFu32 { 1u32 } else { id + 1u32 }
+    w.revision += 1u64
+    id
+}
+
+/// Allocates the next unique proxy ID.
+@budget(max_heap_allocs: 0)
+pub fn IdWorld.alloc_proxy_id(mut w: IdWorld) -> u32 {
+    let id: u32 = w.next_proxy_id
+    w.next_proxy_id = if id >= 0x3FFF_FFFFu32 { 1u32 } else { id + 1u32 }
+    w.revision += 1u64
+    id
+}
+
+/// Allocates the next unique delay ID.
+@budget(max_heap_allocs: 0)
+pub fn IdWorld.alloc_delay_id(mut w: IdWorld) -> u32 {
+    let id: u32 = w.next_delay_id
+    w.next_delay_id = if id >= 0x3FFF_FFFFu32 { 1u32 } else { id + 1u32 }
+    w.revision += 1u64
+    id
+}
+
+/// Allocates the next unique omni-directional connector group ID.
+@budget(max_heap_allocs: 0)
+pub fn IdWorld.alloc_omni_group(mut w: IdWorld) -> u32 {
+    let id: u32 = w.next_omni_group
+    w.next_omni_group = if id >= 0x3FFF_FFFFu32 { 1u32 } else { id + 1u32 }
+    w.revision += 1u64
+    id
+}
+
+/// Finds a `CableNode` index by coordinate.
+@budget(max_heap_allocs: 0)
+pub fn IdWorld.find_cable(w: IdWorld, pos: BlockCoord) -> Option<u64> {
+    let i: u64 = 0u64
+    while i < w.cables.len() {
+        if w.cables[i].pos == pos { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds a `MachineNode` index by coordinate.
+@budget(max_heap_allocs: 0)
+pub fn IdWorld.find_machine(w: IdWorld, pos: BlockCoord) -> Option<u64> {
+    let i: u64 = 0u64
+    while i < w.machines.len() {
+        if w.machines[i].pos == pos { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds `(cable_idx, part_vec_idx)` for `part_id` within `net_id` (`0` = any network).
+@budget(max_heap_allocs: 0)
+pub fn IdWorld.find_part_by_id(w: IdWorld, net_id: u32, part_id: u32) -> Option<(u64, u64)> {
+    let ci: u64 = 0u64
+    while ci < w.cables.len() {
+        if net_id == 0u32 || w.cables[ci].net_id == net_id {
+            let pi: u64 = 0u64
+            while pi < w.cables[ci].parts.len() {
+                if w.cables[ci].parts[pi].1.part_id == part_id { return .Some((ci, pi)) }
+                pi += 1u64
+            }
+        }
+        ci += 1u64
+    }
+    .None
+}
+
+/// Finds a `NetSummary` for `net_id`.
+@budget(max_heap_allocs: 0)
+pub fn IdWorld.find_net(w: IdWorld, net_id: u32) -> Option<NetSummary> {
+    if net_id == 0u32 { return .None }
+    let i: u64 = 0u64
+    while i < w.networks.len() {
+        if w.networks[i].net_id == net_id { return .Some(w.networks[i]) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Recomputes 6-way cable connection masks, mono/omni connector links, and connected-component networks.
+pub fn IdWorld.rebuild_networks(mut w: IdWorld, cfg: IdConfig) {
+    let nc: u64 = w.cables.len()
+    let nm: u64 = w.machines.len()
+
+    // 1. Recompute cable conn_mask and clear net_id + mono_linked.
+    let ci: u64 = 0u64
+    while ci < nc {
+        let p: BlockCoord = w.cables[ci].pos
+        let disc: u8 = w.cables[ci].disconnect_mask
+        let pm: u8 = w.cables[ci].part_mask()
+        let real: bool = w.cables[ci].real_cable
+        let mask: u8 = 0u8
+        if real {
+            let f: u8 = 0u8
+            while f < 6u8 {
+                let bit: u8 = 1u8 << f
+                if (disc & bit) == 0u8 && (pm & bit) == 0u8 {
+                    let nb: BlockCoord = coord_step(p, f, 1i32)
+                    let opp: u8 = face_opposite(f)
+                    let opp_bit: u8 = 1u8 << opp
+                    if w.find_cable(nb) is .Some(ni) {
+                        if w.cables[ni].real_cable && (w.cables[ni].disconnect_mask & opp_bit) == 0u8 && (w.cables[ni].part_mask() & opp_bit) == 0u8 {
+                            mask = mask | bit
+                        }
+                    } else if w.find_machine(nb) is .Some(mi) {
+                        if machine_is_cable_connectable(w.machines[mi].kind) {
+                            mask = mask | bit
+                        }
+                    }
+                }
+                f += 1u8
+            }
+        }
+        if w.cables[ci].conn_mask != mask {
+            w.cables[ci].conn_mask = mask
+            w.cables[ci].state_dirty = true
+        }
+        w.cables[ci].net_id = 0u32
+        let pi: u64 = 0u64
+        while pi < w.cables[ci].parts.len() {
+            if w.cables[ci].parts[pi].1.kind == PART_CONNECTOR_MONO {
+                w.cables[ci].parts[pi].1.mono_linked = false
+                w.cables[ci].parts[pi].1.status = PART_STATUS_INACTIVE
+            } else if w.cables[ci].parts[pi].1.kind == PART_CONNECTOR_OMNI {
+                w.cables[ci].parts[pi].1.status = if w.cables[ci].parts[pi].1.omni_group != 0u32 { PART_STATUS_ACTIVE } else { PART_STATUS_INACTIVE }
+            }
+            pi += 1u64
+        }
+        ci += 1u64
+    }
+    let mi: u64 = 0u64
+    while mi < nm { w.machines[mi].net_id = 0u32; mi += 1u64 }
+
+    // 2. Pair facing Mono-Directional Connectors within `mono_connector_max_range`.
+    let mono_edges: Vec<(u64, u64)> = Vec.new<(u64, u64)>()
+    let a: u64 = 0u64
+    while a < nc {
+        let pa: u64 = 0u64
+        while pa < w.cables[a].parts.len() {
+            if w.cables[a].parts[pa].1.kind == PART_CONNECTOR_MONO && !w.cables[a].parts[pa].1.mono_linked {
+                let fa: u8 = w.cables[a].parts[pa].0
+                let opp: u8 = face_opposite(fa)
+                let ap: BlockCoord = w.cables[a].pos
+                let d: i32 = 1i32
+                while d <= cfg.mono_connector_max_range {
+                    let tp: BlockCoord = coord_step(ap, fa, d)
+                    if w.find_cable(tp) is .Some(b) {
+                        if w.cables[b].find_part(opp) is .Some(pb) {
+                            if w.cables[b].parts[pb].1.kind == PART_CONNECTOR_MONO && !w.cables[b].parts[pb].1.mono_linked {
+                                w.cables[a].parts[pa].1.mono_linked = true
+                                w.cables[a].parts[pa].1.mono_peer = tp
+                                w.cables[a].parts[pa].1.status = PART_STATUS_ACTIVE
+                                w.cables[b].parts[pb].1.mono_linked = true
+                                w.cables[b].parts[pb].1.mono_peer = ap
+                                w.cables[b].parts[pb].1.status = PART_STATUS_ACTIVE
+                                mono_edges.push((a, b))
+                                break
+                            }
+                        }
+                    }
+                    d += 1i32
+                }
+            }
+            pa += 1u64
+        }
+        a += 1u64
+    }
+
+    // 3. BFS connected components over cables (index 0..nc) and connectable machines (nc..nc+nm).
+    w.networks.clear()
+    let next_nid: u32 = 1u32
+    let queue: Vec<u64> = Vec.new<u64>()
+    let seed: u64 = 0u64
+    while seed < nc + nm {
+        let already: bool = if seed < nc {
+            w.cables[seed].net_id != 0u32
+        } else {
+            let k: u64 = seed - nc
+            !machine_is_cable_connectable(w.machines[k].kind) || w.machines[k].net_id != 0u32
+        }
+        if !already {
+            let nid: u32 = next_nid
+            next_nid += 1u32
+            queue.clear()
+            queue.push(seed)
+            if seed < nc { w.cables[seed].net_id = nid } else { w.machines[seed - nc].net_id = nid }
+            let sum: NetSummary = NetSummary {
+                net_id: nid, element_count: 0i32, part_count: 0i32, battery_count: 0i32,
+                energy_stored: 0i64, energy_max: 0i64, consumption_rate: 0i32, powered: true,
+            }
+            let qh: u64 = 0u64
+            while qh < queue.len() {
+                let u: u64 = queue[qh]
+                qh += 1u64
+                if u < nc {
+                    sum.element_count += 1i32
+                    let up: BlockCoord = w.cables[u].pos
+                    let cm: u8 = w.cables[u].conn_mask
+                    let f: u8 = 0u8
+                    while f < 6u8 {
+                        if (cm & (1u8 << f)) != 0u8 {
+                            let nb: BlockCoord = coord_step(up, f, 1i32)
+                            if w.find_cable(nb) is .Some(vi) {
+                                if w.cables[vi].net_id == 0u32 { w.cables[vi].net_id = nid; queue.push(vi) }
+                            } else if w.find_machine(nb) is .Some(vm) {
+                                if machine_is_cable_connectable(w.machines[vm].kind) && w.machines[vm].net_id == 0u32 {
+                                    w.machines[vm].net_id = nid
+                                    queue.push(nc + vm)
+                                }
+                            }
+                        }
+                        f += 1u8
+                    }
+                    // Mono edges
+                    let ei: u64 = 0u64
+                    while ei < mono_edges.len() {
+                        let (ea, eb): (u64, u64) = mono_edges[ei]
+                        if ea == u && w.cables[eb].net_id == 0u32 { w.cables[eb].net_id = nid; queue.push(eb) }
+                        if eb == u && w.cables[ea].net_id == 0u32 { w.cables[ea].net_id = nid; queue.push(ea) }
+                        ei += 1u64
+                    }
+                    // Parts + Omni cross-dimension links
+                    let pi: u64 = 0u64
+                    while pi < w.cables[u].parts.len() {
+                        sum.part_count += 1i32
+                        sum.element_count += 1i32
+                        let pk: u8 = w.cables[u].parts[pi].1.kind
+                        let act: bool = w.cables[u].parts[pi].1.status == PART_STATUS_ACTIVE
+                        sum.consumption_rate += part_base_consumption(cfg, pk, act) * cfg.energy_consumption_multiplier
+                        if pk == PART_CONNECTOR_OMNI {
+                            let grp: u32 = w.cables[u].parts[pi].1.omni_group
+                            if grp != 0u32 {
+                                let oi: u64 = 0u64
+                                while oi < nc {
+                                    if w.cables[oi].net_id == 0u32 {
+                                        let op: u64 = 0u64
+                                        while op < w.cables[oi].parts.len() {
+                                            if w.cables[oi].parts[op].1.kind == PART_CONNECTOR_OMNI && w.cables[oi].parts[op].1.omni_group == grp {
+                                                w.cables[oi].net_id = nid
+                                                queue.push(oi)
+                                                break
+                                            }
+                                            op += 1u64
+                                        }
+                                    }
+                                    oi += 1u64
+                                }
+                            }
+                        }
+                        pi += 1u64
+                    }
+                } else {
+                    let mk: u64 = u - nc
+                    sum.element_count += 1i32
+                    let kind: MachineKind = w.machines[mk].kind
+                    if kind == .EnergyBattery || kind == .CreativeBattery {
+                        sum.battery_count += 1i32
+                        sum.energy_stored += w.machines[mk].energy
+                        sum.energy_max += w.machines[mk].energy_cap
+                    } else if kind == .VariableStore {
+                        sum.consumption_rate += cfg.variablestore_base_consumption * cfg.energy_consumption_multiplier
+                    } else if kind == .Proxy || kind == .Delay {
+                        sum.consumption_rate += cfg.proxy_base_consumption * cfg.energy_consumption_multiplier
+                    }
+                    // Connectable machines also link to adjacent cables.
+                    let mp: BlockCoord = w.machines[mk].pos
+                    let f: u8 = 0u8
+                    while f < 6u8 {
+                        let nb: BlockCoord = coord_step(mp, f, 1i32)
+                        if w.find_cable(nb) is .Some(vi) {
+                            let opp_bit: u8 = 1u8 << face_opposite(f)
+                            if (w.cables[vi].conn_mask & opp_bit) != 0u8 && w.cables[vi].net_id == 0u32 {
+                                w.cables[vi].net_id = nid
+                                queue.push(vi)
+                            }
+                        }
+                        f += 1u8
+                    }
+                }
+            }
+            w.networks.push(sum)
+        }
+        seed += 1u64
+    }
+    w.net_dirty = false
+}
+
+/// Inserts up to `amount` FE into batteries on `net_id`; returns accepted FE.
+@budget(max_heap_allocs: 0)
+pub fn IdWorld.net_insert_energy(mut w: IdWorld, net_id: u32, amount: i64) -> i64 {
+    if net_id == 0u32 || amount <= 0i64 { return 0i64 }
+    let rem: i64 = amount
+    let i: u64 = 0u64
+    while i < w.machines.len() && rem > 0i64 {
+        if w.machines[i].net_id == net_id && (w.machines[i].kind == .EnergyBattery || w.machines[i].kind == .MechSqueezer || w.machines[i].kind == .MechDryingBasin) {
+            let space: i64 = w.machines[i].energy_cap - w.machines[i].energy
+            if space > 0i64 {
+                let take: i64 = if rem < space { rem } else { space }
+                w.machines[i].energy += take
+                rem -= take
+            }
+        }
+        i += 1u64
+    }
+    amount - rem
+}
+
+/// Extracts up to `amount` FE from batteries on `net_id`; returns extracted FE.
+@budget(max_heap_allocs: 0)
+pub fn IdWorld.net_extract_energy(mut w: IdWorld, net_id: u32, amount: i64) -> i64 {
+    if net_id == 0u32 || amount <= 0i64 { return 0i64 }
+    let rem: i64 = amount
+    let i: u64 = 0u64
+    while i < w.machines.len() && rem > 0i64 {
+        if w.machines[i].net_id == net_id {
+            if w.machines[i].kind == .CreativeBattery { return amount }
+            if w.machines[i].kind == .EnergyBattery && w.machines[i].energy > 0i64 {
+                let take: i64 = if rem < w.machines[i].energy { rem } else { w.machines[i].energy }
+                w.machines[i].energy -= take
+                rem -= take
+            }
+        }
+        i += 1u64
+    }
+    amount - rem
+}
+
+/// Inserts a fluid into a `(tank, cap)` pair; returns accepted mB (strict conservation).
+@budget(max_heap_allocs: 0)
+pub fn tank_insert(mut tank: FluidStack, cap: i64, fluid_hash: u64, amount: i64, simulate: bool) -> i64 {
+    if fluid_hash == 0u64 || amount <= 0i64 || cap <= 0i64 { return 0i64 }
+    if !tank.is_empty() && tank.fluid_hash != fluid_hash { return 0i64 }
+    let space: i64 = cap - tank.amount
+    if space <= 0i64 { return 0i64 }
+    let take: i64 = if amount < space { amount } else { space }
+    if !simulate {
+        tank = FluidStack.new(fluid_hash, tank.amount + take)
+    }
+    take
+}
+
+/// Extracts a fluid from `tank`; returns extracted mB (strict conservation).
+@budget(max_heap_allocs: 0)
+pub fn tank_extract(mut tank: FluidStack, want_hash: u64, max_amount: i64, simulate: bool) -> i64 {
+    if tank.is_empty() || max_amount <= 0i64 { return 0i64 }
+    if want_hash != 0u64 && tank.fluid_hash != want_hash { return 0i64 }
+    let take: i64 = if max_amount < tank.amount { max_amount } else { tank.amount }
+    if !simulate {
+        let left: i64 = tank.amount - take
+        tank = if left <= 0i64 { FluidStack.empty() } else { FluidStack.new(tank.fluid_hash, left) }
+    }
+    take
+}
+
+/// Applies a conservative slot click (`0`=LMB, `1`=RMB) between `slot` and `carried`.
+/// Returns `true` if either stack changed. Strictly conserves `slot.count + carried.count`.
+@budget(max_heap_allocs: 0)
+pub fn apply_slot_click(mut slot: IdStack, mut carried: IdStack, right_click: bool, allow_insert: bool) -> bool {
+    if slot.is_empty() && carried.is_empty() { return false }
+    if carried.is_empty() {
+        if right_click {
+            let take: i64 = (slot.count + 1i64) / 2i64
+            let left: i64 = slot.count - take
+            carried = IdStack.new(slot.item_hash, slot.meta_id, slot.max_stack, take)
+            slot = IdStack.new(slot.item_hash, slot.meta_id, slot.max_stack, left)
+        } else {
+            carried = slot
+            slot = IdStack.empty()
+        }
+        return true
+    }
+    if !allow_insert {
+        // Output-only slot: allow picking up matching items into carried if room.
+        if IdStack.same_kind(slot, carried) {
+            let room: i64 = carried.max_stack.to_i64() - carried.count
+            if room >= slot.count {
+                carried = IdStack.new(carried.item_hash, carried.meta_id, carried.max_stack, carried.count + slot.count)
+                slot = IdStack.empty()
+                return true
+            }
+        }
+        return false
+    }
+    if slot.is_empty() {
+        let put: i64 = if right_click { 1i64 } else { carried.count }
+        slot = IdStack.new(carried.item_hash, carried.meta_id, carried.max_stack, put)
+        carried = IdStack.new(carried.item_hash, carried.meta_id, carried.max_stack, carried.count - put)
+        return true
+    }
+    if IdStack.same_kind(slot, carried) {
+        let room: i64 = slot.max_stack.to_i64() - slot.count
+        if room <= 0i64 { return false }
+        let want: i64 = if right_click { 1i64 } else { carried.count }
+        let put: i64 = if want < room { want } else { room }
+        slot = IdStack.new(slot.item_hash, slot.meta_id, slot.max_stack, slot.count + put)
+        carried = IdStack.new(carried.item_hash, carried.meta_id, carried.max_stack, carried.count - put)
+        return true
+    }
+    // Swap distinct stacks.
+    let tmp: IdStack = slot
+    slot = carried
+    carried = tmp
+    true
+}
+
+/// Inserts `st` into `slots[lo..hi]`, returning remaining uninserted count (strict conservation).
+pub fn slots_insert_range(mut slots: Vec<IdStack>, lo: u64, hi: u64, st: IdStack, simulate: bool) -> i64 {
+    if st.is_empty() { return 0i64 }
+    let rem: i64 = st.count
+    let end: u64 = if hi > slots.len() { slots.len() } else { hi }
+    // Pass 1: merge into matching stacks.
+    let i: u64 = lo
+    while i < end && rem > 0i64 {
+        if IdStack.same_kind(slots[i], st) {
+            let room: i64 = slots[i].max_stack.to_i64() - slots[i].count
+            if room > 0i64 {
+                let take: i64 = if rem < room { rem } else { room }
+                if !simulate {
+                    slots[i] = IdStack.new(st.item_hash, st.meta_id, slots[i].max_stack, slots[i].count + take)
+                }
+                rem -= take
+            }
+        }
+        i += 1u64
+    }
+    // Pass 2: fill empty slots.
+    let j: u64 = lo
+    while j < end && rem > 0i64 {
+        if slots[j].is_empty() {
+            let cap: i64 = st.max_stack.to_i64()
+            let take: i64 = if rem < cap { rem } else { cap }
+            if !simulate {
+                slots[j] = IdStack.new(st.item_hash, st.meta_id, st.max_stack, take)
+            }
+            rem -= take
+        }
+        j += 1u64
+    }
+    rem
+}
+
+/// Standard vanilla + Menril fuel burn time in ticks for `Coal Generator`
+/// (arbitrary modded/datapack `COOKING_FUEL` awaits `GAP-AA-04`).
+pub fn known_fuel_ticks(ids: IdCatalog, item_hash: u64) -> i32 {
+    if item_hash == 0u64 { return 0i32 }
+    if item_hash == content.id_hash_full("minecraft:coal") || item_hash == content.id_hash_full("minecraft:charcoal") { return 1600i32 }
+    if item_hash == content.id_hash_full("minecraft:coal_block") { return 16000i32 }
+    if item_hash == content.id_hash_full("minecraft:lava_bucket") { return 20000i32 }
+    if item_hash == content.id_hash_full("minecraft:blaze_rod") { return 2400i32 }
+    if item_hash == content.id_hash_full("minecraft:dried_kelp_block") { return 4000i32 }
+    if item_hash == content.id_hash_full("minecraft:stick") || item_hash == ids.b_menril_sapling { return 100i32 }
+    if item_hash == content.id_hash_full("minecraft:bamboo") { return 50i32 }
+    if item_hash == ids.b_menril_log || item_hash == ids.b_menril_log_filled || item_hash == ids.b_menril_log_stripped
+        || item_hash == ids.b_menril_wood || item_hash == ids.b_menril_wood_stripped
+        || item_hash == id_h("menril_planks") || item_hash == id_h("menril_planks_stairs")
+        || item_hash == id_h("menril_fence") || item_hash == id_h("menril_fence_gate")
+        || item_hash == content.id_hash_full("minecraft:oak_planks") || item_hash == content.id_hash_full("minecraft:oak_log")
+    {
+        return 300i32
+    }
+    if item_hash == id_h("menril_slab") { return 150i32 }
+    if item_hash == id_h("menril_door") { return 200i32 }
+    0i32
+}
+
+/// Computes the Menril tree block placements relative to sapling base `(0, 0, 0)`.
+/// Matches upstream `TrunkPlacerMenril` (4-way stump, height 5..9, 1-in-11 filled log)
+/// and `FoliagePlacerMenril` (height 5, radius 1 at top/bottom, 2 in middle, corners skipped).
+/// Returns `(dx, dy, dz, kind)` where `kind`: `0` = log, `1` = filled log (facing in `aux`), `2` = leaves.
+pub fn build_menril_tree_plan(mut rng: u64, filled_chance: i32) -> Vec<(i32, i32, i32, u8)> {
+    let out: Vec<(i32, i32, i32, u8)> = Vec.with_capacity<(i32, i32, i32, u8)>(128u64)
+    let h: i32 = 5i32 + (rng_next(mut rng) % 3u64).to_i32() + (rng_next(mut rng) % 3u64).to_i32()
+    let fc: u64 = if filled_chance < 1i32 { 10u64 } else { filled_chance.to_u64() }
+    // 4-way root stump at y=0
+    out.push((0i32, 0i32, -1i32, 0u8))
+    out.push((0i32, 0i32, 1i32, 0u8))
+    out.push((-1i32, 0i32, 0i32, 0u8))
+    out.push((1i32, 0i32, 0i32, 0u8))
+    // Central trunk 0..h
+    let y: i32 = 0i32
+    while y < h {
+        let is_filled: bool = y >= 1i32 && y < h - 1i32 && (rng_next(mut rng) % (fc + 1u64)) == 0u64
+        let k: u8 = if is_filled { 1u8 } else { 0u8 }
+        out.push((0i32, y, 0i32, k))
+        y += 1i32
+    }
+    // Foliage crown: top at y = h + 1, l from 0 down to -5 (6 layers)
+    let top: i32 = h + 1i32
+    let l: i32 = 0i32
+    while l >= -4i32 {
+        let rad: i32 = if l == 0i32 || l == -4i32 { 1i32 } else { 2i32 }
+        let ly: i32 = top + l
+        if ly >= 2i32 {
+            let dx: i32 = 0i32 - rad
+            while dx <= rad {
+                let dz: i32 = 0i32 - rad
+                while dz <= rad {
+                    let ax: i32 = if dx < 0i32 { 0i32 - dx } else { dx }
+                    let az: i32 = if dz < 0i32 { 0i32 - dz } else { dz }
+                    let skip_corner: bool = ax == rad && az == rad && rad > 0i32
+                    let is_trunk: bool = dx == 0i32 && dz == 0i32 && ly < h
+                    if !skip_corner && !is_trunk {
+                        out.push((dx, ly, dz, 2u8))
+                    }
+                    dz += 1i32
+                }
+                dx += 1i32
+            }
+        }
+        l -= 1i32
+    }
+    out
+}
+
+/// Result of evaluating one of the 11 `marrow:custom_crafting` recipes.
+pub struct CustomCraftOut {
+    /// Output item hash.
+    pub item_hash: u64
+    /// Output stack count.
+    pub count: i64
+    /// Output `meta_id` (already interned in `IdMetaStore`, `0` = plain).
+    pub meta_id: u32
+    /// Optional remainder stacks (length 0 or `grid.len()`).
+    pub remainders: Vec<IdStack>
+}
+
+/// Evaluates all 11 Integrated Dynamics `marrow:custom_crafting` recipes (pure except `meta` interning).
+pub fn eval_custom_recipe(
+    recipe_hash: u64,
+    width: u32,
+    height: u32,
+    grid: [IdStack],
+    ids: IdCatalog,
+    reg: RegistryCache,
+    cfg: IdConfig,
+    mut meta: IdMetaStore,
+    mut next_omni: u32,
+) -> Option<CustomCraftOut> {
+    let non_empty: Vec<(u64, IdStack)> = Vec.new<(u64, IdStack)>()
+    let i: u64 = 0u64
+    while i < grid.len() {
+        if !grid[i].is_empty() { non_empty.push((i, grid[i])) }
+        i += 1u64
+    }
+    if non_empty.is_empty() { return .None }
+
+    // 1..5. Clear NBT recipes (single item with non-zero meta_id -> plain item).
+    if recipe_hash == ids.r_clear_variable || recipe_hash == ids.r_clear_facade
+        || recipe_hash == ids.r_clear_proxy || recipe_hash == ids.r_clear_delay || recipe_hash == ids.r_clear_part
+    {
+        if non_empty.len() != 1u64 { return .None }
+        let st: IdStack = non_empty[0u64].1
+        if st.meta_id == 0u32 { return .None }
+        let ok: bool = (recipe_hash == ids.r_clear_variable && st.item_hash == ids.i_variable)
+            || (recipe_hash == ids.r_clear_facade && st.item_hash == ids.i_facade)
+            || (recipe_hash == ids.r_clear_proxy && st.item_hash == ids.b_proxy)
+            || (recipe_hash == ids.r_clear_delay && st.item_hash == ids.b_delay)
+            || (recipe_hash == ids.r_clear_part && ids.find_part(st.item_hash).is_some())
+        if !ok { return .None }
+        return .Some(CustomCraftOut { item_hash: st.item_hash, count: 1i64, meta_id: 0u32, remainders: Vec.new<IdStack>() })
+    }
+
+    // 6. Combine Energy Batteries (2..=9 batteries -> summed energy & capacity, strict conservation!).
+    if recipe_hash == ids.r_combine_batteries {
+        if non_empty.len() < 2u64 { return .None }
+        let tot_e: i64 = 0i64
+        let tot_c: i64 = 0i64
+        let k: u64 = 0u64
+        while k < non_empty.len() {
+            let st: IdStack = non_empty[k].1
+            if st.item_hash != ids.b_energy_battery { return .None }
+            let (e, c): (i64, i64) = meta.read_energy(st.meta_id, cfg.battery_capacity)
+            if tot_c > cfg.battery_max_capacity - c { return .None } // refuse overflow/voiding!
+            tot_c += c
+            tot_e += if e > c { c } else if e < 0i64 { 0i64 } else { e }
+            k += 1u64
+        }
+        if tot_e > tot_c { tot_e = tot_c }
+        let mid: u32 = meta.intern_energy(tot_e, tot_c)
+        return .Some(CustomCraftOut { item_hash: ids.b_energy_battery, count: 1i64, meta_id: mid, remainders: Vec.new<IdStack>() })
+    }
+
+    // 7. Facade recipe (1 blank facade + 1 block item -> 1 mimicked facade, block item returned as remainder!).
+    if recipe_hash == ids.r_facade {
+        if non_empty.len() != 2u64 { return .None }
+        let (i0, s0): (u64, IdStack) = non_empty[0u64]
+        let (i1, s1): (u64, IdStack) = non_empty[1u64]
+        let (fac, blk, blk_idx): (IdStack, IdStack, u64) = if s0.item_hash == ids.i_facade && s1.item_hash != ids.i_facade {
+            (s0, s1, i1)
+        } else if s1.item_hash == ids.i_facade && s0.item_hash != ids.i_facade {
+            (s1, s0, i0)
+        } else { return .None }
+        let _ = fac
+        if blk.item_hash == ids.b_cable { return .None }
+        let bid: str = reg.block_id(blk.item_hash)
+        if bid.is_empty() || bid == "minecraft:air" { return .None }
+        let mid: u32 = meta.intern_facade(bid, blk.item_hash)
+        let rem: Vec<IdStack> = Vec.with_capacity<IdStack>(grid.len())
+        let r: u64 = 0u64
+        while r < grid.len() {
+            if r == blk_idx { rem.push(IdStack.new(blk.item_hash, blk.meta_id, blk.max_stack, 1i64)) }
+            else { rem.push(IdStack.empty()) }
+            r += 1u64
+        }
+        return .Some(CustomCraftOut { item_hash: ids.i_facade, count: 1i64, meta_id: mid, remainders: move rem })
+    }
+
+    // 8. Variable Copy (1 programmed variable + 1..8 blank variables -> N+1 copies with same facade/var_id).
+    if recipe_hash == ids.r_variable_copy {
+        if non_empty.len() < 2u64 { return .None }
+        let src_mid: u32 = 0u32
+        let src_count: u64 = 0u64
+        let blank_count: u64 = 0u64
+        let k: u64 = 0u64
+        while k < non_empty.len() {
+            let st: IdStack = non_empty[k].1
+            if st.item_hash != ids.i_variable { return .None }
+            let vf: VarFacade = meta.read_variable(st.meta_id)
+            if vf is .Empty { blank_count += 1u64 }
+            else { src_mid = st.meta_id; src_count += 1u64 }
+            k += 1u64
+        }
+        if src_count != 1u64 || blank_count == 0u64 { return .None }
+        return .Some(CustomCraftOut { item_hash: ids.i_variable, count: (1u64 + blank_count).to_i64(), meta_id: src_mid, remainders: Vec.new<IdStack>() })
+    }
+
+    // 9 & 10. Shaped Omni-Directional Connector (3x3: " L ", "MCM"/"MOM", " L ").
+    if recipe_hash == ids.r_omni_new || recipe_hash == ids.r_omni_copy {
+        if width != 3u32 || height != 3u32 || grid.len() < 9u64 { return .None }
+        let is_copy: bool = recipe_hash == ids.r_omni_copy
+        let center_want: u64 = if is_copy { ids.parts[PART_CONNECTOR_OMNI.to_u64()] } else { ids.b_cable }
+        let mono_h: u64 = ids.parts[PART_CONNECTOR_MONO.to_u64()]
+        if !grid[0u64].is_empty() || !grid[2u64].is_empty() || !grid[6u64].is_empty() || !grid[8u64].is_empty() { return .None }
+        if grid[1u64].item_hash != ids.i_logic_director || grid[7u64].item_hash != ids.i_logic_director { return .None }
+        if grid[3u64].item_hash != mono_h || grid[5u64].item_hash != mono_h { return .None }
+        if grid[4u64].item_hash != center_want { return .None }
+        let grp: u32 = if is_copy {
+            let g: u32 = meta.read_omni_group(grid[4u64].meta_id)
+            if g != 0u32 { g } else { let ng: u32 = next_omni; next_omni += 1u32; ng }
+        } else {
+            let ng: u32 = next_omni
+            next_omni += 1u32
+            ng
+        }
+        let mid: u32 = meta.intern_omni_group(grp)
+        return .Some(CustomCraftOut {
+            item_hash: ids.parts[PART_CONNECTOR_OMNI.to_u64()],
+            count: if is_copy { 3i64 } else { 2i64 },
+            meta_id: mid,
+            remainders: Vec.new<IdStack>(),
+        })
+    }
+
+    // 11. Shapeless Omni-Directional Connector join (2 omni connectors -> 2 bound to same group).
+    if recipe_hash == ids.r_omni_join {
+        if non_empty.len() != 2u64 { return .None }
+        let oh: u64 = ids.parts[PART_CONNECTOR_OMNI.to_u64()]
+        let s0: IdStack = non_empty[0u64].1
+        let s1: IdStack = non_empty[1u64].1
+        if s0.item_hash != oh || s1.item_hash != oh { return .None }
+        let g0: u32 = meta.read_omni_group(s0.meta_id)
+        let g1: u32 = meta.read_omni_group(s1.meta_id)
+        let grp: u32 = if g0 != 0u32 { g0 } else if g1 != 0u32 { g1 } else { let ng: u32 = next_omni; next_omni += 1u32; ng }
+        let mid: u32 = meta.intern_omni_group(grp)
+        return .Some(CustomCraftOut { item_hash: oh, count: 2i64, meta_id: mid, remainders: Vec.new<IdStack>() })
+    }
+
+    .None
+}

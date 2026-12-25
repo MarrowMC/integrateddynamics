@@ -1,0 +1,43 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:crystalized_menril_block"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.menril_production"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.menril_production.desc"
+    }
+  },
+  "parent": "integrateddynamics:meneglin_basics/squeezing",
+  "rewards": {
+    "recipes": [
+      "integrateddynamics:crafting/wrench",
+      "integrateddynamics:crafting/variable",
+      "integrateddynamics:crafting/menril_torch",
+      "integrateddynamics:crafting/menril_torch_stone",
+      "integrateddynamics:crafting/crystalized_menril_chunk",
+      "integrateddynamics:crafting/crystalized_menril_block",
+      "integrateddynamics:crafting/crystalized_menril_brick",
+      "integrateddynamics:crafting/crystalized_menril_block_stairs",
+      "integrateddynamics:crafting/crystalized_menril_brick_stairs",
+      "integrateddynamics:crafting/menril_planks",
+      "integrateddynamics:crafting/menril_planks_stairs"
+    ]
+  },
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "integrateddynamics:crystalized_menril_block"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

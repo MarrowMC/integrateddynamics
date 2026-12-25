@@ -1,0 +1,20 @@
+{
+  "type": "marrow:custom_crafting",
+  "id": "integrateddynamics:special/part_connector_omni_directional",
+  "category": "misc",
+  "group": "integrateddynamics:part_connector_omni_directional",
+  "pattern": [
+    " L ",
+    "MCM",
+    " L "
+  ],
+  "key": {
+    "L": "integrateddynamics:logic_director",
+    "M": "integrateddynamics:part_connector_mono_directional",
+    "C": "integrateddynamics:cable"
+  },
+  "result": {
+    "id": "integrateddynamics:part_connector_omni_directional",
+    "count": 2
+  }
+}

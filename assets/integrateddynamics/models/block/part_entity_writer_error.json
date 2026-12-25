@@ -1,0 +1,7 @@
+{
+  "parent": "integrateddynamics:block/part_writer",
+  "textures": {
+    "back": "integrateddynamics:block/part/entity_reader_back",
+    "front": "integrateddynamics:block/part/entity_writer_front_error"
+  }
+}

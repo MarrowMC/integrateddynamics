@@ -1,0 +1,285 @@
+{
+  "parent": "integrateddynamics:block/part",
+  "__comment": "Model generated using Mr_crayfish's Model Creator (http://mrcrayfish.com/modelcreator/)",
+  "elements": [
+    {
+      "name": "one",
+      "from": [
+        3,
+        3,
+        14
+      ],
+      "to": [
+        13,
+        13,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#back",
+          "uv": [
+            0,
+            0,
+            10,
+            10
+          ]
+        },
+        "east": {
+          "texture": "#front",
+          "uv": [
+            0,
+            2,
+            2,
+            12
+          ]
+        },
+        "south": {
+          "texture": "#front",
+          "uv": [
+            2,
+            2,
+            12,
+            12
+          ]
+        },
+        "west": {
+          "texture": "#front",
+          "uv": [
+            12,
+            2,
+            14,
+            12
+          ]
+        },
+        "up": {
+          "texture": "#front",
+          "uv": [
+            2,
+            0,
+            12,
+            2
+          ]
+        },
+        "down": {
+          "texture": "#front",
+          "uv": [
+            2,
+            12,
+            12,
+            14
+          ]
+        }
+      }
+    },
+    {
+      "name": "two",
+      "from": [
+        4,
+        4,
+        13
+      ],
+      "to": [
+        12,
+        12,
+        14
+      ],
+      "faces": {
+        "north": {
+          "texture": "#back",
+          "uv": [
+            1,
+            1,
+            9,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#front",
+          "uv": [
+            14,
+            0,
+            15,
+            8
+          ]
+        },
+        "south": {
+          "texture": "#back",
+          "uv": [
+            0,
+            0,
+            8,
+            8
+          ]
+        },
+        "west": {
+          "texture": "#front",
+          "uv": [
+            14,
+            0,
+            15,
+            8
+          ]
+        },
+        "up": {
+          "texture": "#front",
+          "uv": [
+            0,
+            14,
+            8,
+            15
+          ]
+        },
+        "down": {
+          "texture": "#front",
+          "uv": [
+            0,
+            14,
+            8,
+            15
+          ]
+        }
+      }
+    },
+    {
+      "name": "three",
+      "from": [
+        5,
+        5,
+        12
+      ],
+      "to": [
+        11,
+        11,
+        13
+      ],
+      "faces": {
+        "north": {
+          "texture": "#back",
+          "uv": [
+            2,
+            2,
+            8,
+            8
+          ]
+        },
+        "east": {
+          "texture": "#front",
+          "uv": [
+            15,
+            0,
+            16,
+            6
+          ]
+        },
+        "south": {
+          "texture": "#back",
+          "uv": [
+            0,
+            0,
+            6,
+            6
+          ]
+        },
+        "west": {
+          "texture": "#front",
+          "uv": [
+            15,
+            0,
+            16,
+            6
+          ]
+        },
+        "up": {
+          "texture": "#front",
+          "uv": [
+            0,
+            15,
+            6,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#front",
+          "uv": [
+            0,
+            15,
+            6,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "four",
+      "from": [
+        6,
+        6,
+        11
+      ],
+      "to": [
+        10,
+        10,
+        12
+      ],
+      "faces": {
+        "north": {
+          "texture": "#back",
+          "uv": [
+            3,
+            3,
+            7,
+            7
+          ]
+        },
+        "east": {
+          "texture": "#front",
+          "uv": [
+            15,
+            8,
+            16,
+            12
+          ]
+        },
+        "south": {
+          "texture": "#back",
+          "uv": [
+            0,
+            0,
+            4,
+            4
+          ]
+        },
+        "west": {
+          "texture": "#front",
+          "uv": [
+            15,
+            8,
+            16,
+            12
+          ]
+        },
+        "up": {
+          "texture": "#front",
+          "uv": [
+            8,
+            15,
+            12,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#front",
+          "uv": [
+            8,
+            15,
+            12,
+            16
+          ]
+        }
+      }
+    }
+  ],
+  "textures": {
+    "particle": "integrateddynamics:block/cable"
+  }
+}

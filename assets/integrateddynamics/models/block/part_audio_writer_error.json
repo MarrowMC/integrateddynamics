@@ -1,0 +1,7 @@
+{
+  "parent": "integrateddynamics:block/part_writer",
+  "textures": {
+    "back": "integrateddynamics:block/part/audio_reader_back",
+    "front": "integrateddynamics:block/part/audio_writer_front_error"
+  }
+}

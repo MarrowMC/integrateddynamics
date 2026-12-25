@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "LBL",
+    "I I",
+    "LBL"
+  ],
+  "key": {
+    "L": "#minecraft:logs",
+    "B": "#c:dyes/black",
+    "I": "#c:ingots/iron"
+  },
+  "result": {
+    "id": "integrateddynamics:drying_basin"
+  }
+}

@@ -1,0 +1,1515 @@
+namespace integrateddynamics
+
+// Complete catalog and live runtime for all 119 Read aspects and 122 Write aspects
+// (241 total; Entity/Inventory/Machine Writers have 0 base aspects in upstream).
+
+/// Total Read aspects.
+pub const ASPECT_READ_COUNT: u32 = 119u32
+/// Total Write aspects.
+pub const ASPECT_WRITE_COUNT: u32 = 122u32
+/// Total aspects (Read + Write).
+pub const ASPECT_TOTAL_COUNT: u32 = 241u32
+/// First Audio Writer aspect ID.
+pub const AW_AUDIO_BASE: u16 = 119u16
+/// First Effect Writer aspect ID.
+pub const AW_EFFECT_BASE: u16 = 144u16
+/// Aspect ID for Is Block.
+pub const AR_BLOCK_BOOLEAN: u16 = 23u16
+/// Aspect ID for Dimension.
+pub const AR_BLOCK_DIMENSION: u16 = 24u16
+/// Aspect ID for Position X.
+pub const AR_BLOCK_POSX: u16 = 25u16
+/// Aspect ID for Position Y.
+pub const AR_BLOCK_POSY: u16 = 26u16
+/// Aspect ID for Position Z.
+pub const AR_BLOCK_POSZ: u16 = 27u16
+/// Aspect ID for Block.
+pub const AR_BLOCK_BLOCK: u16 = 28u16
+/// Aspect ID for Block NBT.
+pub const AR_BLOCK_NBT: u16 = 29u16
+/// Aspect ID for Biome.
+pub const AR_BLOCK_BIOME: u16 = 30u16
+/// Aspect ID for Light Level.
+pub const AR_BLOCK_LIGHT: u16 = 31u16
+/// Aspect ID for Frame Rotation.
+pub const AR_ENTITY_FRAME_ROT: u16 = 32u16
+/// Aspect ID for Entities.
+pub const AR_ENTITY_LIST: u16 = 33u16
+/// Aspect ID for Players.
+pub const AR_ENTITY_PLAYERS: u16 = 34u16
+/// Aspect ID for Entity.
+pub const AR_ENTITY_ONE: u16 = 35u16
+/// Aspect ID for Frame Item.
+pub const AR_ENTITY_FRAME_ITEM: u16 = 36u16
+/// Aspect ID for Random.
+pub const AR_ED_RANDOM: u16 = 37u16
+/// Aspect ID for Player Count.
+pub const AR_ED_PLAYERCOUNT: u16 = 38u16
+/// Aspect ID for Tick Time.
+pub const AR_ED_TICKTIME: u16 = 39u16
+/// Aspect ID for TPS.
+pub const AR_ED_TPS: u16 = 40u16
+/// Aspect ID for All Players.
+pub const AR_ED_PLAYERS: u16 = 41u16
+/// Aspect ID for Tank Full.
+pub const AR_FLUID_FULL: u16 = 42u16
+/// Aspect ID for Tank Empty.
+pub const AR_FLUID_EMPTY: u16 = 43u16
+/// Aspect ID for Tank Non-Empty.
+pub const AR_FLUID_NONEMPTY: u16 = 44u16
+/// Aspect ID for Is Tank.
+pub const AR_FLUID_APPLICABLE: u16 = 45u16
+/// Aspect ID for Amount.
+pub const AR_FLUID_AMOUNT: u16 = 46u16
+/// Aspect ID for Total Amount.
+pub const AR_FLUID_AMOUNT_TOTAL: u16 = 47u16
+/// Aspect ID for Capacity.
+pub const AR_FLUID_CAP: u16 = 48u16
+/// Aspect ID for Total Capacity.
+pub const AR_FLUID_CAP_TOTAL: u16 = 49u16
+/// Aspect ID for Tank Count.
+pub const AR_FLUID_TANKS: u16 = 50u16
+/// Aspect ID for Fill Ratio.
+pub const AR_FLUID_FILLRATIO: u16 = 51u16
+/// Aspect ID for Tank Fluids.
+pub const AR_FLUID_LIST_FLUIDS: u16 = 52u16
+/// Aspect ID for Tank Capacities.
+pub const AR_FLUID_LIST_CAPS: u16 = 53u16
+/// Aspect ID for Fluid.
+pub const AR_FLUID_STACK: u16 = 54u16
+/// Aspect ID for Fluid Block.
+pub const AR_FLUID_BLOCK: u16 = 55u16
+/// Aspect ID for Full.
+pub const AR_INV_FULL: u16 = 56u16
+/// Aspect ID for Empty.
+pub const AR_INV_EMPTY: u16 = 57u16
+/// Aspect ID for Non-Empty.
+pub const AR_INV_NONEMPTY: u16 = 58u16
+/// Aspect ID for Is Inventory.
+pub const AR_INV_APPLICABLE: u16 = 59u16
+/// Aspect ID for Item Count.
+pub const AR_INV_COUNT: u16 = 60u16
+/// Aspect ID for Slot Count.
+pub const AR_INV_SLOTS: u16 = 61u16
+/// Aspect ID for Filled Slots.
+pub const AR_INV_SLOTSFILLED: u16 = 62u16
+/// Aspect ID for Fill Ratio.
+pub const AR_INV_FILLRATIO: u16 = 63u16
+/// Aspect ID for Items.
+pub const AR_INV_LIST: u16 = 64u16
+/// Aspect ID for Item at Slot.
+pub const AR_INV_SLOT_ITEM: u16 = 65u16
+/// Aspect ID for Is Worker.
+pub const AR_MACH_ISWORKER: u16 = 66u16
+/// Aspect ID for Has Work.
+pub const AR_MACH_HASWORK: u16 = 67u16
+/// Aspect ID for Can Work.
+pub const AR_MACH_CANWORK: u16 = 68u16
+/// Aspect ID for Is Working.
+pub const AR_MACH_ISWORKING: u16 = 69u16
+/// Aspect ID for Has Temp.
+pub const AR_MACH_ISTEMP: u16 = 70u16
+/// Aspect ID for Temperature.
+pub const AR_MACH_TEMP: u16 = 71u16
+/// Aspect ID for Max Temp.
+pub const AR_MACH_MAXTEMP: u16 = 72u16
+/// Aspect ID for Min Temp.
+pub const AR_MACH_MINTEMP: u16 = 73u16
+/// Aspect ID for Default Temp.
+pub const AR_MACH_DEFTEMP: u16 = 74u16
+/// Aspect ID for Has Recipes.
+pub const AR_MACH_ISRECIPE: u16 = 75u16
+/// Aspect ID for Recipes.
+pub const AR_MACH_RECIPES: u16 = 76u16
+/// Aspect ID for Recipe Output.
+pub const AR_MACH_OP_OUT: u16 = 77u16
+/// Aspect ID for Recipe Inputs.
+pub const AR_MACH_OP_IN: u16 = 78u16
+/// Aspect ID for Recipes by In.
+pub const AR_MACH_OP_BY_IN: u16 = 79u16
+/// Aspect ID for Recipes by Out.
+pub const AR_MACH_OP_BY_OUT: u16 = 80u16
+/// Aspect ID for Recipe by In.
+pub const AR_MACH_OP_ONE_IN: u16 = 81u16
+/// Aspect ID for Recipe by Out.
+pub const AR_MACH_OP_ONE_OUT: u16 = 82u16
+/// Aspect ID for Is Energy.
+pub const AR_MACH_ISENERGY: u16 = 83u16
+/// Aspect ID for Can Extract FE.
+pub const AR_MACH_CANEXTRACT: u16 = 84u16
+/// Aspect ID for Can Insert FE.
+pub const AR_MACH_CANINSERT: u16 = 85u16
+/// Aspect ID for Energy Full.
+pub const AR_MACH_E_FULL: u16 = 86u16
+/// Aspect ID for Energy Empty.
+pub const AR_MACH_E_EMPTY: u16 = 87u16
+/// Aspect ID for Energy Non-Empty.
+pub const AR_MACH_E_NONEMPTY: u16 = 88u16
+/// Aspect ID for Energy Stored.
+pub const AR_MACH_E_STORED: u16 = 89u16
+/// Aspect ID for Energy Capacity.
+pub const AR_MACH_E_CAP: u16 = 90u16
+/// Aspect ID for Energy Ratio.
+pub const AR_MACH_E_FILLRATIO: u16 = 91u16
+/// Aspect ID for Is Network.
+pub const AR_NET_APPLICABLE: u16 = 92u16
+/// Aspect ID for Elements.
+pub const AR_NET_ELEMENTS: u16 = 93u16
+/// Aspect ID for Batteries.
+pub const AR_NET_BATTERIES: u16 = 94u16
+/// Aspect ID for Net Energy.
+pub const AR_NET_E_STORED: u16 = 95u16
+/// Aspect ID for Net Max Energy.
+pub const AR_NET_E_MAX: u16 = 96u16
+/// Aspect ID for Net FE/t.
+pub const AR_NET_E_RATE: u16 = 97u16
+/// Aspect ID for Value by ID.
+pub const AR_NET_ANY_VALUE: u16 = 98u16
+/// Aspect ID for Low (0).
+pub const AR_RS_LOW: u16 = 99u16
+/// Aspect ID for Non-Low (>0).
+pub const AR_RS_NONLOW: u16 = 100u16
+/// Aspect ID for High (15).
+pub const AR_RS_HIGH: u16 = 101u16
+/// Aspect ID for Clock.
+pub const AR_RS_CLOCK: u16 = 102u16
+/// Aspect ID for Redstone Value.
+pub const AR_RS_VALUE: u16 = 103u16
+/// Aspect ID for Comparator.
+pub const AR_RS_COMPARATOR: u16 = 104u16
+/// Aspect ID for Weather Clear.
+pub const AR_WORLD_CLEAR: u16 = 105u16
+/// Aspect ID for Raining.
+pub const AR_WORLD_RAINING: u16 = 106u16
+/// Aspect ID for Thundering.
+pub const AR_WORLD_THUNDER: u16 = 107u16
+/// Aspect ID for Is Day.
+pub const AR_WORLD_ISDAY: u16 = 108u16
+/// Aspect ID for Is Night.
+pub const AR_WORLD_ISNIGHT: u16 = 109u16
+/// Aspect ID for Rain Countdown.
+pub const AR_WORLD_RAINCOUNT: u16 = 110u16
+/// Aspect ID for Tick Time.
+pub const AR_WORLD_TICKTIME: u16 = 111u16
+/// Aspect ID for Day Time.
+pub const AR_WORLD_DAYTIME: u16 = 112u16
+/// Aspect ID for Light Level.
+pub const AR_WORLD_LIGHT: u16 = 113u16
+/// Aspect ID for TPS.
+pub const AR_WORLD_TPS: u16 = 114u16
+/// Aspect ID for Time.
+pub const AR_WORLD_TIME: u16 = 115u16
+/// Aspect ID for Total Time.
+pub const AR_WORLD_TOTALTIME: u16 = 116u16
+/// Aspect ID for World Name.
+pub const AR_WORLD_NAME: u16 = 117u16
+/// Aspect ID for Dim Players.
+pub const AR_WORLD_PLAYERS: u16 = 118u16
+/// Aspect ID for Play Sound.
+pub const AW_AUDIO_SOUND: u16 = 142u16
+/// Aspect ID for Speak Text.
+pub const AW_AUDIO_TEXT: u16 = 143u16
+/// Aspect ID for Redstone Bool.
+pub const AW_RS_BOOL: u16 = 237u16
+/// Aspect ID for Redstone Level.
+pub const AW_RS_INT: u16 = 238u16
+/// Aspect ID for Bool Pulse.
+pub const AW_RS_BOOL_PULSE: u16 = 239u16
+/// Aspect ID for Level Pulse.
+pub const AW_RS_INT_PULSE: u16 = 240u16
+/// Aspect ID for Audio Writer Harp Note.
+pub const AW_AUDIO_HARP: u16 = 119u16
+/// Aspect ID for Effect Writer Flame particle.
+pub const AW_FX_FLAME: u16 = 165u16
+
+/// Static metadata for one Read or Write aspect.
+pub struct AspectMeta {
+    /// Dense aspect ID.
+    pub id: u16
+    /// Owning `PART_*` kind.
+    pub part_kind: u8
+    /// True for Write aspects, false for Read aspects.
+    pub is_write: bool
+    /// Input (write) or output (read) `VT_*` type.
+    pub vt: u8
+    /// Short key (e.g. particle name or aspect slug).
+    pub key: str
+    /// Human-readable display name.
+    pub name: str
+    /// Non-empty `GAP-*` ID when blocked on a pending Marrow core primitive.
+    pub blocked_gap: str
+    /// True when the aspect exposes editable `AspectProps`.
+    pub has_props: bool
+}
+
+priv fn am_add(mut v: Vec<AspectMeta>, id: u16, pk: u8, w: bool, vt: u8, key: str, name: str, gap: str, hp: bool) {
+    v.push(AspectMeta { id: id, part_kind: pk, is_write: w, vt: vt, key: key.clone(), name: name.clone(), blocked_gap: gap.clone(), has_props: hp })
+}
+
+priv fn am_fill_0(mut v: Vec<AspectMeta>) {
+    am_add(mut v, 0u16, PART_AUDIO_READER, false, VT_INTEGER, "harp", "Harp Note", "GAP-ID-01", false)
+    am_add(mut v, 1u16, PART_AUDIO_READER, false, VT_INTEGER, "basedrum", "Bass Drum Note", "GAP-ID-01", false)
+    am_add(mut v, 2u16, PART_AUDIO_READER, false, VT_INTEGER, "snare", "Snare Note", "GAP-ID-01", false)
+    am_add(mut v, 3u16, PART_AUDIO_READER, false, VT_INTEGER, "hat", "Hat Note", "GAP-ID-01", false)
+    am_add(mut v, 4u16, PART_AUDIO_READER, false, VT_INTEGER, "bass", "Bass Note", "GAP-ID-01", false)
+    am_add(mut v, 5u16, PART_AUDIO_READER, false, VT_INTEGER, "flute", "Flute Note", "GAP-ID-01", false)
+    am_add(mut v, 6u16, PART_AUDIO_READER, false, VT_INTEGER, "bell", "Bell Note", "GAP-ID-01", false)
+    am_add(mut v, 7u16, PART_AUDIO_READER, false, VT_INTEGER, "guitar", "Guitar Note", "GAP-ID-01", false)
+    am_add(mut v, 8u16, PART_AUDIO_READER, false, VT_INTEGER, "chime", "Chime Note", "GAP-ID-01", false)
+    am_add(mut v, 9u16, PART_AUDIO_READER, false, VT_INTEGER, "xylophone", "Xylophone Note", "GAP-ID-01", false)
+    am_add(mut v, 10u16, PART_AUDIO_READER, false, VT_INTEGER, "iron_xylophone", "Iron Xylophone Note", "GAP-ID-01", false)
+    am_add(mut v, 11u16, PART_AUDIO_READER, false, VT_INTEGER, "cow_bell", "Cow Bell Note", "GAP-ID-01", false)
+    am_add(mut v, 12u16, PART_AUDIO_READER, false, VT_INTEGER, "didgeridoo", "Didgeridoo Note", "GAP-ID-01", false)
+    am_add(mut v, 13u16, PART_AUDIO_READER, false, VT_INTEGER, "bit", "Bit Note", "GAP-ID-01", false)
+    am_add(mut v, 14u16, PART_AUDIO_READER, false, VT_INTEGER, "banjo", "Banjo Note", "GAP-ID-01", false)
+    am_add(mut v, 15u16, PART_AUDIO_READER, false, VT_INTEGER, "pling", "Pling Note", "GAP-ID-01", false)
+    am_add(mut v, 16u16, PART_AUDIO_READER, false, VT_INTEGER, "zombie", "Zombie Note", "GAP-ID-01", false)
+    am_add(mut v, 17u16, PART_AUDIO_READER, false, VT_INTEGER, "skeleton", "Skeleton Note", "GAP-ID-01", false)
+    am_add(mut v, 18u16, PART_AUDIO_READER, false, VT_INTEGER, "creeper", "Creeper Note", "GAP-ID-01", false)
+    am_add(mut v, 19u16, PART_AUDIO_READER, false, VT_INTEGER, "dragon", "Dragon Note", "GAP-ID-01", false)
+    am_add(mut v, 20u16, PART_AUDIO_READER, false, VT_INTEGER, "wither_skeleton", "Wither Skeleton Note", "GAP-ID-01", false)
+    am_add(mut v, 21u16, PART_AUDIO_READER, false, VT_INTEGER, "piglin", "Piglin Note", "GAP-ID-01", false)
+    am_add(mut v, 22u16, PART_AUDIO_READER, false, VT_INTEGER, "custom_head", "Custom Head Note", "GAP-ID-01", false)
+    am_add(mut v, 23u16, PART_BLOCK_READER, false, VT_BOOLEAN, "block", "Is Block", "", false)
+    am_add(mut v, 24u16, PART_BLOCK_READER, false, VT_STRING, "dimension", "Dimension", "", false)
+    am_add(mut v, 25u16, PART_BLOCK_READER, false, VT_INTEGER, "posx", "Position X", "", false)
+    am_add(mut v, 26u16, PART_BLOCK_READER, false, VT_INTEGER, "posy", "Position Y", "", false)
+    am_add(mut v, 27u16, PART_BLOCK_READER, false, VT_INTEGER, "posz", "Position Z", "", false)
+    am_add(mut v, 28u16, PART_BLOCK_READER, false, VT_BLOCK, "blockstate", "Block", "", false)
+    am_add(mut v, 29u16, PART_BLOCK_READER, false, VT_NBT, "nbt", "Block NBT", "", false)
+    am_add(mut v, 30u16, PART_BLOCK_READER, false, VT_STRING, "biome", "Biome", "", false)
+    am_add(mut v, 31u16, PART_BLOCK_READER, false, VT_INTEGER, "light", "Light Level", "", false)
+    am_add(mut v, 32u16, PART_ENTITY_READER, false, VT_INTEGER, "itemframerotation", "Frame Rotation", "", false)
+    am_add(mut v, 33u16, PART_ENTITY_READER, false, VT_LIST, "entities", "Entities", "", false)
+    am_add(mut v, 34u16, PART_ENTITY_READER, false, VT_LIST, "players", "Players", "", false)
+    am_add(mut v, 35u16, PART_ENTITY_READER, false, VT_ENTITY, "entity", "Entity", "", false)
+    am_add(mut v, 36u16, PART_ENTITY_READER, false, VT_ITEM, "itemframecontents", "Frame Item", "", false)
+    am_add(mut v, 37u16, PART_EXTRADIM_READER, false, VT_INTEGER, "random", "Random", "", false)
+    am_add(mut v, 38u16, PART_EXTRADIM_READER, false, VT_INTEGER, "playercount", "Player Count", "", false)
+    am_add(mut v, 39u16, PART_EXTRADIM_READER, false, VT_INTEGER, "ticktime", "Tick Time", "GAP-ID-05", false)
+    am_add(mut v, 40u16, PART_EXTRADIM_READER, false, VT_DOUBLE, "tps", "TPS", "GAP-ID-05", false)
+    am_add(mut v, 41u16, PART_EXTRADIM_READER, false, VT_LIST, "players", "All Players", "", false)
+    am_add(mut v, 42u16, PART_FLUID_READER, false, VT_BOOLEAN, "full", "Tank Full", "", false)
+    am_add(mut v, 43u16, PART_FLUID_READER, false, VT_BOOLEAN, "empty", "Tank Empty", "", false)
+    am_add(mut v, 44u16, PART_FLUID_READER, false, VT_BOOLEAN, "nonempty", "Tank Non-Empty", "", false)
+    am_add(mut v, 45u16, PART_FLUID_READER, false, VT_BOOLEAN, "applicable", "Is Tank", "", false)
+    am_add(mut v, 46u16, PART_FLUID_READER, false, VT_LONG, "amount", "Amount", "", true)
+    am_add(mut v, 47u16, PART_FLUID_READER, false, VT_LONG, "amounttotal", "Total Amount", "", false)
+    am_add(mut v, 48u16, PART_FLUID_READER, false, VT_LONG, "capacity", "Capacity", "", true)
+    am_add(mut v, 49u16, PART_FLUID_READER, false, VT_LONG, "capacitytotal", "Total Capacity", "", false)
+    am_add(mut v, 50u16, PART_FLUID_READER, false, VT_INTEGER, "tanks", "Tank Count", "", false)
+    am_add(mut v, 51u16, PART_FLUID_READER, false, VT_DOUBLE, "fillratio", "Fill Ratio", "", true)
+    am_add(mut v, 52u16, PART_FLUID_READER, false, VT_LIST, "tankfluids", "Tank Fluids", "", false)
+    am_add(mut v, 53u16, PART_FLUID_READER, false, VT_LIST, "tankcapacities", "Tank Capacities", "", false)
+    am_add(mut v, 54u16, PART_FLUID_READER, false, VT_FLUID, "fluid", "Fluid", "", true)
+    am_add(mut v, 55u16, PART_FLUID_READER, false, VT_FLUID, "block", "Fluid Block", "", false)
+    am_add(mut v, 56u16, PART_INVENTORY_READER, false, VT_BOOLEAN, "full", "Full", "", false)
+    am_add(mut v, 57u16, PART_INVENTORY_READER, false, VT_BOOLEAN, "empty", "Empty", "", false)
+    am_add(mut v, 58u16, PART_INVENTORY_READER, false, VT_BOOLEAN, "nonempty", "Non-Empty", "", false)
+    am_add(mut v, 59u16, PART_INVENTORY_READER, false, VT_BOOLEAN, "applicable", "Is Inventory", "", false)
+    am_add(mut v, 60u16, PART_INVENTORY_READER, false, VT_INTEGER, "count", "Item Count", "", false)
+    am_add(mut v, 61u16, PART_INVENTORY_READER, false, VT_INTEGER, "slots", "Slot Count", "", false)
+    am_add(mut v, 62u16, PART_INVENTORY_READER, false, VT_INTEGER, "slotsfilled", "Filled Slots", "", false)
+    am_add(mut v, 63u16, PART_INVENTORY_READER, false, VT_DOUBLE, "fillratio", "Fill Ratio", "", false)
+    am_add(mut v, 64u16, PART_INVENTORY_READER, false, VT_LIST, "items", "Items", "", false)
+    am_add(mut v, 65u16, PART_INVENTORY_READER, false, VT_ITEM, "slot", "Item at Slot", "", true)
+    am_add(mut v, 66u16, PART_MACHINE_READER, false, VT_BOOLEAN, "isworker", "Is Worker", "", false)
+    am_add(mut v, 67u16, PART_MACHINE_READER, false, VT_BOOLEAN, "haswork", "Has Work", "", false)
+    am_add(mut v, 68u16, PART_MACHINE_READER, false, VT_BOOLEAN, "canwork", "Can Work", "", false)
+    am_add(mut v, 69u16, PART_MACHINE_READER, false, VT_BOOLEAN, "isworking", "Is Working", "", false)
+    am_add(mut v, 70u16, PART_MACHINE_READER, false, VT_BOOLEAN, "istemperature", "Has Temp", "", false)
+    am_add(mut v, 71u16, PART_MACHINE_READER, false, VT_DOUBLE, "temperature", "Temperature", "", false)
+    am_add(mut v, 72u16, PART_MACHINE_READER, false, VT_DOUBLE, "maxtemperature", "Max Temp", "", false)
+    am_add(mut v, 73u16, PART_MACHINE_READER, false, VT_DOUBLE, "mintemperature", "Min Temp", "", false)
+    am_add(mut v, 74u16, PART_MACHINE_READER, false, VT_DOUBLE, "defaulttemperature", "Default Temp", "", false)
+    am_add(mut v, 75u16, PART_MACHINE_READER, false, VT_BOOLEAN, "isrecipehandler", "Has Recipes", "", false)
+    am_add(mut v, 76u16, PART_MACHINE_READER, false, VT_LIST, "recipes", "Recipes", "", false)
+    am_add(mut v, 77u16, PART_MACHINE_READER, false, VT_OPERATOR, "recipeoutput", "Recipe Output", "", false)
+    am_add(mut v, 78u16, PART_MACHINE_READER, false, VT_OPERATOR, "recipeinputs", "Recipe Inputs", "", false)
+    am_add(mut v, 79u16, PART_MACHINE_READER, false, VT_OPERATOR, "recipesbyinput", "Recipes by In", "", false)
+    am_add(mut v, 80u16, PART_MACHINE_READER, false, VT_OPERATOR, "recipesbyoutput", "Recipes by Out", "", false)
+    am_add(mut v, 81u16, PART_MACHINE_READER, false, VT_OPERATOR, "recipebyinput", "Recipe by In", "", false)
+    am_add(mut v, 82u16, PART_MACHINE_READER, false, VT_OPERATOR, "recipebyoutput", "Recipe by Out", "", false)
+    am_add(mut v, 83u16, PART_MACHINE_READER, false, VT_BOOLEAN, "isenergy", "Is Energy", "", false)
+    am_add(mut v, 84u16, PART_MACHINE_READER, false, VT_BOOLEAN, "canextract", "Can Extract FE", "", false)
+    am_add(mut v, 85u16, PART_MACHINE_READER, false, VT_BOOLEAN, "caninsert", "Can Insert FE", "", false)
+    am_add(mut v, 86u16, PART_MACHINE_READER, false, VT_BOOLEAN, "energyfull", "Energy Full", "", false)
+    am_add(mut v, 87u16, PART_MACHINE_READER, false, VT_BOOLEAN, "energyempty", "Energy Empty", "", false)
+    am_add(mut v, 88u16, PART_MACHINE_READER, false, VT_BOOLEAN, "energynonempty", "Energy Non-Empty", "", false)
+    am_add(mut v, 89u16, PART_MACHINE_READER, false, VT_INTEGER, "energystored", "Energy Stored", "", false)
+}
+
+priv fn am_fill_1(mut v: Vec<AspectMeta>) {
+    am_add(mut v, 90u16, PART_MACHINE_READER, false, VT_INTEGER, "energycapacity", "Energy Capacity", "", false)
+    am_add(mut v, 91u16, PART_MACHINE_READER, false, VT_DOUBLE, "energyfillratio", "Energy Ratio", "", false)
+    am_add(mut v, 92u16, PART_NETWORK_READER, false, VT_BOOLEAN, "applicable", "Is Network", "", false)
+    am_add(mut v, 93u16, PART_NETWORK_READER, false, VT_INTEGER, "elementcount", "Elements", "", false)
+    am_add(mut v, 94u16, PART_NETWORK_READER, false, VT_INTEGER, "batterycount", "Batteries", "", false)
+    am_add(mut v, 95u16, PART_NETWORK_READER, false, VT_LONG, "energystored", "Net Energy", "", false)
+    am_add(mut v, 96u16, PART_NETWORK_READER, false, VT_LONG, "energymax", "Net Max Energy", "", false)
+    am_add(mut v, 97u16, PART_NETWORK_READER, false, VT_INTEGER, "consumptionrate", "Net FE/t", "", false)
+    am_add(mut v, 98u16, PART_NETWORK_READER, false, VT_OPERATOR, "variablebyid", "Value by ID", "", false)
+    am_add(mut v, 99u16, PART_REDSTONE_READER, false, VT_BOOLEAN, "low", "Low (0)", "", false)
+    am_add(mut v, 100u16, PART_REDSTONE_READER, false, VT_BOOLEAN, "nonlow", "Non-Low (>0)", "", false)
+    am_add(mut v, 101u16, PART_REDSTONE_READER, false, VT_BOOLEAN, "high", "High (15)", "", false)
+    am_add(mut v, 102u16, PART_REDSTONE_READER, false, VT_BOOLEAN, "clock", "Clock", "", true)
+    am_add(mut v, 103u16, PART_REDSTONE_READER, false, VT_INTEGER, "value", "Redstone Value", "", false)
+    am_add(mut v, 104u16, PART_REDSTONE_READER, false, VT_INTEGER, "comparator", "Comparator", "GAP-ID-02", false)
+    am_add(mut v, 105u16, PART_WORLD_READER, false, VT_BOOLEAN, "clear", "Weather Clear", "", false)
+    am_add(mut v, 106u16, PART_WORLD_READER, false, VT_BOOLEAN, "raining", "Raining", "", false)
+    am_add(mut v, 107u16, PART_WORLD_READER, false, VT_BOOLEAN, "thunder", "Thundering", "", false)
+    am_add(mut v, 108u16, PART_WORLD_READER, false, VT_BOOLEAN, "isday", "Is Day", "", false)
+    am_add(mut v, 109u16, PART_WORLD_READER, false, VT_BOOLEAN, "isnight", "Is Night", "", false)
+    am_add(mut v, 110u16, PART_WORLD_READER, false, VT_INTEGER, "raincountdown", "Rain Countdown", "GAP-ID-05", false)
+    am_add(mut v, 111u16, PART_WORLD_READER, false, VT_INTEGER, "ticktime", "Tick Time", "GAP-ID-05", false)
+    am_add(mut v, 112u16, PART_WORLD_READER, false, VT_INTEGER, "daytime", "Day Time", "", false)
+    am_add(mut v, 113u16, PART_WORLD_READER, false, VT_INTEGER, "lightlevel", "Light Level", "", false)
+    am_add(mut v, 114u16, PART_WORLD_READER, false, VT_DOUBLE, "tps", "TPS", "GAP-ID-05", false)
+    am_add(mut v, 115u16, PART_WORLD_READER, false, VT_LONG, "time", "Time", "", false)
+    am_add(mut v, 116u16, PART_WORLD_READER, false, VT_LONG, "totaltime", "Total Time", "", false)
+    am_add(mut v, 117u16, PART_WORLD_READER, false, VT_STRING, "worldname", "World Name", "GAP-ID-05", false)
+    am_add(mut v, 118u16, PART_WORLD_READER, false, VT_LIST, "players", "Dim Players", "", false)
+    am_add(mut v, 119u16, PART_AUDIO_WRITER, true, VT_INTEGER, "harp", "Harp Note", "", true)
+    am_add(mut v, 120u16, PART_AUDIO_WRITER, true, VT_INTEGER, "basedrum", "Bass Drum Note", "", true)
+    am_add(mut v, 121u16, PART_AUDIO_WRITER, true, VT_INTEGER, "snare", "Snare Note", "", true)
+    am_add(mut v, 122u16, PART_AUDIO_WRITER, true, VT_INTEGER, "hat", "Hat Note", "", true)
+    am_add(mut v, 123u16, PART_AUDIO_WRITER, true, VT_INTEGER, "bass", "Bass Note", "", true)
+    am_add(mut v, 124u16, PART_AUDIO_WRITER, true, VT_INTEGER, "flute", "Flute Note", "", true)
+    am_add(mut v, 125u16, PART_AUDIO_WRITER, true, VT_INTEGER, "bell", "Bell Note", "", true)
+    am_add(mut v, 126u16, PART_AUDIO_WRITER, true, VT_INTEGER, "guitar", "Guitar Note", "", true)
+    am_add(mut v, 127u16, PART_AUDIO_WRITER, true, VT_INTEGER, "chime", "Chime Note", "", true)
+    am_add(mut v, 128u16, PART_AUDIO_WRITER, true, VT_INTEGER, "xylophone", "Xylophone Note", "", true)
+    am_add(mut v, 129u16, PART_AUDIO_WRITER, true, VT_INTEGER, "iron_xylophone", "Iron Xylophone Note", "", true)
+    am_add(mut v, 130u16, PART_AUDIO_WRITER, true, VT_INTEGER, "cow_bell", "Cow Bell Note", "", true)
+    am_add(mut v, 131u16, PART_AUDIO_WRITER, true, VT_INTEGER, "didgeridoo", "Didgeridoo Note", "", true)
+    am_add(mut v, 132u16, PART_AUDIO_WRITER, true, VT_INTEGER, "bit", "Bit Note", "", true)
+    am_add(mut v, 133u16, PART_AUDIO_WRITER, true, VT_INTEGER, "banjo", "Banjo Note", "", true)
+    am_add(mut v, 134u16, PART_AUDIO_WRITER, true, VT_INTEGER, "pling", "Pling Note", "", true)
+    am_add(mut v, 135u16, PART_AUDIO_WRITER, true, VT_INTEGER, "zombie", "Zombie Note", "", true)
+    am_add(mut v, 136u16, PART_AUDIO_WRITER, true, VT_INTEGER, "skeleton", "Skeleton Note", "", true)
+    am_add(mut v, 137u16, PART_AUDIO_WRITER, true, VT_INTEGER, "creeper", "Creeper Note", "", true)
+    am_add(mut v, 138u16, PART_AUDIO_WRITER, true, VT_INTEGER, "dragon", "Dragon Note", "", true)
+    am_add(mut v, 139u16, PART_AUDIO_WRITER, true, VT_INTEGER, "wither_skeleton", "Wither Skeleton Note", "", true)
+    am_add(mut v, 140u16, PART_AUDIO_WRITER, true, VT_INTEGER, "piglin", "Piglin Note", "", true)
+    am_add(mut v, 141u16, PART_AUDIO_WRITER, true, VT_INTEGER, "custom_head", "Custom Head Note", "", true)
+    am_add(mut v, 142u16, PART_AUDIO_WRITER, true, VT_STRING, "sound", "Play Sound", "", true)
+    am_add(mut v, 143u16, PART_AUDIO_WRITER, true, VT_STRING, "text", "Speak Text", "GAP-ID-08", true)
+    am_add(mut v, 144u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "angry_villager", "Angry Villager", "", true)
+    am_add(mut v, 145u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "bubble", "Bubble", "", true)
+    am_add(mut v, 146u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "cloud", "Cloud", "", true)
+    am_add(mut v, 147u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "crit", "Crit", "", true)
+    am_add(mut v, 148u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "damage_indicator", "Damage Indicator", "", true)
+    am_add(mut v, 149u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dragon_breath", "Dragon Breath", "GAP-ID-07", true)
+    am_add(mut v, 150u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dripping_lava", "Dripping Lava", "", true)
+    am_add(mut v, 151u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "falling_lava", "Falling Lava", "", true)
+    am_add(mut v, 152u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "landing_lava", "Landing Lava", "", true)
+    am_add(mut v, 153u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dripping_water", "Dripping Water", "", true)
+    am_add(mut v, 154u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "falling_water", "Falling Water", "", true)
+    am_add(mut v, 155u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "effect", "Effect", "GAP-ID-07", true)
+    am_add(mut v, 156u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "elder_guardian", "Elder Guardian", "", true)
+    am_add(mut v, 157u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "enchanted_hit", "Enchanted Hit", "", true)
+    am_add(mut v, 158u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "enchant", "Enchant", "", true)
+    am_add(mut v, 159u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "end_rod", "End Rod", "", true)
+    am_add(mut v, 160u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "explosion_emitter", "Explosion Emitter", "", true)
+    am_add(mut v, 161u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "explosion", "Explosion", "", true)
+    am_add(mut v, 162u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "sonic_boom", "Sonic Boom", "", true)
+    am_add(mut v, 163u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "firework", "Firework", "", true)
+    am_add(mut v, 164u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "fishing", "Fishing", "", true)
+    am_add(mut v, 165u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "flame", "Flame", "", true)
+    am_add(mut v, 166u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "sculk_soul", "Sculk Soul", "", true)
+    am_add(mut v, 167u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "sculk_charge_pop", "Sculk Charge Pop", "", true)
+    am_add(mut v, 168u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "soul_fire_flame", "Soul Fire Flame", "", true)
+    am_add(mut v, 169u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "soul", "Soul", "", true)
+    am_add(mut v, 170u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "flash", "Flash", "", true)
+    am_add(mut v, 171u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "happy_villager", "Happy Villager", "", true)
+    am_add(mut v, 172u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "composter", "Composter", "", true)
+    am_add(mut v, 173u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "heart", "Heart", "", true)
+    am_add(mut v, 174u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "instant_effect", "Instant Effect", "GAP-ID-07", true)
+    am_add(mut v, 175u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "item_slime", "Item Slime", "", true)
+    am_add(mut v, 176u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "item_snowball", "Item Snowball", "", true)
+    am_add(mut v, 177u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "large_smoke", "Large Smoke", "", true)
+    am_add(mut v, 178u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "lava", "Lava", "", true)
+    am_add(mut v, 179u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "mycelium", "Mycelium", "", true)
+}
+
+priv fn am_fill_2(mut v: Vec<AspectMeta>) {
+    am_add(mut v, 180u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "note", "Note", "", true)
+    am_add(mut v, 181u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "poof", "Poof", "", true)
+    am_add(mut v, 182u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "portal", "Portal", "", true)
+    am_add(mut v, 183u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "rain", "Rain", "", true)
+    am_add(mut v, 184u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "smoke", "Smoke", "", true)
+    am_add(mut v, 185u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "sneeze", "Sneeze", "", true)
+    am_add(mut v, 186u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "spit", "Spit", "", true)
+    am_add(mut v, 187u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "squid_ink", "Squid Ink", "", true)
+    am_add(mut v, 188u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "sweep_attack", "Sweep Attack", "", true)
+    am_add(mut v, 189u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "totem_of_undying", "Totem Of Undying", "", true)
+    am_add(mut v, 190u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "underwater", "Underwater", "", true)
+    am_add(mut v, 191u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "splash", "Splash", "", true)
+    am_add(mut v, 192u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "witch", "Witch", "", true)
+    am_add(mut v, 193u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "bubble_pop", "Bubble Pop", "", true)
+    am_add(mut v, 194u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "current_down", "Current Down", "", true)
+    am_add(mut v, 195u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "bubble_column_up", "Bubble Column Up", "", true)
+    am_add(mut v, 196u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "nautilus", "Nautilus", "", true)
+    am_add(mut v, 197u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dolphin", "Dolphin", "", true)
+    am_add(mut v, 198u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "campfire_cosy_smoke", "Campfire Cosy Smoke", "", true)
+    am_add(mut v, 199u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "campfire_signal_smoke", "Campfire Signal Smoke", "", true)
+    am_add(mut v, 200u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dripping_honey", "Dripping Honey", "", true)
+    am_add(mut v, 201u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "falling_honey", "Falling Honey", "", true)
+    am_add(mut v, 202u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "landing_honey", "Landing Honey", "", true)
+    am_add(mut v, 203u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "falling_nectar", "Falling Nectar", "", true)
+    am_add(mut v, 204u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "falling_spore_blossom", "Falling Spore Blossom", "", true)
+    am_add(mut v, 205u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "ash", "Ash", "", true)
+    am_add(mut v, 206u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "crimson_spore", "Crimson Spore", "", true)
+    am_add(mut v, 207u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "warped_spore", "Warped Spore", "", true)
+    am_add(mut v, 208u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "spore_blossom_air", "Spore Blossom Air", "", true)
+    am_add(mut v, 209u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dripping_obsidian_tear", "Dripping Obsidian Tear", "", true)
+    am_add(mut v, 210u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "falling_obsidian_tear", "Falling Obsidian Tear", "", true)
+    am_add(mut v, 211u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "landing_obsidian_tear", "Landing Obsidian Tear", "", true)
+    am_add(mut v, 212u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "reverse_portal", "Reverse Portal", "", true)
+    am_add(mut v, 213u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "white_ash", "White Ash", "", true)
+    am_add(mut v, 214u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "small_flame", "Small Flame", "", true)
+    am_add(mut v, 215u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "snowflake", "Snowflake", "", true)
+    am_add(mut v, 216u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dripping_dripstone_lava", "Dripping Dripstone Lava", "", true)
+    am_add(mut v, 217u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "falling_dripstone_lava", "Falling Dripstone Lava", "", true)
+    am_add(mut v, 218u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dripping_dripstone_water", "Dripping Dripstone Water", "", true)
+    am_add(mut v, 219u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "falling_dripstone_water", "Falling Dripstone Water", "", true)
+    am_add(mut v, 220u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "glow_squid_ink", "Glow Squid Ink", "", true)
+    am_add(mut v, 221u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "glow", "Glow", "", true)
+    am_add(mut v, 222u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "wax_on", "Wax On", "", true)
+    am_add(mut v, 223u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "wax_off", "Wax Off", "", true)
+    am_add(mut v, 224u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "electric_spark", "Electric Spark", "", true)
+    am_add(mut v, 225u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "scrape", "Scrape", "", true)
+    am_add(mut v, 226u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "egg_crack", "Egg Crack", "", true)
+    am_add(mut v, 227u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "dust_plume", "Dust Plume", "", true)
+    am_add(mut v, 228u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "trial_spawner_detected_player", "Trial Spawner Detected Player", "", true)
+    am_add(mut v, 229u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "trial_spawner_detected_player_ominous", "Trial Spawner Detected Player Ominous", "", true)
+    am_add(mut v, 230u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "vault_connection", "Vault Connection", "", true)
+    am_add(mut v, 231u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "ominous_spawning", "Ominous Spawning", "", true)
+    am_add(mut v, 232u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "raid_omen", "Raid Omen", "", true)
+    am_add(mut v, 233u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "trial_omen", "Trial Omen", "", true)
+    am_add(mut v, 234u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "firefly", "Firefly", "", true)
+    am_add(mut v, 235u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "pause_mob_growth", "Pause Mob Growth", "", true)
+    am_add(mut v, 236u16, PART_EFFECT_WRITER, true, VT_DOUBLE, "reset_mob_growth", "Reset Mob Growth", "", true)
+    am_add(mut v, 237u16, PART_REDSTONE_WRITER, true, VT_BOOLEAN, "boolean", "Redstone Bool", "", true)
+    am_add(mut v, 238u16, PART_REDSTONE_WRITER, true, VT_INTEGER, "integer", "Redstone Level", "", true)
+    am_add(mut v, 239u16, PART_REDSTONE_WRITER, true, VT_BOOLEAN, "bool_pulse", "Bool Pulse", "", true)
+    am_add(mut v, 240u16, PART_REDSTONE_WRITER, true, VT_INTEGER, "int_pulse", "Level Pulse", "", true)
+}
+
+/// Builds the complete 241-entry aspect catalog.
+pub fn build_aspect_catalog() -> Vec<AspectMeta> {
+    let v: Vec<AspectMeta> = Vec.with_capacity<AspectMeta>(241u64)
+    am_fill_0(mut v)
+    am_fill_1(mut v)
+    am_fill_2(mut v)
+    v
+}
+
+/// Returns the note-block sound event ID for instrument index `0..23`.
+pub fn instrument_sound_id(idx: u8) -> str {
+    match idx {
+        0u8 => "minecraft:block.note_block.harp",
+        1u8 => "minecraft:block.note_block.basedrum",
+        2u8 => "minecraft:block.note_block.snare",
+        3u8 => "minecraft:block.note_block.hat",
+        4u8 => "minecraft:block.note_block.bass",
+        5u8 => "minecraft:block.note_block.flute",
+        6u8 => "minecraft:block.note_block.bell",
+        7u8 => "minecraft:block.note_block.guitar",
+        8u8 => "minecraft:block.note_block.chime",
+        9u8 => "minecraft:block.note_block.xylophone",
+        10u8 => "minecraft:block.note_block.iron_xylophone",
+        11u8 => "minecraft:block.note_block.cow_bell",
+        12u8 => "minecraft:block.note_block.didgeridoo",
+        13u8 => "minecraft:block.note_block.bit",
+        14u8 => "minecraft:block.note_block.banjo",
+        15u8 => "minecraft:block.note_block.pling",
+        16u8 => "minecraft:block.note_block.imitate.zombie",
+        17u8 => "minecraft:block.note_block.imitate.skeleton",
+        18u8 => "minecraft:block.note_block.imitate.creeper",
+        19u8 => "minecraft:block.note_block.imitate.ender_dragon",
+        20u8 => "minecraft:block.note_block.imitate.wither_skeleton",
+        21u8 => "minecraft:block.note_block.imitate.piglin",
+        _ => "minecraft:block.note_block.harp",
+    }
+}
+
+/// Computes vanilla `NoteBlock.getPitchFromNote(note)` = `2^((note - 12) / 12)`.
+@budget(max_heap_allocs: 0)
+pub fn note_pitch(note: i32) -> f32 {
+    let n: i32 = if note < 0i32 { 0i32 } else if note > 24i32 { 24i32 } else { note }
+    f64_pow(2.0f64, (n - 12i32).to_f64() / 12.0f64).to_f32()
+}
+
+/// Returns all aspect IDs belonging to `part_kind`.
+pub fn aspects_for_part(cat: Vec<AspectMeta>, part_kind: u8) -> Vec<u16> {
+    let out: Vec<u16> = Vec.new<u16>()
+    let i: u64 = 0u64
+    while i < cat.len() {
+        if cat[i].part_kind == part_kind { out.push(cat[i].id) }
+        i += 1u64
+    }
+    out
+}
+
+/// Looks up an `AspectMeta` index by `aspect_id`.
+@budget(max_heap_allocs: 0)
+pub fn find_aspect_idx(cat: Vec<AspectMeta>, aspect_id: u16) -> Option<u64> {
+    let i: u64 = aspect_id.to_u64()
+    if i < cat.len() && cat[i].id == aspect_id { return .Some(i) }
+    .None
+}
+
+priv fn machine_recipes_as_vals(kind: MachineKind, recs: MachineRecipes, ids: IdCatalog) -> Vec<RecipeVal> {
+    let out: Vec<RecipeVal> = Vec.new<RecipeVal>()
+    if kind == .Squeezer || kind == .MechSqueezer {
+        let is_m: bool = kind == .MechSqueezer
+        let n: u64 = if is_m { recs.mech_squeezer.len() } else { recs.squeezer.len() }
+        let i: u64 = 0u64
+        while i < n && out.len() < 128u64 {
+            let inp_s: str = if is_m { recs.mech_squeezer[i].input_item.clone() } else { recs.squeezer[i].input_item.clone() }
+            let of_s: str = if is_m { recs.mech_squeezer[i].out_fluid.clone() } else { recs.squeezer[i].out_fluid.clone() }
+            let of_mb: i64 = if is_m { recs.mech_squeezer[i].out_fluid_mb } else { recs.squeezer[i].out_fluid_mb }
+            let ig_in: IngredientsVal = IngredientsVal.empty()
+            if !inp_s.is_empty() && !inp_s.starts_with("#") && !inp_s.contains("|") {
+                let ih: u64 = content.id_hash_full(inp_s)
+                ig_in.items.push(IdStack.new(ih, 0u32, ids.default_max_stack(ih), 1i64))
+            }
+            let ig_out: IngredientsVal = IngredientsVal.empty()
+            let on: u64 = if is_m { recs.mech_squeezer[i].out_items.len() } else { recs.squeezer[i].out_items.len() }
+            let j: u64 = 0u64
+            while j < on {
+                let oid: str = if is_m { recs.mech_squeezer[i].out_items[j].id.clone() } else { recs.squeezer[i].out_items[j].id.clone() }
+                let oc: i64 = if is_m { recs.mech_squeezer[i].out_items[j].count } else { recs.squeezer[i].out_items[j].count }
+                if !oid.is_empty() && !oid.starts_with("#") {
+                    let oh: u64 = content.id_hash_full(oid)
+                    ig_out.items.push(IdStack.new(oh, 0u32, ids.default_max_stack(oh), oc))
+                }
+                j += 1u64
+            }
+            if !of_s.is_empty() && of_mb > 0i64 {
+                ig_out.fluids.push(FluidStack.new(content.id_hash_full(of_s), of_mb))
+            }
+            out.push(RecipeVal { present: true, input: move ig_in, output: move ig_out })
+            i += 1u64
+        }
+    } else if kind == .DryingBasin || kind == .MechDryingBasin {
+        let is_m: bool = kind == .MechDryingBasin
+        let n: u64 = if is_m { recs.mech_drying.len() } else { recs.drying.len() }
+        let i: u64 = 0u64
+        while i < n && out.len() < 128u64 {
+            let ii: str = if is_m { recs.mech_drying[i].input_item.clone() } else { recs.drying[i].input_item.clone() }
+            let ifl: str = if is_m { recs.mech_drying[i].input_fluid.clone() } else { recs.drying[i].input_fluid.clone() }
+            let ifm: i64 = if is_m { recs.mech_drying[i].input_fluid_mb } else { recs.drying[i].input_fluid_mb }
+            let oi: str = if is_m { recs.mech_drying[i].out_item.clone() } else { recs.drying[i].out_item.clone() }
+            let oic: i64 = if is_m { recs.mech_drying[i].out_item_count } else { recs.drying[i].out_item_count }
+            let ofl: str = if is_m { recs.mech_drying[i].out_fluid.clone() } else { recs.drying[i].out_fluid.clone() }
+            let ofm: i64 = if is_m { recs.mech_drying[i].out_fluid_mb } else { recs.drying[i].out_fluid_mb }
+            let ig_in: IngredientsVal = IngredientsVal.empty()
+            if !ii.is_empty() && !ii.starts_with("#") && !ii.contains("|") {
+                let ih: u64 = content.id_hash_full(ii)
+                ig_in.items.push(IdStack.new(ih, 0u32, ids.default_max_stack(ih), 1i64))
+            }
+            if !ifl.is_empty() && !ifl.starts_with("#") && ifm > 0i64 {
+                ig_in.fluids.push(FluidStack.new(content.id_hash_full(ifl), ifm))
+            }
+            let ig_out: IngredientsVal = IngredientsVal.empty()
+            if !oi.is_empty() && oic > 0i64 {
+                let oh: u64 = content.id_hash_full(oi)
+                ig_out.items.push(IdStack.new(oh, 0u32, ids.default_max_stack(oh), oic))
+            }
+            if !ofl.is_empty() && ofm > 0i64 {
+                ig_out.fluids.push(FluidStack.new(content.id_hash_full(ofl), ofm))
+            }
+            out.push(RecipeVal { present: true, input: move ig_in, output: move ig_out })
+            i += 1u64
+        }
+    }
+    out
+}
+
+/// Evaluates one of the 119 Read aspects at `(cable_pos, face)` with `settings` and `props`.
+pub fn read_aspect_live(
+    aspect_id: u16,
+    cable_pos: BlockCoord,
+    face: u8,
+    settings: PartSettings,
+    props: AspectProps,
+    w: IdWorld,
+    ids: IdCatalog,
+    reg: RegistryCache,
+    recs: MachineRecipes,
+    server_tick: u64,
+) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.Data } {
+    let (tp, ts): (BlockCoord, u8) = part_target(cable_pos, face, settings)
+
+    // 0..22: Audio Reader (23 instruments). Vanilla NoteBlock play events await GAP-ID-01;
+    // notes emitted by an adjacent Audio Writer are captured in `w.notes_prev`.
+    if aspect_id < 23u16 {
+        let inst: u8 = aspect_id.to_u8()
+        let i: u64 = 0u64
+        while i < w.notes_prev.len() {
+            if w.notes_prev[i].instrument == inst && w.notes_prev[i].pos == tp {
+                return .Ok(.Int { v: w.notes_prev[i].note })
+            }
+            i += 1u64
+        }
+        return .Ok(.Int { v: -1i32 })
+    }
+
+    // 23..31: Block Reader (9)
+    if aspect_id == AR_BLOCK_BOOLEAN {
+        let sid: u32 = marrow.WorldRead.get_block(tp.dim, tp.x, tp.y, tp.z)
+        return .Ok(.Bool { v: sid != 0u32 })
+    }
+    if aspect_id == AR_BLOCK_DIMENSION {
+        let buf: [u8; 128] = [0u8; 128]
+        let n: i64 = marrow.WorldRead.dimension_name(tp.dim, mut buf)
+        let s: str = if n > 0i64 && n <= 128i64 {
+            try { std.text.from_utf8_slice(buf[0u64..n.to_u64()])? } catch { std.Malformed { .. } => "minecraft:overworld" }
+        } else if tp.dim == -1i32 { "minecraft:the_nether" } else if tp.dim == 1i32 { "minecraft:the_end" } else { "minecraft:overworld" }
+        return .Ok(.Str { v: move s })
+    }
+    if aspect_id == AR_BLOCK_POSX { return .Ok(.Int { v: tp.x }) }
+    if aspect_id == AR_BLOCK_POSY { return .Ok(.Int { v: tp.y }) }
+    if aspect_id == AR_BLOCK_POSZ { return .Ok(.Int { v: tp.z }) }
+    if aspect_id == AR_BLOCK_BLOCK {
+        let sid: u32 = marrow.WorldRead.get_block(tp.dim, tp.x, tp.y, tp.z)
+        return .Ok(.Block { state_name: if sid == 0u32 { "" } else { read_block_state_name(sid) } })
+    }
+    if aspect_id == AR_BLOCK_NBT {
+        let sbuf: [u8; 4096] = [0u8; 4096]
+        let got: i64 = marrow.WorldRead.block_entity_nbt(tp.dim, tp.x, tp.y, tp.z, marrow.BE_NBT_INCLUDE_COMPONENTS, mut sbuf)
+        if got <= 0i64 {
+            return .Ok(.Nbt { v: .End })
+        }
+        let total: u64 = got.to_u64()
+        if total <= 4096u64 {
+            return match nbt_decode_any_bin(sbuf[0u64..total]) {
+                .Some(t) => .Ok(.Nbt { v: move t }),
+                .None => .Ok(.Nbt { v: .End }),
+            }
+        }
+        if total > 65536u64 {
+            return .Err(.BudgetExceeded { msg: "BlockEntity NBT exceeds 64 KiB" })
+        }
+        let big: Vec<u8> = Vec.with_capacity<u8>(total)
+        let k: u64 = 0u64
+        while k < total { big.push(0u8); k += 1u64 }
+        let got2: i64 = marrow.WorldRead.block_entity_nbt(tp.dim, tp.x, tp.y, tp.z, marrow.BE_NBT_INCLUDE_COMPONENTS, mut big.view_of_mut())
+        if got2 <= 0i64 || got2.to_u64() > total { return .Ok(.Nbt { v: .End }) }
+        return match nbt_decode_any_bin(big.view_of()[0u64..got2.to_u64()]) {
+            .Some(t) => .Ok(.Nbt { v: move t }),
+            .None => .Ok(.Nbt { v: .End }),
+        }
+    }
+    if aspect_id == AR_BLOCK_BIOME {
+        let bid: u32 = marrow.WorldRead.biome_at(tp.dim, tp.x, tp.y, tp.z)
+        let nm: str = reg.biome_id(bid)
+        return .Ok(.Str { v: if nm.is_empty() { "minecraft:plains" } else { nm } })
+    }
+    if aspect_id == AR_BLOCK_LIGHT {
+        let (bl, sl): (u8, u8) = marrow.WorldRead.light_at(tp.dim, tp.x, tp.y, tp.z)
+        return .Ok(.Int { v: (if bl > sl { bl } else { sl }).to_i32() })
+    }
+
+    // 32..36: Entity Reader (5)
+    if aspect_id >= AR_ENTITY_FRAME_ROT && aspect_id <= AR_ENTITY_FRAME_ITEM {
+        let mn: marrow.Vec3d = marrow.Vec3d { x: tp.x.to_f64(), y: tp.y.to_f64(), z: tp.z.to_f64() }
+        let mx: marrow.Vec3d = marrow.Vec3d { x: tp.x.to_f64() + 1.0f64, y: tp.y.to_f64() + 1.0f64, z: tp.z.to_f64() + 1.0f64 }
+        let ebuf: [ai.EntityId; 32] = [ai.EntityId { bits: 0u64 }; 32]
+        let n: u32 = marrow.WorldRead.entity_query_box(tp.dim, mn, mx, mut ebuf)
+        if aspect_id == AR_ENTITY_LIST || aspect_id == AR_ENTITY_PLAYERS {
+            let out: Vec<IdValue> = Vec.new<IdValue>()
+            let i: u64 = 0u64
+            while i < n.to_u64() && i < 32u64 {
+                let keep: bool = if aspect_id == AR_ENTITY_PLAYERS {
+                    match marrow.WorldRead.entity_get(ebuf[i]) { .Some(ei) => ei.type_hash == ids.e_player, .None => false }
+                } else { true }
+                if keep { out.push(.Entity { entity_id: ebuf[i].bits, label: read_entity_label(ebuf[i], reg) }) }
+                i += 1u64
+            }
+            return .Ok(.List { v: .Mat { elem_vt: VT_ENTITY, items: move out } })
+        }
+        if aspect_id == AR_ENTITY_ONE {
+            if n == 0u32 { return .Ok(.Entity { entity_id: 0u64, label: "" }) }
+            return .Ok(.Entity { entity_id: ebuf[0u64].bits, label: read_entity_label(ebuf[0u64], reg) })
+        }
+        // Item frame contents / rotation
+        let i: u64 = 0u64
+        while i < n.to_u64() && i < 32u64 {
+            if marrow.WorldRead.entity_get(ebuf[i]) is .Some(ei) {
+                if ei.type_hash == ids.e_item_frame || ei.type_hash == ids.e_glow_item_frame {
+                    if aspect_id == AR_ENTITY_FRAME_ITEM {
+                        return .Ok(.Item { stack: sh_to_stack(marrow.WorldRead.entity_item(ebuf[i], 0u8), ids) })
+                    }
+                    let rot: i32 = match marrow.WorldRead.entity_details(ebuf[i]) {
+                        .Some(d) => if d.item_rotation == marrow.ED_NONE_U8 { 0i32 } else { d.item_rotation.to_i32() },
+                        .None => 0i32,
+                    }
+                    return .Ok(.Int { v: rot })
+                }
+            }
+            i += 1u64
+        }
+        return if aspect_id == AR_ENTITY_FRAME_ITEM { .Ok(.Item { stack: IdStack.empty() }) } else { .Ok(.Int { v: 0i32 }) }
+    }
+
+    // 37..41: Extra-Dimensional Reader (5)
+    if aspect_id == AR_ED_RANDOM {
+        let seed: u64 = server_tick ^ (i32_to_u32_bits(tp.x).to_u64() << 16u64) ^ (i32_to_u32_bits(tp.y).to_u64() << 32u64) ^ i32_to_u32_bits(tp.z).to_u64() ^ 0xA5A5_5A5A_1234_5678u64
+        let r: u64 = rng_next(mut seed)
+        return .Ok(.Int { v: (r & 0x7FFF_FFFFu64).to_i32() })
+    }
+    if aspect_id == AR_ED_PLAYERCOUNT || aspect_id == AR_ED_PLAYERS {
+        let pbuf: [u32; 64] = [0u32; 64]
+        let n: u32 = marrow.WorldRead.player_list(mut pbuf)
+        if aspect_id == AR_ED_PLAYERCOUNT { return .Ok(.Int { v: n.to_i32() }) }
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let i: u64 = 0u64
+        while i < n.to_u64() && i < 64u64 {
+            let pid: u32 = pbuf[i]
+            out.push(.Entity { entity_id: pid.to_u64(), label: marrow.WorldRead.player_name(pid) })
+            i += 1u64
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_ENTITY, items: move out } })
+    }
+    if aspect_id == AR_ED_TICKTIME || aspect_id == AR_ED_TPS {
+        return .Err(.BlockedOnCore { gap: "GAP-ID-05", detail: "server tick time / TPS" })
+    }
+
+    // 42..55: Fluid Reader (14)
+    if aspect_id >= AR_FLUID_FULL && aspect_id <= AR_FLUID_BLOCK {
+        if aspect_id == AR_FLUID_BLOCK {
+            let sid: u32 = marrow.WorldRead.get_block(tp.dim, tp.x, tp.y, tp.z)
+            let sn: str = read_block_state_name(sid)
+            let fh: u64 = if sn.starts_with("minecraft:water") { ids.f_water }
+                else if sn.starts_with("minecraft:lava") { ids.f_lava }
+                else if sn.starts_with("integrateddynamics:block_menril_resin") { ids.f_menril_resin }
+                else if sn.starts_with("integrateddynamics:block_liquid_chorus") { ids.f_liquid_chorus }
+                else { 0u64 }
+            return .Ok(.Fluid { stack: if fh == 0u64 { FluidStack.empty() } else { FluidStack.new(fh, 1000i64) } })
+        }
+        let (app, tanks): (bool, Vec<(FluidStack, i64)>) = query_fluids_at(w, tp, ts)
+        if aspect_id == AR_FLUID_APPLICABLE { return .Ok(.Bool { v: app }) }
+        if aspect_id == AR_FLUID_TANKS { return .Ok(.Int { v: tanks.len().to_i32() }) }
+        let tot_a: i64 = 0i64
+        let tot_c: i64 = 0i64
+        let all_full: bool = app && !tanks.is_empty()
+        let i: u64 = 0u64
+        while i < tanks.len() {
+            tot_a += tanks[i].0.amount
+            tot_c += tanks[i].1
+            if tanks[i].0.amount < tanks[i].1 { all_full = false }
+            i += 1u64
+        }
+        let ti: u64 = if props.slot_or_tank < 0i32 { 0u64 } else { props.slot_or_tank.to_u64() }
+        let (sel_f, sel_c): (FluidStack, i64) = if ti < tanks.len() { tanks[ti] } else { (FluidStack.empty(), 0i64) }
+        if aspect_id == AR_FLUID_FULL { return .Ok(.Bool { v: all_full }) }
+        if aspect_id == AR_FLUID_EMPTY { return .Ok(.Bool { v: tot_a == 0i64 }) }
+        if aspect_id == AR_FLUID_NONEMPTY { return .Ok(.Bool { v: tot_a > 0i64 }) }
+        if aspect_id == AR_FLUID_AMOUNT { return .Ok(.Long { v: sel_f.amount }) }
+        if aspect_id == AR_FLUID_AMOUNT_TOTAL { return .Ok(.Long { v: tot_a }) }
+        if aspect_id == AR_FLUID_CAP { return .Ok(.Long { v: sel_c }) }
+        if aspect_id == AR_FLUID_CAP_TOTAL { return .Ok(.Long { v: tot_c }) }
+        if aspect_id == AR_FLUID_FILLRATIO { return .Ok(.Double { v: if sel_c > 0i64 { sel_f.amount.to_f64() / sel_c.to_f64() } else { 0.0f64 } }) }
+        if aspect_id == AR_FLUID_STACK { return .Ok(.Fluid { stack: sel_f }) }
+        if aspect_id == AR_FLUID_LIST_FLUIDS {
+            let out: Vec<IdValue> = Vec.new<IdValue>()
+            let k: u64 = 0u64
+            while k < tanks.len() { out.push(.Fluid { stack: tanks[k].0 }); k += 1u64 }
+            return .Ok(.List { v: .Mat { elem_vt: VT_FLUID, items: move out } })
+        }
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let k: u64 = 0u64
+        while k < tanks.len() { out.push(.Long { v: tanks[k].1 }); k += 1u64 }
+        return .Ok(.List { v: .Mat { elem_vt: VT_LONG, items: move out } })
+    }
+
+    // 56..65: Inventory Reader (10)
+    if aspect_id >= AR_INV_FULL && aspect_id <= AR_INV_SLOT_ITEM {
+        let snap: InvSnap = query_inventory_at(w, ids, tp, ts)
+        if aspect_id == AR_INV_APPLICABLE { return .Ok(.Bool { v: snap.applicable }) }
+        if aspect_id == AR_INV_FULL { return .Ok(.Bool { v: snap.full }) }
+        if aspect_id == AR_INV_EMPTY { return .Ok(.Bool { v: snap.total_count == 0i64 }) }
+        if aspect_id == AR_INV_NONEMPTY { return .Ok(.Bool { v: snap.total_count > 0i64 }) }
+        if aspect_id == AR_INV_COUNT {
+            return .Ok(.Int { v: if snap.total_count > 2147483647i64 { std.i32.MAX } else { snap.total_count.to_i32() } })
+        }
+        if aspect_id == AR_INV_SLOTS { return .Ok(.Int { v: snap.slots.to_i32() }) }
+        if aspect_id == AR_INV_SLOTSFILLED { return .Ok(.Int { v: snap.filled.to_i32() }) }
+        if aspect_id == AR_INV_FILLRATIO {
+            return .Ok(.Double { v: if snap.total_cap > 0i64 { snap.total_count.to_f64() / snap.total_cap.to_f64() } else { 0.0f64 } })
+        }
+        if aspect_id == AR_INV_LIST {
+            let out: Vec<IdValue> = Vec.with_capacity<IdValue>(snap.items.len())
+            let i: u64 = 0u64
+            while i < snap.items.len() { out.push(.Item { stack: snap.items[i] }); i += 1u64 }
+            return .Ok(.List { v: .Mat { elem_vt: VT_ITEM, items: move out } })
+        }
+        let si: u64 = if props.slot_or_tank < 0i32 { 0u64 } else { props.slot_or_tank.to_u64() }
+        let st: IdStack = if si < snap.items.len() { snap.items[si] } else { IdStack.empty() }
+        return .Ok(.Item { stack: st })
+    }
+
+    // 66..91: Machine Reader (26)
+    if aspect_id >= AR_MACH_ISWORKER && aspect_id <= AR_MACH_E_FILLRATIO {
+        let own_m: Option<u64> = w.find_machine(tp)
+        if aspect_id >= AR_MACH_ISENERGY {
+            let (app, en, cap, ce, ci): (bool, i64, i64, bool, bool) = query_energy_at(w, tp, ts)
+            if aspect_id == AR_MACH_ISENERGY { return .Ok(.Bool { v: app }) }
+            if aspect_id == AR_MACH_CANEXTRACT { return .Ok(.Bool { v: ce }) }
+            if aspect_id == AR_MACH_CANINSERT { return .Ok(.Bool { v: ci }) }
+            if aspect_id == AR_MACH_E_FULL { return .Ok(.Bool { v: app && cap > 0i64 && en >= cap }) }
+            if aspect_id == AR_MACH_E_EMPTY { return .Ok(.Bool { v: !app || en <= 0i64 }) }
+            if aspect_id == AR_MACH_E_NONEMPTY { return .Ok(.Bool { v: app && en > 0i64 }) }
+            if aspect_id == AR_MACH_E_STORED { return .Ok(.Int { v: if en > 2147483647i64 { std.i32.MAX } else { en.to_i32() } }) }
+            if aspect_id == AR_MACH_E_CAP { return .Ok(.Int { v: if cap > 2147483647i64 { std.i32.MAX } else { cap.to_i32() } }) }
+            return .Ok(.Double { v: if cap > 0i64 { en.to_f64() / cap.to_f64() } else { 0.0f64 } })
+        }
+        if aspect_id <= AR_MACH_ISWORKING {
+            if own_m is .Some(mi) {
+                let k: MachineKind = w.machines[mi].kind
+                let is_w: bool = k == .MechSqueezer || k == .MechDryingBasin || k == .DryingBasin || k == .CoalGenerator || k == .Squeezer
+                let working: bool = w.machines[mi].lit || w.machines[mi].progress > 0i32
+                let has_w: bool = working || (!w.machines[mi].slots.is_empty() && !w.machines[mi].slots[0u64].is_empty()) || !w.machines[mi].tank_in.is_empty()
+                if aspect_id == AR_MACH_ISWORKER { return .Ok(.Bool { v: is_w }) }
+                if aspect_id == AR_MACH_HASWORK { return .Ok(.Bool { v: is_w && has_w }) }
+                if aspect_id == AR_MACH_CANWORK { return .Ok(.Bool { v: is_w }) }
+                return .Ok(.Bool { v: is_w && working })
+            }
+            let tb: [u8; 0] = []
+            if marrow.WorldRead.block_entity_info(tp.dim, tp.x, tp.y, tp.z, mut tb) is .Some(bi) {
+                let is_w: bool = bi.kind == marrow.BE_KIND_FURNACE || bi.kind == marrow.BE_KIND_BREWING_STAND
+                let act: bool = (bi.flags & marrow.BE_FLAG_ACTIVE) != 0u32
+                if aspect_id == AR_MACH_ISWORKER || aspect_id == AR_MACH_CANWORK { return .Ok(.Bool { v: is_w }) }
+                return .Ok(.Bool { v: is_w && act })
+            }
+            return .Ok(.Bool { v: false })
+        }
+        if aspect_id <= AR_MACH_DEFTEMP {
+            // Vanilla furnace temperature (matching CommonCapabilities: 20..2000 C)
+            let tb: [u8; 0] = []
+            let is_f: bool = match marrow.WorldRead.block_entity_info(tp.dim, tp.x, tp.y, tp.z, mut tb) {
+                .Some(bi) => bi.kind == marrow.BE_KIND_FURNACE,
+                .None => false,
+            }
+            if aspect_id == AR_MACH_ISTEMP { return .Ok(.Bool { v: is_f }) }
+            if !is_f { return .Ok(.Double { v: 0.0f64 }) }
+            if aspect_id == AR_MACH_MAXTEMP { return .Ok(.Double { v: 2000.0f64 }) }
+            if aspect_id == AR_MACH_MINTEMP || aspect_id == AR_MACH_DEFTEMP { return .Ok(.Double { v: 20.0f64 }) }
+            let act: bool = match marrow.WorldRead.block_entity_info(tp.dim, tp.x, tp.y, tp.z, mut tb) {
+                .Some(bi) => (bi.flags & marrow.BE_FLAG_ACTIVE) != 0u32,
+                .None => false,
+            }
+            return .Ok(.Double { v: if act { 2000.0f64 } else { 20.0f64 } })
+        }
+        // Recipe handler aspects (own ID machines work; vanilla furnace/crafting table lookup awaits GAP-ART-06)
+        let is_rh: bool = match own_m {
+            .Some(mi) => {
+                let k: MachineKind = w.machines[mi].kind
+                k == .Squeezer || k == .MechSqueezer || k == .DryingBasin || k == .MechDryingBasin
+            }
+            .None => false,
+        }
+        if aspect_id == AR_MACH_ISRECIPE { return .Ok(.Bool { v: is_rh }) }
+        if aspect_id == AR_MACH_RECIPES {
+            let out: Vec<IdValue> = Vec.new<IdValue>()
+            if own_m is .Some(mi) {
+                let rv: Vec<RecipeVal> = machine_recipes_as_vals(w.machines[mi].kind, recs, ids)
+                let i: u64 = 0u64
+                while i < rv.len() { out.push(.Recipe { v: recipe_clone(rv[i]) }); i += 1u64 }
+            }
+            return .Ok(.List { v: .Mat { elem_vt: VT_RECIPE, items: move out } })
+        }
+        let mode: u8 = (aspect_id - AR_MACH_OP_OUT).to_u8()
+        return .Ok(.Op { v: .RecipeHandler { pos: tp, mode: mode } })
+    }
+
+    // 92..98: Network Reader (7)
+    if aspect_id >= AR_NET_APPLICABLE && aspect_id <= AR_NET_ANY_VALUE {
+        let nid: u32 = if w.find_cable(tp) is .Some(ci) { w.cables[ci].net_id }
+            else if w.find_machine(tp) is .Some(mi) { w.machines[mi].net_id }
+            else if w.find_cable(cable_pos) is .Some(ci2) { w.cables[ci2].net_id }
+            else { 0u32 }
+        let sum_opt: Option<NetSummary> = w.find_net(nid)
+        if aspect_id == AR_NET_APPLICABLE { return .Ok(.Bool { v: sum_opt.is_some() }) }
+        if aspect_id == AR_NET_ANY_VALUE { return .Ok(.Op { v: .NetVarById { net_id: nid } }) }
+        let .Some(s) = sum_opt else {
+            return if aspect_id == AR_NET_E_STORED || aspect_id == AR_NET_E_MAX { .Ok(.Long { v: 0i64 }) } else { .Ok(.Int { v: 0i32 }) }
+        }
+        if aspect_id == AR_NET_ELEMENTS { return .Ok(.Int { v: s.element_count }) }
+        if aspect_id == AR_NET_BATTERIES { return .Ok(.Int { v: s.battery_count }) }
+        if aspect_id == AR_NET_E_STORED { return .Ok(.Long { v: s.energy_stored }) }
+        if aspect_id == AR_NET_E_MAX { return .Ok(.Long { v: s.energy_max }) }
+        return .Ok(.Int { v: s.consumption_rate })
+    }
+
+    // 99..104: Redstone Reader (6)
+    if aspect_id >= AR_RS_LOW && aspect_id <= AR_RS_COMPARATOR {
+        if aspect_id == AR_RS_CLOCK {
+            let len: i64 = if props.clock_length < 1i32 { 20i64 } else { props.clock_length.to_i64() }
+            let off: i64 = if props.clock_offset < 0i32 { 0i64 } else { props.clock_offset.to_i64() }
+            return .Ok(.Bool { v: ((server_tick.to_i64() + off) % len) == 0i64 })
+        }
+        if aspect_id == AR_RS_COMPARATOR {
+            return .Err(.BlockedOnCore { gap: "GAP-ID-02", detail: "comparator analog output read" })
+        }
+        let (wk, st): (u8, u8) = marrow.WorldRead.redstone_signal(tp.dim, tp.x, tp.y, tp.z, ts)
+        let lvl: i32 = (if wk > st { wk } else { st }).to_i32()
+        if aspect_id == AR_RS_LOW { return .Ok(.Bool { v: lvl == 0i32 }) }
+        if aspect_id == AR_RS_NONLOW { return .Ok(.Bool { v: lvl > 0i32 }) }
+        if aspect_id == AR_RS_HIGH { return .Ok(.Bool { v: lvl == 15i32 }) }
+        return .Ok(.Int { v: lvl })
+    }
+
+    // 105..118: World Reader (14)
+    let wi: marrow.WorldInfo = match marrow.WorldRead.world_info(tp.dim) {
+        .Some(x) => x,
+        .None => marrow.world_info_empty(),
+    }
+    let dt: i64 = ((wi.day_time % 24000i64) + 24000i64) % 24000i64
+    if aspect_id == AR_WORLD_CLEAR { return .Ok(.Bool { v: wi.rain <= 0.2f32 }) }
+    if aspect_id == AR_WORLD_RAINING { return .Ok(.Bool { v: wi.rain > 0.2f32 }) }
+    if aspect_id == AR_WORLD_THUNDER { return .Ok(.Bool { v: wi.thunder > 0.2f32 }) }
+    if aspect_id == AR_WORLD_ISDAY { return .Ok(.Bool { v: dt < 13000i64 || dt > 23000i64 }) }
+    if aspect_id == AR_WORLD_ISNIGHT { return .Ok(.Bool { v: dt >= 13000i64 && dt <= 23000i64 }) }
+    if aspect_id == AR_WORLD_RAINCOUNT { return .Err(.BlockedOnCore { gap: "GAP-ID-05", detail: "weather rain countdown" }) }
+    if aspect_id == AR_WORLD_TICKTIME || aspect_id == AR_WORLD_TPS { return .Err(.BlockedOnCore { gap: "GAP-ID-05", detail: "dimension tick time / TPS" }) }
+    if aspect_id == AR_WORLD_DAYTIME { return .Ok(.Int { v: dt.to_i32() }) }
+    if aspect_id == AR_WORLD_LIGHT {
+        let (bl, sl): (u8, u8) = marrow.WorldRead.light_at(tp.dim, tp.x, tp.y, tp.z)
+        return .Ok(.Int { v: (if bl > sl { bl } else { sl }).to_i32() })
+    }
+    if aspect_id == AR_WORLD_TIME { return .Ok(.Long { v: wi.day_time }) }
+    if aspect_id == AR_WORLD_TOTALTIME { return .Ok(.Long { v: wi.game_time }) }
+    if aspect_id == AR_WORLD_NAME { return .Err(.BlockedOnCore { gap: "GAP-ID-05", detail: "world level name" }) }
+    if aspect_id == AR_WORLD_PLAYERS {
+        let pbuf: [u32; 64] = [0u32; 64]
+        let n: u32 = marrow.WorldRead.player_list(mut pbuf)
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let i: u64 = 0u64
+        while i < n.to_u64() && i < 64u64 {
+            let pid: u32 = pbuf[i]
+            if marrow.WorldRead.player_dim(pid) == tp.dim {
+                out.push(.Entity { entity_id: pid.to_u64(), label: marrow.WorldRead.player_name(pid) })
+            }
+            i += 1u64
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_ENTITY, items: move out } })
+    }
+    .Err(.MissingNode { msg: "unknown aspect #${aspect_id}" })
+}
+
+/// Applies one of the 122 Write aspects for `ps` mounted on `cable_pos` face `face`.
+/// Returns `.Ok(())` or `.Err(EvalError)`.
+pub fn write_aspect_live(
+    aspect_id: u16,
+    val: IdValue,
+    cable_pos: BlockCoord,
+    face: u8,
+    mut ps: PartSlot,
+    mut notes_curr: Vec<NoteEvent>,
+    cat: Vec<AspectMeta>,
+) -> Result<(), EvalError> needs { marrow.WorldWrite } {
+    let props: AspectProps = ps.get_props(aspect_id)
+    let (tp, _ts): (BlockCoord, u8) = part_target(cable_pos, face, ps.settings)
+    let center: marrow.Vec3d = marrow.Vec3d { x: tp.x.to_f64() + 0.5f64, y: tp.y.to_f64() + 0.5f64, z: tp.z.to_f64() + 0.5f64 }
+
+    // Audio Writer: 23 notes + sound + text
+    if aspect_id >= AW_AUDIO_BASE && aspect_id < AW_AUDIO_BASE + 23u16 {
+        let note: i32 = match val { .Int { v } => v, _ => return .Err(.TypeError { msg: "expected Integer note" }) }
+        if note < 0i32 || note > 24i32 { return .Ok(()) }
+        let inst: u8 = (aspect_id - AW_AUDIO_BASE).to_u8()
+        let vol: f32 = (if props.volume_milli < 0i32 { 0i32 } else if props.volume_milli > 10000i32 { 10000i32 } else { props.volume_milli }).to_f32() / 1000.0f32
+        let pitch: f32 = note_pitch(note)
+        marrow.WorldWrite.play_sound(content.id_hash_full(instrument_sound_id(inst)), 0u64, tp.dim, center, vol, pitch, 0u16)
+        let _ = marrow.WorldWrite.spawn_particle(
+            tp.dim, content.id_hash_full("minecraft:note"),
+            marrow.Vec3d { x: center.x, y: center.y + 0.4f64, z: center.z },
+            marrow.Vec3d { x: note.to_f64() / 24.0f64, y: 0.0f64, z: 0.0f64 },
+            1.0f32, 0u32, 0u64, 0u32,
+        )
+        if notes_curr.len() < 128u64 {
+            notes_curr.push(NoteEvent { pos: tp, instrument: inst, note: note })
+        }
+        return .Ok(())
+    }
+    if aspect_id == AW_AUDIO_SOUND {
+        let sid: str = match val { .Str { v } => v.trim(), _ => return .Err(.TypeError { msg: "expected String sound ID" }) }
+        if sid.is_empty() { return .Ok(()) }
+        let full: str = if sid.contains(":") { sid } else { "minecraft:${sid}" }
+        let vol: f32 = (if props.volume_milli < 0i32 { 0i32 } else if props.volume_milli > 10000i32 { 10000i32 } else { props.volume_milli }).to_f32() / 1000.0f32
+        let pitch: f32 = (if props.freq_milli < 100i32 { 100i32 } else if props.freq_milli > 2000i32 { 2000i32 } else { props.freq_milli }).to_f32() / 1000.0f32
+        marrow.WorldWrite.play_sound(content.id_hash_full(full), 0u64, tp.dim, center, vol, pitch, 0u16)
+        return .Ok(())
+    }
+    if aspect_id == AW_AUDIO_TEXT {
+        return .Err(.BlockedOnCore { gap: "GAP-ID-08", detail: "client TTS Narrator.say" })
+    }
+
+    // Effect Writer: 93 particles
+    if aspect_id >= AW_EFFECT_BASE && aspect_id < AW_EFFECT_BASE + 93u16 {
+        let .Some(ai) = find_aspect_idx(cat, aspect_id) else { return .Err(.MissingNode { msg: "bad particle" }) }
+        if !cat[ai].blocked_gap.is_empty() {
+            return .Err(.BlockedOnCore { gap: cat[ai].blocked_gap.clone(), detail: cat[ai].name.clone() })
+        }
+        let vel: f64 = match val {
+            .Double { v } => v,
+            .Int { v } => v.to_f64(),
+            _ => return .Err(.TypeError { msg: "expected Double velocity" }),
+        }
+        if vel < 0.0f64 || vel != vel { return .Ok(()) }
+        let spd: f32 = if vel > 10.0f64 { 10.0f32 } else { vel.to_f32() }
+        let cnt: u32 = if props.particles < 0i32 { 0u32 } else if props.particles > 64i32 { 64u32 } else { props.particles.to_u32() }
+        let px: f64 = tp.x.to_f64() + props.off_x_milli.to_f64() / 1000.0f64
+        let py: f64 = tp.y.to_f64() + props.off_y_milli.to_f64() / 1000.0f64
+        let pz: f64 = tp.z.to_f64() + props.off_z_milli.to_f64() / 1000.0f64
+        let dx: f64 = props.spread_x_milli.to_f64() / 1000.0f64
+        let dy: f64 = props.spread_y_milli.to_f64() / 1000.0f64
+        let dz: f64 = props.spread_z_milli.to_f64() / 1000.0f64
+        let pid: str = "minecraft:${cat[ai].key}"
+        let extra: u64 = if cat[ai].key == "flash" { 0xFFFF_FFFFu64 } else { 0u64 }
+        let _ = marrow.WorldWrite.spawn_particle(
+            tp.dim, content.id_hash_full(pid),
+            marrow.Vec3d { x: px, y: py, z: pz },
+            marrow.Vec3d { x: dx, y: dy, z: dz },
+            spd, cnt, extra, 0u32,
+        )
+        return .Ok(())
+    }
+
+    // Redstone Writer: 4 aspects
+    if aspect_id >= AW_RS_BOOL && aspect_id <= AW_RS_INT_PULSE {
+        if ps.settings.has_offset() {
+            ps.rs_level = 0i32
+            return .Err(.BlockedOnCore { gap: "GAP-ID-02", detail: "offset remote redstone" })
+        }
+        let raw: i32 = if aspect_id == AW_RS_BOOL || aspect_id == AW_RS_BOOL_PULSE {
+            match val { .Bool { v } => if v { 15i32 } else { 0i32 }, _ => return .Err(.TypeError { msg: "expected Boolean" }) }
+        } else {
+            match val { .Int { v } => v, _ => return .Err(.TypeError { msg: "expected Integer" }) }
+        }
+        let lvl: i32 = if raw < 0i32 { 0i32 } else if raw > 15i32 { 15i32 } else { raw }
+        ps.rs_strong = props.strong_power
+        if aspect_id == AW_RS_BOOL || aspect_id == AW_RS_INT {
+            ps.rs_level = lvl
+        } else {
+            if lvl != ps.last_pulse_val && lvl > 0i32 {
+                ps.pulse_ticks = if props.pulse_length < 1i32 { 1i32 } else if props.pulse_length > 200i32 { 200i32 } else { props.pulse_length }
+                ps.rs_level = lvl
+            } else if ps.pulse_ticks > 0i32 {
+                ps.pulse_ticks -= 1i32
+                if ps.pulse_ticks == 0i32 { ps.rs_level = 0i32 }
+            } else {
+                ps.rs_level = 0i32
+            }
+            ps.last_pulse_val = lvl
+        }
+        return .Ok(())
+    }
+    .Err(.MissingNode { msg: "unknown write aspect #${aspect_id}" })
+}
+
+// --- Live network evaluator (resolves VariableStores, Reader Aspects, Proxies, Delays, and World ops) ---
+
+/// Finds a stored `VarFacade` with `var_id` across all `VariableStore`s in `net_id`.
+pub fn find_var_in_net(w: IdWorld, meta: IdMetaStore, ids: IdCatalog, net_id: u32, var_id: u32) -> Option<VarFacade> {
+    if net_id == 0u32 || var_id == 0u32 { return .None }
+    let i: u64 = 0u64
+    while i < w.machines.len() {
+        if w.machines[i].net_id == net_id && w.machines[i].kind == .VariableStore {
+            let s: u64 = 0u64
+            while s < w.machines[i].slots.len() {
+                let st: IdStack = w.machines[i].slots[s]
+                if !st.is_empty() && st.item_hash == ids.i_variable && st.meta_id != 0u32 {
+                    let vf: VarFacade = meta.read_variable(st.meta_id)
+                    if facade_var_id(vf) == var_id { return .Some(vf) }
+                }
+                s += 1u64
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Applies an `OpVal` in live world mode (delegates pure/HO ops, adds world-backed object ops + `NetVarById` + `RecipeHandler`).
+pub fn apply_op_live(
+    op: OpVal,
+    args: Vec<IdValue>,
+    net_id: u32,
+    w: IdWorld,
+    meta: IdMetaStore,
+    ops: Vec<OpMeta>,
+    ids: IdCatalog,
+    reg: RegistryCache,
+    recs: MachineRecipes,
+    server_tick: u64,
+    mut bud: EvalBudget,
+) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.Data } {
+    if !bud.tick() { return .Err(.BudgetExceeded { msg: "step limit" }) }
+    if bud.depth >= bud.max_depth { return .Err(.BudgetExceeded { msg: "recursion depth" }) }
+    bud.depth += 1u32
+    let res: Result<IdValue, EvalError> = match op {
+        .NetVarById { net_id: target_net } => {
+            if args.is_empty() { .Err(.TypeError { msg: "expected var id" }) }
+            else if args[0u64] is .Int { v: vid } {
+                if vid <= 0i32 { .Err(.MissingVar { var_id: 0u32 }) }
+                else {
+                    let nid: u32 = if target_net != 0u32 { target_net } else { net_id }
+                    eval_var_live(vid.to_u32(), nid, w, meta, ops, ids, reg, recs, server_tick, mut bud)
+                }
+            } else { .Err(.TypeError { msg: "expected Integer" }) }
+        }
+        .RecipeHandler { pos, mode } => {
+            let rv: Vec<RecipeVal> = match w.find_machine(pos) {
+                .Some(mi) => machine_recipes_as_vals(w.machines[mi].kind, recs, ids),
+                .None => Vec.new<RecipeVal>(),
+            }
+            if args.is_empty() { .Err(.TypeError { msg: "expected Ingredients" }) }
+            else if args[0u64] is .Ingredients { v: q } {
+                if mode == 0u8 { // output by input
+                    let found: IngredientsVal = IngredientsVal.empty()
+                    let i: u64 = 0u64
+                    while i < rv.len() { if ing_eq(rv[i].input, q) { found = ing_clone(rv[i].output); break }; i += 1u64 }
+                    .Ok(.Ingredients { v: move found })
+                } else if mode == 4u8 || mode == 5u8 { // single recipe by in/out
+                    let found: RecipeVal = RecipeVal.empty()
+                    let i: u64 = 0u64
+                    while i < rv.len() {
+                        let hit: bool = if mode == 4u8 { ing_eq(rv[i].input, q) } else { ing_eq(rv[i].output, q) }
+                        if hit { found = recipe_clone(rv[i]); break }
+                        i += 1u64
+                    }
+                    .Ok(.Recipe { v: move found })
+                } else {
+                    let out: Vec<IdValue> = Vec.new<IdValue>()
+                    let i: u64 = 0u64
+                    while i < rv.len() {
+                        let hit: bool = if mode == 2u8 { ing_eq(rv[i].input, q) } else { ing_eq(rv[i].output, q) }
+                        if hit {
+                            if mode == 1u8 { out.push(.Ingredients { v: ing_clone(rv[i].input) }) }
+                            else { out.push(.Recipe { v: recipe_clone(rv[i]) }) }
+                        }
+                        i += 1u64
+                    }
+                    .Ok(.List { v: .Mat { elem_vt: if mode == 1u8 { VT_INGREDIENTS } else { VT_RECIPE }, items: move out } })
+                }
+            } else { .Err(.TypeError { msg: "expected Ingredients" }) }
+        }
+        .Curried { inner, args: bound } => {
+            if inner.is_empty() { .Err(.TypeError { msg: "empty curried op" }) } else {
+                let all: Vec<IdValue> = Vec.with_capacity<IdValue>(bound.len() + args.len())
+                let i: u64 = 0u64
+                while i < bound.len() { all.push(val_clone(bound[i])); i += 1u64 }
+                let j: u64 = 0u64
+                while j < args.len() { all.push(val_clone(args[j])); j += 1u64 }
+                apply_op_live(inner[0u64], all, net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud)
+            }
+        }
+        .Pipe { f, g } => {
+            if f.is_empty() || g.is_empty() { .Err(.TypeError { msg: "empty pipe" }) } else {
+                match apply_op_live(f[0u64], args, net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud) {
+                    .Ok(mid) => apply_op_live(g[0u64], val_box(move mid), net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud),
+                    .Err(e) => .Err(e),
+                }
+            }
+        }
+        .Flip { inner } => {
+            if inner.is_empty() { .Err(.TypeError { msg: "empty flip" }) }
+            else if args.len() < 2u64 {
+                let ca: Vec<IdValue> = Vec.new<IdValue>()
+                let i: u64 = 0u64
+                while i < args.len() { ca.push(val_clone(args[i])); i += 1u64 }
+                .Ok(.Op { v: .Curried { inner: op_box(.Flip { inner: op_box(op_clone(inner[0u64])) }), args: move ca } })
+            } else {
+                let sw: Vec<IdValue> = Vec.with_capacity<IdValue>(args.len())
+                sw.push(val_clone(args[1u64]))
+                sw.push(val_clone(args[0u64]))
+                let i: u64 = 2u64
+                while i < args.len() { sw.push(val_clone(args[i])); i += 1u64 }
+                apply_op_live(inner[0u64], sw, net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud)
+            }
+        }
+        .Base { id } => {
+            let need: u64 = if id.to_u64() < ops.len() { ops[id.to_u64()].arity.to_u64() } else { 1u64 }
+            if args.len() < need {
+                let ca: Vec<IdValue> = Vec.with_capacity<IdValue>(args.len())
+                let i: u64 = 0u64
+                while i < args.len() { ca.push(val_clone(args[i])); i += 1u64 }
+                .Ok(.Op { v: .Curried { inner: op_box(.Base { id: id }), args: move ca } })
+            } else if id == OP_OPERATOR_APPLY || id == OP_OPERATOR_APPLY_2 || id == OP_OPERATOR_APPLY_3 {
+                if args[0u64] is .Op { v: f } {
+                    let sub: Vec<IdValue> = Vec.new<IdValue>()
+                    let i: u64 = 1u64
+                    while i < need { sub.push(val_clone(args[i])); i += 1u64 }
+                    apply_op_live(f, sub, net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud)
+                } else { .Err(.TypeError { msg: "expected Operator" }) }
+            } else if id == OP_OPERATOR_MAP && (args[1u64] is .List { v: .Mat { .. } }) {
+                if args[0u64] is .Op { v: f } {
+                    if args[1u64] is .List { v: .Mat { items, .. } } {
+                        let out: Vec<IdValue> = Vec.with_capacity<IdValue>(items.len())
+                        let err: Option<EvalError> = .None
+                        let i: u64 = 0u64
+                        while i < items.len() {
+                            match apply_op_live(f, val_box(val_clone(items[i])), net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud) {
+                                .Ok(r) => out.push(move r),
+                                .Err(e) => { err = .Some(e); break }
+                            }
+                            i += 1u64
+                        }
+                        match err { .Some(e) => .Err(e), .None => .Ok(.List { v: .Mat { elem_vt: VT_ANY, items: move out } }) }
+                    } else { .Err(.TypeError { msg: "expected List" }) }
+                } else { .Err(.TypeError { msg: "expected Operator" }) }
+            } else if id == OP_OPERATOR_FILTER && (args[1u64] is .List { v: .Mat { .. } }) {
+                if args[0u64] is .Op { v: f } {
+                    if args[1u64] is .List { v: .Mat { items, .. } } {
+                        let out: Vec<IdValue> = Vec.new<IdValue>()
+                        let err: Option<EvalError> = .None
+                        let i: u64 = 0u64
+                        while i < items.len() {
+                            match apply_op_live(f, val_box(val_clone(items[i])), net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud) {
+                                .Ok(pv) => if pv is .Bool { v: keep } { if keep { out.push(val_clone(items[i])) } } else { err = .Some(.TypeError { msg: "expected Boolean" }); break },
+                                .Err(e) => { err = .Some(e); break }
+                            }
+                            i += 1u64
+                        }
+                        match err { .Some(e) => .Err(e), .None => .Ok(.List { v: .Mat { elem_vt: VT_ANY, items: move out } }) }
+                    } else { .Err(.TypeError { msg: "expected List" }) }
+                } else { .Err(.TypeError { msg: "expected Operator" }) }
+            } else if id >= OP_OBJECT_BLOCK_OPAQUE && id <= OP_OBJECT_FLUIDSTACK_BY_NAME {
+                if eval_scalar_pure(id, args, ops, ids, reg, mut bud) is .Some(r) { r }
+                else if id == OP_OBJECT_ITEMSTACK_LIST_COUNT {
+                    let penv: PureEnv = PureEnv { ops: build_op_catalog(), vars: Map.new<u32, VarFacade>(), proxies: Map.new<u32, VarFacade>(), delays: Map.new<u32, Vec<IdValue>>(), ids: IdCatalog.new(), reg: RegistryCache.new() }
+                    apply_op_pure(.Base { id: id }, args, penv, mut bud)
+                } else {
+                    eval_world_object_op(id, args, ids, reg, meta, bud.max_list.to_u64())
+                }
+            } else if eval_scalar_pure(id, args, ops, ids, reg, mut bud) is .Some(r) {
+                r
+            } else {
+                let penv: PureEnv = PureEnv { ops: build_op_catalog(), vars: Map.new<u32, VarFacade>(), proxies: Map.new<u32, VarFacade>(), delays: Map.new<u32, Vec<IdValue>>(), ids: IdCatalog.new(), reg: RegistryCache.new() }
+                apply_op_pure(.Base { id: id }, args, penv, mut bud)
+            }
+        }
+        _ => {
+            let penv: PureEnv = PureEnv { ops: build_op_catalog(), vars: Map.new<u32, VarFacade>(), proxies: Map.new<u32, VarFacade>(), delays: Map.new<u32, Vec<IdValue>>(), ids: IdCatalog.new(), reg: RegistryCache.new() }
+            apply_op_pure(op, args, penv, mut bud)
+        }
+    }
+    bud.depth -= 1u32
+    res
+}
+
+/// Evaluates a `VarFacade` against the live network and Minecraft world (with cycle detection & fuel budget).
+pub fn eval_facade_live(
+    f: VarFacade,
+    net_id: u32,
+    w: IdWorld,
+    meta: IdMetaStore,
+    ops: Vec<OpMeta>,
+    ids: IdCatalog,
+    reg: RegistryCache,
+    recs: MachineRecipes,
+    server_tick: u64,
+    mut bud: EvalBudget,
+) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.Data } {
+    if !bud.tick() { return .Err(.BudgetExceeded { msg: "step limit" }) }
+    if bud.depth >= bud.max_depth { return .Err(.BudgetExceeded { msg: "recursion depth" }) }
+    match f {
+        .Empty => .Err(.EmptyCard),
+        .Value { val, .. } => .Ok(val_clone(val)),
+        .Aspect { part_id, aspect_id, .. } => {
+            let .Some((ci, pi)) = w.find_part_by_id(net_id, part_id) else {
+                return .Err(.MissingPart { part_id: part_id })
+            }
+            let cpos: BlockCoord = w.cables[ci].pos
+            let face: u8 = w.cables[ci].parts[pi].0
+            let set: PartSettings = w.cables[ci].parts[pi].1.settings
+            if !set.enabled { return .Err(.MissingNode { msg: "Part #${part_id} disabled" }) }
+            let pr: AspectProps = w.cables[ci].parts[pi].1.get_props(aspect_id)
+            read_aspect_live(aspect_id, cpos, face, set, pr, w, ids, reg, recs, server_tick)
+        }
+        .Operator { var_id, op, input_ids, .. } => {
+            if var_id != 0u32 && bud.visiting.contains(var_id) { return .Err(.Cycle { var_id: var_id }) }
+            if var_id != 0u32 { bud.visiting.push(var_id) }
+            bud.depth += 1u32
+            let res: Result<IdValue, EvalError> = if (op is .Base { id: bid }) && bid == OP_GENERAL_CHOICE && input_ids.len() == 3u64 {
+                match eval_var_live(input_ids[0u64], net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud) {
+                    .Ok(cv) => if cv is .Bool { v: cond } {
+                        eval_var_live(if cond { input_ids[1u64] } else { input_ids[2u64] }, net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud)
+                    } else { .Err(.TypeError { msg: "expected Boolean" }) },
+                    .Err(e) => .Err(e),
+                }
+            } else {
+                let args: Vec<IdValue> = Vec.with_capacity<IdValue>(input_ids.len())
+                let err: Option<EvalError> = .None
+                let i: u64 = 0u64
+                while i < input_ids.len() {
+                    match eval_var_live(input_ids[i], net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud) {
+                        .Ok(v) => args.push(move v),
+                        .Err(e) => { err = .Some(e); break }
+                    }
+                    i += 1u64
+                }
+                match err {
+                    .Some(e) => .Err(e),
+                    .None => apply_op_live(op, args, net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud),
+                }
+            }
+            bud.depth -= 1u32
+            if var_id != 0u32 { let _ = try { bud.visiting.pop()? } catch { NotFound { .. } => 0u32 } }
+            res
+        }
+        .Proxy { proxy_id, .. } => {
+            let tag: u32 = proxy_id | 0x8000_0000u32
+            if bud.visiting.contains(tag) { return .Err(.Cycle { var_id: proxy_id }) }
+            let found: Option<IdStack> = .None
+            let i: u64 = 0u64
+            while i < w.machines.len() {
+                if w.machines[i].net_id == net_id && w.machines[i].kind == .Proxy && w.machines[i].node_id == proxy_id {
+                    found = .Some(w.machines[i].slots[0u64])
+                    break
+                }
+                i += 1u64
+            }
+            let .Some(st) = found else { return .Err(.MissingNode { msg: "Missing proxy #${proxy_id}" }) }
+            if st.is_empty() { return .Err(.EmptyCard) }
+            let inner: VarFacade = meta.read_variable(st.meta_id)
+            bud.visiting.push(tag)
+            bud.depth += 1u32
+            let r: Result<IdValue, EvalError> = eval_facade_live(inner, net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud)
+            bud.depth -= 1u32
+            let _ = try { bud.visiting.pop()? } catch { NotFound { .. } => 0u32 }
+            r
+        }
+        .Delay { delay_id, .. } => {
+            let i: u64 = 0u64
+            while i < w.machines.len() {
+                if w.machines[i].net_id == net_id && w.machines[i].kind == .Delay && w.machines[i].node_id == delay_id {
+                    let out: Vec<IdValue> = Vec.with_capacity<IdValue>(w.machines[i].delay_history.len())
+                    let k: u64 = 0u64
+                    while k < w.machines[i].delay_history.len() {
+                        out.push(val_clone(w.machines[i].delay_history[k]))
+                        k += 1u64
+                    }
+                    return .Ok(.List { v: .Mat { elem_vt: VT_ANY, items: move out } })
+                }
+                i += 1u64
+            }
+            .Err(.MissingNode { msg: "Missing delay #${delay_id}" })
+        }
+    }
+}
+
+/// Evaluates `var_id` within `net_id`.
+pub fn eval_var_live(
+    var_id: u32,
+    net_id: u32,
+    w: IdWorld,
+    meta: IdMetaStore,
+    ops: Vec<OpMeta>,
+    ids: IdCatalog,
+    reg: RegistryCache,
+    recs: MachineRecipes,
+    server_tick: u64,
+    mut bud: EvalBudget,
+) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.Data } {
+    if var_id == 0u32 { return .Err(.MissingVar { var_id: 0u32 }) }
+    if bud.visiting.contains(var_id) { return .Err(.Cycle { var_id: var_id }) }
+    let .Some(f) = find_var_in_net(w, meta, ids, net_id, var_id) else {
+        return .Err(.MissingVar { var_id: var_id })
+    }
+    eval_facade_live(f, net_id, w, meta, ops, ids, reg, recs, server_tick, mut bud)
+}
+
+/// Builds a compact `DisplaySnap` for a `Display Panel` from an evaluated `IdValue`.
+pub fn make_display_snap(v: IdValue, ops: Vec<OpMeta>, reg: RegistryCache, ids: IdCatalog) -> DisplaySnap {
+    let s: DisplaySnap = DisplaySnap.empty()
+    s.vt = val_type(v)
+    match v {
+        .Item { stack } => {
+            if stack.is_empty() {
+                s.kind = DISP_TEXT
+                s.text = "empty"
+            } else {
+                s.kind = DISP_ITEM
+                s.item_hash = stack.item_hash
+                s.item_meta = stack.meta_id
+                s.item_count = stack.count
+                s.text = if stack.count > 1i64 { format_compact_i64(stack.count) } else { "" }
+            }
+        }
+        .Block { state_name } => {
+            if state_name.is_empty() || state_name == "minecraft:air" {
+                s.kind = DISP_TEXT
+                s.text = "air"
+            } else {
+                let base: str = block_base_id(state_name)
+                s.kind = DISP_ITEM
+                s.item_hash = content.id_hash_full(base)
+                s.item_count = 1i64
+                s.text = ""
+            }
+        }
+        .Fluid { stack } => {
+            if stack.is_empty() {
+                s.kind = DISP_TEXT
+                s.text = "empty"
+            } else {
+                s.kind = DISP_FLUID
+                s.fluid_hash = stack.fluid_hash
+                s.fluid_mb = stack.amount
+                s.text = "${format_compact_i64(stack.amount)}mB"
+            }
+        }
+        .List { v: l } => {
+            s.kind = DISP_LIST
+            match l {
+                .Mat { items, .. } => {
+                    if items.is_empty() {
+                        s.lines.push("[]")
+                    } else {
+                        let lim: u64 = if items.len() > 4u64 { 4u64 } else { items.len() }
+                        let i: u64 = 0u64
+                        while i < lim {
+                            let ln: str = val_to_compact_str(items[i], ops, reg, ids)
+                            let cut: str = if ln.len() > 14u64 { ln[0u64..ln.floor_char_boundary(14u64)].clone() } else { ln }
+                            s.lines.push(move cut)
+                            i += 1u64
+                        }
+                        if items.len() > 4u64 { s.text = "+${items.len() - 4u64}" }
+                    }
+                }
+                _ => { s.lines.push("[lazy]") }
+            }
+        }
+        .Recipe { v: r } => {
+            if !r.present { s.kind = DISP_TEXT; s.text = "null" }
+            else {
+                s.kind = DISP_RECIPE
+                if !r.input.items.is_empty() { s.item_hash = r.input.items[0u64].item_hash }
+                if !r.output.items.is_empty() { s.item2_hash = r.output.items[0u64].item_hash }
+                s.text = "->"
+            }
+        }
+        .Ingredients { v: ig } => {
+            if !ig.items.is_empty() {
+                s.kind = DISP_ITEM
+                s.item_hash = ig.items[0u64].item_hash
+                s.item_count = ig.items[0u64].count
+                s.text = "${ig.items.len()}i ${ig.fluids.len()}f"
+            } else {
+                s.kind = DISP_TEXT
+                s.text = "${ig.items.len()}i ${ig.fluids.len()}f ${ig.energies.len()}e"
+            }
+        }
+        _ => {
+            s.kind = DISP_TEXT
+            let t: str = val_to_compact_str(v, ops, reg, ids)
+            s.text = if t.len() > 24u64 { t[0u64..t.floor_char_boundary(24u64)].clone() } else { t }
+        }
+    }
+    s
+}

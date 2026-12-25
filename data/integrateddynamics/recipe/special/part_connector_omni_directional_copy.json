@@ -1,0 +1,20 @@
+{
+  "type": "marrow:custom_crafting",
+  "id": "integrateddynamics:special/part_connector_omni_directional_copy",
+  "category": "misc",
+  "group": "integrateddynamics:part_connector_omni_directional",
+  "pattern": [
+    " L ",
+    "MOM",
+    " L "
+  ],
+  "key": {
+    "L": "integrateddynamics:logic_director",
+    "M": "integrateddynamics:part_connector_mono_directional",
+    "O": "integrateddynamics:part_connector_omni_directional"
+  },
+  "result": {
+    "id": "integrateddynamics:part_connector_omni_directional",
+    "count": 3
+  }
+}

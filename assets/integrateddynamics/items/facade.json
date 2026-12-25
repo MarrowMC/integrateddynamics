@@ -1,0 +1,10 @@
+{
+  "model": {
+    "type": "marrow:retextured",
+    "model": "integrateddynamics:block/facade_cube",
+    "tint_slots": {
+      "all": 0
+    },
+    "allow_translucent": true
+  }
+}

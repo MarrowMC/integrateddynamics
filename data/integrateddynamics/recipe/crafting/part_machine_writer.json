@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " F ",
+    "IVI",
+    " C "
+  ],
+  "key": {
+    "V": "integrateddynamics:variable_transformer_output",
+    "F": "minecraft:furnace",
+    "C": "minecraft:crafting_table",
+    "I": "#c:ingots/iron"
+  },
+  "result": {
+    "id": "integrateddynamics:part_machine_writer"
+  }
+}

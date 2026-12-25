@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " B ",
+    "PVP",
+    " B "
+  ],
+  "key": {
+    "B": "integrateddynamics:menril_berries",
+    "P": "integrateddynamics:part_static_light_panel",
+    "V": "integrateddynamics:variable_transformer_output"
+  },
+  "result": {
+    "id": "integrateddynamics:part_display_panel"
+  }
+}

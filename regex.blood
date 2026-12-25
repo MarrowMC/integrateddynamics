@@ -1,0 +1,641 @@
+namespace integrateddynamics
+
+// Clean-room, ReDoS-safe, linear-time PikeVM (Thompson NFA with submatch
+// capture slots) in pure Blood. Guarantees O(|pattern| * |text|) execution
+// with hard caps on bytecode instructions, capture groups, and VM steps.
+// Supports: literals, `.`, `^`, `$`, `[abc]`, `[^a-z]`, `\d\D\w\W\s\S`,
+// escapes, `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}` (and lazy `??`, `*?`, `+?`),
+// alternation `|`, capturing `(...)`, and non-capturing `(?:...)`.
+
+/// Maximum compiled NFA instructions.
+pub const RE_MAX_INSTS: u64 = 512u64
+/// Maximum capture groups (including group 0 = whole match).
+pub const RE_MAX_GROUPS: u64 = 10u64
+/// Maximum PikeVM thread steps per match call (strict DoS guard).
+pub const RE_MAX_STEPS: u32 = 65_536u32
+/// Maximum `{n,m}` repetition bound.
+pub const RE_MAX_REP: u32 = 64u32
+
+priv const RI_CHAR: u8 = 0u8
+priv const RI_ANY: u8 = 1u8
+priv const RI_CLASS: u8 = 2u8
+priv const RI_JMP: u8 = 3u8
+priv const RI_SPLIT: u8 = 4u8
+priv const RI_SAVE: u8 = 5u8
+priv const RI_BOL: u8 = 6u8
+priv const RI_EOL: u8 = 7u8
+priv const RI_MATCH: u8 = 8u8
+
+@derive(Copy)
+priv struct ReInst {
+    pub op: u8
+    pub x: u32
+    pub y: u32
+}
+
+@derive(Copy)
+priv struct ReRange {
+    pub lo: u8
+    pub hi: u8
+}
+
+priv struct ReClass {
+    pub neg: bool
+    pub ranges: Vec<ReRange>
+}
+
+/// Compiled ReDoS-safe regular expression program.
+pub struct Regex {
+    priv insts: Vec<ReInst>
+    priv classes: Vec<ReClass>
+    /// Number of capture groups including group 0.
+    pub num_groups: u32
+}
+
+/// One regex match with byte spans for groups `0..num_groups` (`-1` = unmatched).
+pub struct ReMatch {
+    /// Start byte offset per group (`-1` when unmatched).
+    pub starts: [i32; 10]
+    /// End byte offset per group (`-1` when unmatched).
+    pub ends: [i32; 10]
+    /// Number of valid groups (including group 0).
+    pub num_groups: u32
+}
+
+priv struct ReParser {
+    pub pat: str
+    pub pos: u64
+    pub insts: Vec<ReInst>
+    pub classes: Vec<ReClass>
+    pub groups: u32
+    pub depth: u32
+    pub err: bool
+}
+
+priv fn rp_emit(mut p: ReParser, op: u8, x: u32, y: u32) -> u32 {
+    if p.insts.len() >= RE_MAX_INSTS {
+        p.err = true
+        return 0u32
+    }
+    let idx: u32 = p.insts.len().to_u32()
+    p.insts.push(ReInst { op: op, x: x, y: y })
+    idx
+}
+
+priv fn rp_add_shorthand(mut cls: ReClass, ch: u8) -> bool {
+    if ch == 100u8 || ch == 68u8 { // d / D
+        cls.ranges.push(ReRange { lo: 48u8, hi: 57u8 })
+        if ch == 68u8 { cls.neg = !cls.neg }
+        return true
+    }
+    if ch == 119u8 || ch == 87u8 { // w / W
+        cls.ranges.push(ReRange { lo: 48u8, hi: 57u8 })
+        cls.ranges.push(ReRange { lo: 65u8, hi: 90u8 })
+        cls.ranges.push(ReRange { lo: 97u8, hi: 122u8 })
+        cls.ranges.push(ReRange { lo: 95u8, hi: 95u8 })
+        if ch == 87u8 { cls.neg = !cls.neg }
+        return true
+    }
+    if ch == 115u8 || ch == 83u8 { // s / S
+        cls.ranges.push(ReRange { lo: 32u8, hi: 32u8 })
+        cls.ranges.push(ReRange { lo: 9u8, hi: 13u8 })
+        if ch == 83u8 { cls.neg = !cls.neg }
+        return true
+    }
+    false
+}
+
+priv fn rp_esc_byte(ch: u8) -> u8 {
+    if ch == 110u8 { 10u8 }
+    else if ch == 116u8 { 9u8 }
+    else if ch == 114u8 { 13u8 }
+    else { ch }
+}
+
+priv fn rp_parse_class(mut p: ReParser) {
+    p.pos += 1u64 // skip '['
+    let cls: ReClass = ReClass { neg: false, ranges: Vec.new<ReRange>() }
+    if p.pos < p.pat.len() && p.pat.byte(p.pos) == 94u8 {
+        cls.neg = true
+        p.pos += 1u64
+    }
+    let first: bool = true
+    while p.pos < p.pat.len() {
+        let ch: u8 = p.pat.byte(p.pos)
+        if ch == 93u8 && !first {
+            p.pos += 1u64
+            let cid: u32 = p.classes.len().to_u32()
+            p.classes.push(move cls)
+            let _ = rp_emit(mut p, RI_CLASS, cid, 0u32)
+            return
+        }
+        first = false
+        p.pos += 1u64
+        let lo: u8 = if ch == 92u8 {
+            if p.pos >= p.pat.len() { p.err = true; return }
+            let ec: u8 = p.pat.byte(p.pos)
+            p.pos += 1u64
+            if ec == 100u8 || ec == 119u8 || ec == 115u8 {
+                let _ = rp_add_shorthand(mut cls, ec)
+                continue
+            }
+            rp_esc_byte(ec)
+        } else { ch }
+        if p.pos + 1u64 < p.pat.len() && p.pat.byte(p.pos) == 45u8 && p.pat.byte(p.pos + 1u64) != 93u8 {
+            p.pos += 1u64
+            let hc: u8 = p.pat.byte(p.pos)
+            p.pos += 1u64
+            let hi: u8 = if hc == 92u8 {
+                if p.pos >= p.pat.len() { p.err = true; return }
+                let ec: u8 = p.pat.byte(p.pos)
+                p.pos += 1u64
+                rp_esc_byte(ec)
+            } else { hc }
+            if lo > hi { p.err = true; return }
+            cls.ranges.push(ReRange { lo: lo, hi: hi })
+        } else {
+            cls.ranges.push(ReRange { lo: lo, hi: lo })
+        }
+    }
+    p.err = true
+}
+
+priv fn rp_insert_at(mut p: ReParser, at: u64, inst: ReInst) {
+    if p.insts.len() >= RE_MAX_INSTS { p.err = true; return }
+    let n: u64 = p.insts.len()
+    p.insts.push(inst)
+    let i: u64 = n
+    while i > at {
+        let cur: ReInst = p.insts[i - 1u64]
+        let sh: ReInst = if cur.op == RI_JMP {
+            ReInst { op: cur.op, x: if cur.x.to_u64() >= at { cur.x + 1u32 } else { cur.x }, y: 0u32 }
+        } else if cur.op == RI_SPLIT {
+            ReInst {
+                op: cur.op,
+                x: if cur.x.to_u64() >= at { cur.x + 1u32 } else { cur.x },
+                y: if cur.y.to_u64() >= at { cur.y + 1u32 } else { cur.y },
+            }
+        } else { cur }
+        p.insts[i] = sh
+        i -= 1u64
+    }
+    p.insts[at] = inst
+}
+
+priv fn rp_clone_slice(mut p: ReParser, start: u64, end: u64) {
+    let base: u32 = p.insts.len().to_u32()
+    let delta: u32 = base - start.to_u32()
+    let i: u64 = start
+    while i < end {
+        let cur: ReInst = p.insts[i]
+        let cp: ReInst = if cur.op == RI_JMP {
+            ReInst { op: cur.op, x: cur.x + delta, y: 0u32 }
+        } else if cur.op == RI_SPLIT {
+            ReInst { op: cur.op, x: cur.x + delta, y: cur.y + delta }
+        } else { cur }
+        let _ = rp_emit(mut p, cp.op, cp.x, cp.y)
+        if p.err { return }
+        i += 1u64
+    }
+}
+
+priv fn rp_parse_uint(mut p: ReParser) -> Option<u32> {
+    let st: u64 = p.pos
+    let v: u32 = 0u32
+    while p.pos < p.pat.len() {
+        let c: u8 = p.pat.byte(p.pos)
+        if c < 48u8 || c > 57u8 { break }
+        v = v * 10u32 + (c - 48u8).to_u32()
+        if v > RE_MAX_REP { return .None }
+        p.pos += 1u64
+    }
+    if p.pos == st { .None } else { .Some(v) }
+}
+
+priv fn rp_parse_atom(mut p: ReParser) -> bool {
+    if p.err || p.pos >= p.pat.len() { return false }
+    let ch: u8 = p.pat.byte(p.pos)
+    if ch == 41u8 || ch == 124u8 { return false } // ')' or '|'
+    if ch == 42u8 || ch == 43u8 || ch == 63u8 { p.err = true; return false }
+    let start: u64 = p.insts.len()
+    if ch == 40u8 { // '('
+        p.pos += 1u64
+        p.depth += 1u32
+        if p.depth > 24u32 { p.err = true; return false }
+        let capture: bool = true
+        if p.pos + 1u64 < p.pat.len() && p.pat.byte(p.pos) == 63u8 && p.pat.byte(p.pos + 1u64) == 58u8 {
+            capture = false
+            p.pos += 2u64
+        }
+        let gid: u32 = if capture && p.groups.to_u64() < RE_MAX_GROUPS {
+            let g: u32 = p.groups
+            p.groups += 1u32
+            let _ = rp_emit(mut p, RI_SAVE, g * 2u32, 0u32)
+            g
+        } else { 999u32 }
+        rp_parse_alt(mut p)
+        if p.pos >= p.pat.len() || p.pat.byte(p.pos) != 41u8 { p.err = true; return false }
+        p.pos += 1u64
+        if gid < 999u32 { let _ = rp_emit(mut p, RI_SAVE, gid * 2u32 + 1u32, 0u32) }
+        p.depth -= 1u32
+    } else if ch == 91u8 {
+        rp_parse_class(mut p)
+    } else if ch == 46u8 {
+        p.pos += 1u64
+        let _ = rp_emit(mut p, RI_ANY, 0u32, 0u32)
+    } else if ch == 94u8 {
+        p.pos += 1u64
+        let _ = rp_emit(mut p, RI_BOL, 0u32, 0u32)
+    } else if ch == 36u8 {
+        p.pos += 1u64
+        let _ = rp_emit(mut p, RI_EOL, 0u32, 0u32)
+    } else if ch == 92u8 {
+        p.pos += 1u64
+        if p.pos >= p.pat.len() { p.err = true; return false }
+        let ec: u8 = p.pat.byte(p.pos)
+        p.pos += 1u64
+        let cls: ReClass = ReClass { neg: false, ranges: Vec.new<ReRange>() }
+        if rp_add_shorthand(mut cls, ec) {
+            let cid: u32 = p.classes.len().to_u32()
+            p.classes.push(move cls)
+            let _ = rp_emit(mut p, RI_CLASS, cid, 0u32)
+        } else {
+            let _ = rp_emit(mut p, RI_CHAR, rp_esc_byte(ec).to_u32(), 0u32)
+        }
+    } else {
+        p.pos += 1u64
+        let _ = rp_emit(mut p, RI_CHAR, ch.to_u32(), 0u32)
+    }
+    if p.err { return false }
+
+    // Optional quantifier.
+    if p.pos < p.pat.len() {
+        let q: u8 = p.pat.byte(p.pos)
+        if q == 63u8 || q == 42u8 || q == 43u8 {
+            p.pos += 1u64
+            let lazy: bool = p.pos < p.pat.len() && p.pat.byte(p.pos) == 63u8
+            if lazy { p.pos += 1u64 }
+            if q == 63u8 { // ?
+                let after: u32 = (p.insts.len() + 1u64).to_u32()
+                let body: u32 = (start + 1u64).to_u32()
+                let sp: ReInst = if lazy { ReInst { op: RI_SPLIT, x: after, y: body } } else { ReInst { op: RI_SPLIT, x: body, y: after } }
+                rp_insert_at(mut p, start, sp)
+            } else if q == 42u8 { // *
+                let after: u32 = (p.insts.len() + 2u64).to_u32()
+                let body: u32 = (start + 1u64).to_u32()
+                let sp: ReInst = if lazy { ReInst { op: RI_SPLIT, x: after, y: body } } else { ReInst { op: RI_SPLIT, x: body, y: after } }
+                rp_insert_at(mut p, start, sp)
+                let _ = rp_emit(mut p, RI_JMP, start.to_u32(), 0u32)
+            } else { // +
+                let after: u32 = (p.insts.len() + 1u64).to_u32()
+                let body: u32 = start.to_u32()
+                if lazy { let _ = rp_emit(mut p, RI_SPLIT, after, body) }
+                else { let _ = rp_emit(mut p, RI_SPLIT, body, after) }
+            }
+        } else if q == 123u8 { // {n}, {n,}, {n,m}
+            let save_pos: u64 = p.pos
+            p.pos += 1u64
+            if rp_parse_uint(mut p) is .Some(mn) {
+                let has_comma: bool = p.pos < p.pat.len() && p.pat.byte(p.pos) == 44u8
+                let mx_opt: Option<u32> = .Some(mn)
+                if has_comma {
+                    p.pos += 1u64
+                    if p.pos < p.pat.len() && p.pat.byte(p.pos) == 125u8 {
+                        mx_opt = .None
+                    } else {
+                        mx_opt = rp_parse_uint(mut p)
+                        if mx_opt.is_none() { p.err = true; return false }
+                    }
+                }
+                if p.pos < p.pat.len() && p.pat.byte(p.pos) == 125u8 {
+                    p.pos += 1u64
+                    let end0: u64 = p.insts.len()
+                    let atom_len: u64 = end0 - start
+                    if mx_opt is .Some(mx) {
+                        if mx < mn { p.err = true; return false }
+                        if mx == 0u32 {
+                            // Truncate emitted atom.
+                            while p.insts.len() > start {
+                                let _ = try { p.insts.pop()? } catch { NotFound { .. } => ReInst { op: RI_MATCH, x: 0u32, y: 0u32 } }
+                            }
+                        } else {
+                            let i: u32 = 1u32
+                            while i < mn && !p.err {
+                                rp_clone_slice(mut p, start, end0)
+                                i += 1u32
+                            }
+                            if mn == 0u32 {
+                                let after: u32 = (p.insts.len() + 1u64).to_u32()
+                                rp_insert_at(mut p, start, ReInst { op: RI_SPLIT, x: (start + 1u64).to_u32(), y: after })
+                                let j: u32 = 1u32
+                                while j < mx && !p.err {
+                                    let cs: u64 = p.insts.len()
+                                    let _ = rp_emit(mut p, RI_SPLIT, (cs + 1u64).to_u32(), (cs + 1u64 + atom_len).to_u32())
+                                    rp_clone_slice(mut p, start + 1u64, start + 1u64 + atom_len)
+                                    j += 1u32
+                                }
+                            } else {
+                                let j: u32 = mn
+                                while j < mx && !p.err {
+                                    let cs: u64 = p.insts.len()
+                                    let _ = rp_emit(mut p, RI_SPLIT, (cs + 1u64).to_u32(), (cs + 1u64 + atom_len).to_u32())
+                                    rp_clone_slice(mut p, start, end0)
+                                    j += 1u32
+                                }
+                            }
+                        }
+                    } else {
+                        // {mn,}
+                        if mn == 0u32 {
+                            let after: u32 = (p.insts.len() + 2u64).to_u32()
+                            rp_insert_at(mut p, start, ReInst { op: RI_SPLIT, x: (start + 1u64).to_u32(), y: after })
+                            let _ = rp_emit(mut p, RI_JMP, start.to_u32(), 0u32)
+                        } else {
+                            let i: u32 = 1u32
+                            let last_start: u64 = start
+                            while i < mn && !p.err {
+                                last_start = p.insts.len()
+                                rp_clone_slice(mut p, start, end0)
+                                i += 1u32
+                            }
+                            let after: u32 = (p.insts.len() + 1u64).to_u32()
+                            let _ = rp_emit(mut p, RI_SPLIT, last_start.to_u32(), after)
+                        }
+                    }
+                } else {
+                    p.pos = save_pos
+                }
+            } else {
+                p.pos = save_pos
+            }
+        }
+    }
+    !p.err
+}
+
+priv fn rp_parse_seq(mut p: ReParser) {
+    while !p.err && p.pos < p.pat.len() {
+        let ch: u8 = p.pat.byte(p.pos)
+        if ch == 41u8 || ch == 124u8 { break }
+        if !rp_parse_atom(mut p) { break }
+    }
+}
+
+priv fn rp_parse_alt(mut p: ReParser) {
+    let start: u64 = p.insts.len()
+    rp_parse_seq(mut p)
+    while !p.err && p.pos < p.pat.len() && p.pat.byte(p.pos) == 124u8 {
+        p.pos += 1u64
+        let jmp_idx: u64 = p.insts.len() + 1u64
+        let rhs_start: u32 = (p.insts.len() + 2u64).to_u32()
+        rp_insert_at(mut p, start, ReInst { op: RI_SPLIT, x: (start + 1u64).to_u32(), y: rhs_start })
+        let _ = rp_emit(mut p, RI_JMP, 0u32, 0u32)
+        rp_parse_seq(mut p)
+        if !p.err && jmp_idx < p.insts.len() {
+            p.insts[jmp_idx] = ReInst { op: RI_JMP, x: p.insts.len().to_u32(), y: 0u32 }
+        }
+    }
+}
+
+/// Compiles a regex pattern (returns `.None` on invalid syntax or oversized pattern).
+pub fn regex_compile(pattern: str) -> Option<Regex> {
+    if pattern.len() > 256u64 { return .None }
+    let p: ReParser = ReParser {
+        pat: pattern.clone(),
+        pos: 0u64,
+        insts: Vec.new<ReInst>(),
+        classes: Vec.new<ReClass>(),
+        groups: 1u32,
+        depth: 0u32,
+        err: false,
+    }
+    let _ = rp_emit(mut p, RI_SAVE, 0u32, 0u32)
+    rp_parse_alt(mut p)
+    if p.err || p.pos != p.pat.len() { return .None }
+    let _ = rp_emit(mut p, RI_SAVE, 1u32, 0u32)
+    let _ = rp_emit(mut p, RI_MATCH, 0u32, 0u32)
+    if p.err { return .None }
+    .Some(Regex { insts: move p.insts, classes: move p.classes, num_groups: p.groups })
+}
+
+@derive(Copy)
+priv struct ReThread {
+    pub pc: u32
+    pub saved: [i32; 20]
+}
+
+priv fn re_class_hit(cls: ReClass, b: u8) -> bool {
+    let hit: bool = false
+    let i: u64 = 0u64
+    while i < cls.ranges.len() {
+        if b >= cls.ranges[i].lo && b <= cls.ranges[i].hi {
+            hit = true
+            break
+        }
+        i += 1u64
+    }
+    if cls.neg { !hit } else { hit }
+}
+
+priv fn re_add_thread(
+    re: Regex,
+    mut list: Vec<ReThread>,
+    mut seen: Vec<u32>,
+    gen: u32,
+    pc0: u32,
+    saved0: [i32; 20],
+    sp: u64,
+    text_len: u64,
+    mut steps: u32,
+) {
+    // Iterative epsilon-closure using a small explicit stack (no recursion overflow).
+    let stk: Vec<ReThread> = Vec.new<ReThread>()
+    stk.push(ReThread { pc: pc0, saved: saved0 })
+    while !stk.is_empty() && steps < RE_MAX_STEPS {
+        steps += 1u32
+        let th: ReThread = try { stk.pop()? } catch { NotFound { .. } => break }
+        let idx: u64 = th.pc.to_u64()
+        if idx >= re.insts.len() { continue }
+        if seen[idx] == gen { continue }
+        seen[idx] = gen
+        let ins: ReInst = re.insts[idx]
+        if ins.op == RI_JMP {
+            stk.push(ReThread { pc: ins.x, saved: th.saved })
+        } else if ins.op == RI_SPLIT {
+            // Push y first so higher-priority x pops first.
+            stk.push(ReThread { pc: ins.y, saved: th.saved })
+            stk.push(ReThread { pc: ins.x, saved: th.saved })
+        } else if ins.op == RI_SAVE {
+            let sv: [i32; 20] = th.saved
+            if ins.x < 20u32 { sv[ins.x.to_u64()] = sp.to_i32() }
+            stk.push(ReThread { pc: th.pc + 1u32, saved: sv })
+        } else if ins.op == RI_BOL {
+            if sp == 0u64 { stk.push(ReThread { pc: th.pc + 1u32, saved: th.saved }) }
+        } else if ins.op == RI_EOL {
+            if sp == text_len { stk.push(ReThread { pc: th.pc + 1u32, saved: th.saved }) }
+        } else {
+            list.push(th)
+        }
+    }
+}
+
+priv fn re_run(re: Regex, text: str, start_at: u64, full_match: bool) -> Option<ReMatch> {
+    let n: u64 = text.len()
+    if start_at > n || n > 65_536u64 { return .None }
+    let m: u64 = re.insts.len()
+    let seen: Vec<u32> = Vec.with_capacity<u32>(m)
+    let k: u64 = 0u64
+    while k < m { seen.push(0u32); k += 1u64 }
+    let gen: u32 = 1u32
+    let steps: u32 = 0u32
+    let clist: Vec<ReThread> = Vec.new<ReThread>()
+    let nlist: Vec<ReThread> = Vec.new<ReThread>()
+    let empty_sv: [i32; 20] = [-1i32; 20]
+    let matched: bool = false
+    let best: [i32; 20] = [-1i32; 20]
+
+    let sp: u64 = start_at
+    while sp <= n && steps < RE_MAX_STEPS {
+        if !matched && (!full_match || sp == start_at) {
+            re_add_thread(re, mut clist, mut seen, gen, 0u32, empty_sv, sp, n, mut steps)
+        }
+        if clist.is_empty() && (matched || full_match) { break }
+        gen += 1u32
+        nlist.clear()
+        let has_byte: bool = sp < n
+        let b: u8 = if has_byte { text.byte(sp) } else { 0u8 }
+        let ti: u64 = 0u64
+        while ti < clist.len() && steps < RE_MAX_STEPS {
+            steps += 1u32
+            let th: ReThread = clist[ti]
+            let ins: ReInst = re.insts[th.pc.to_u64()]
+            if ins.op == RI_MATCH {
+                if !full_match || sp == n {
+                    matched = true
+                    best = th.saved
+                    break // leftmost-first: lower-priority threads dropped
+                }
+            } else if has_byte {
+                let ok: bool = if ins.op == RI_CHAR {
+                    b.to_u32() == ins.x
+                } else if ins.op == RI_ANY {
+                    b != 10u8
+                } else if ins.op == RI_CLASS {
+                    re_class_hit(re.classes[ins.x.to_u64()], b)
+                } else { false }
+                if ok {
+                    re_add_thread(re, mut nlist, mut seen, gen, th.pc + 1u32, th.saved, sp + 1u64, n, mut steps)
+                }
+            }
+            ti += 1u64
+        }
+        clist = move nlist
+        nlist = Vec.new<ReThread>()
+        sp += 1u64
+    }
+    if !matched { return .None }
+    let starts: [i32; 10] = [-1i32; 10]
+    let ends: [i32; 10] = [-1i32; 10]
+    let g: u64 = 0u64
+    while g < re.num_groups.to_u64() && g < 10u64 {
+        starts[g] = best[g * 2u64]
+        ends[g] = best[g * 2u64 + 1u64]
+        g += 1u64
+    }
+    .Some(ReMatch { starts: starts, ends: ends, num_groups: re.num_groups })
+}
+
+/// Returns true when `pattern` matches the entire `text` (`.None` on invalid pattern).
+pub fn regex_matches(pattern: str, text: str) -> Option<bool> {
+    let .Some(re) = regex_compile(pattern) else { return .None }
+    .Some(re_run(re, text, 0u64, true).is_some())
+}
+
+/// Finds the first match of `pattern` in `text` starting at `start_at`.
+pub fn regex_find_from(re: Regex, text: str, start_at: u64) -> Option<ReMatch> {
+    re_run(re, text, start_at, false)
+}
+
+/// Extracts group `g` from `text` (empty string if unmatched or invalid UTF-8 slice).
+pub fn regex_group_str(m: ReMatch, text: str, g: i32) -> str {
+    if g < 0i32 || g.to_u32() >= m.num_groups || g >= 10i32 { return "" }
+    let s: i32 = m.starts[g.to_u64()]
+    let e: i32 = m.ends[g.to_u64()]
+    if s < 0i32 || e < s || e.to_u64() > text.len() { return "" }
+    let su: u64 = text.floor_char_boundary(s.to_u64())
+    let eu: u64 = text.floor_char_boundary(e.to_u64())
+    if eu < su { return "" }
+    text[su..eu].clone()
+}
+
+/// Splits `text` on all non-overlapping matches of `pattern` (capped at `max_parts`).
+pub fn regex_split(pattern: str, text: str, max_parts: u64) -> Option<Vec<str>> {
+    let .Some(re) = regex_compile(pattern) else { return .None }
+    let out: Vec<str> = Vec.new<str>()
+    let last: u64 = 0u64
+    let pos: u64 = 0u64
+    while pos <= text.len() && out.len() + 1u64 < max_parts {
+        let .Some(m) = re_run(re, text, pos, false) else { break }
+        let s: u64 = m.starts[0u64].to_u64()
+        let e: u64 = m.ends[0u64].to_u64()
+        if s == e {
+            if pos >= text.len() { break }
+            pos += 1u64
+            continue
+        }
+        let ls: u64 = text.floor_char_boundary(last)
+        let ss: u64 = text.floor_char_boundary(s)
+        out.push(text[ls..ss].clone())
+        last = e
+        pos = e
+    }
+    let ls: u64 = text.floor_char_boundary(last)
+    out.push(text[ls..text.len()].clone())
+    .Some(out)
+}
+
+/// Replaces all non-overlapping matches of `pattern` in `text` with `repl` (supports `$0`..`$9` group refs).
+pub fn regex_replace_all(pattern: str, repl: str, text: str, max_out: u64) -> Option<str> {
+    let .Some(re) = regex_compile(pattern) else { return .None }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let last: u64 = 0u64
+    let pos: u64 = 0u64
+    let iters: u32 = 0u32
+    while pos <= text.len() && out.len() < max_out && iters < 2048u32 {
+        iters += 1u32
+        let .Some(m) = re_run(re, text, pos, false) else { break }
+        let s: u64 = m.starts[0u64].to_u64()
+        let e: u64 = m.ends[0u64].to_u64()
+        let ls: u64 = text.floor_char_boundary(last)
+        let ss: u64 = text.floor_char_boundary(s)
+        if ss > ls { out.push_str(text[ls..ss].clone()) }
+        let ri: u64 = 0u64
+        while ri < repl.len() && out.len() < max_out {
+            let rc: u8 = repl.byte(ri)
+            if rc == 36u8 && ri + 1u64 < repl.len() {
+                let d: u8 = repl.byte(ri + 1u64)
+                if d >= 48u8 && d <= 57u8 {
+                    out.push_str(regex_group_str(m, text, (d - 48u8).to_i32()))
+                    ri += 2u64
+                    continue
+                }
+            }
+            out.push_byte(rc)
+            ri += 1u64
+        }
+        last = e
+        if e == s {
+            if pos >= text.len() { break }
+            out.push_byte(text.byte(pos))
+            pos += 1u64
+            last = pos
+        } else {
+            pos = e
+        }
+    }
+    if last < text.len() && out.len() < max_out {
+        let ls: u64 = text.floor_char_boundary(last)
+        out.push_str(text[ls..text.len()].clone())
+    }
+    try { .Some(out.to_str()?) } catch { std.Malformed { .. } => .None }
+}

@@ -1,0 +1,147 @@
+namespace integrateddynamics
+
+// Client-side `HOOK_ITEM_TOOLTIP` handler for Variable Cards, Facades,
+// Energy Batteries, Mechanical machines, Proxy/Delay, Omni Connectors,
+// Wrench, and dismantled Cable Parts.
+
+priv const TT_GRAY: u32 = 0xAAAA_AAFFu32
+priv const TT_AQUA: u32 = 0x55FF_FFFFu32
+priv const TT_GOLD: u32 = 0xFFAA_00FFu32
+priv const TT_GREEN: u32 = 0x55FF_55FFu32
+priv const TT_WHITE: u32 = 0xFFFF_FFFFu32
+
+/// Collects custom tooltip lines `(text, rgba)` for an Integrated Dynamics item stack.
+pub fn collect_item_tooltip_lines(
+    item_hash: u64,
+    meta_id: u32,
+    ids: IdCatalog,
+    cfg: IdConfig,
+    w: IdWorld,
+    meta: IdMetaStore,
+    ops: Vec<OpMeta>,
+    aspects: Vec<AspectMeta>,
+    reg: RegistryCache,
+) -> Vec<(str, u32)> {
+    let out: Vec<(str, u32)> = Vec.new<(str, u32)>()
+    if item_hash == ids.i_variable {
+        let vf: VarFacade = meta.read_variable(meta_id)
+        if vf is .Empty {
+            out.push(("Unprogrammed", TT_GRAY))
+            return out
+        }
+        let vid: u32 = facade_var_id(vf)
+        let vt: u8 = facade_vt(vf)
+        if w.labels.lookup(vid) is .Some(lbl) {
+            if !lbl.is_empty() { out.push(("Label: ${lbl}", TT_WHITE)) }
+        }
+        out.push(("ID: ${vid}", TT_GRAY))
+        out.push(("Type: ${vt_name(vt)}", vt_rgba(vt)))
+        match vf {
+            .Value { val, .. } => {
+                out.push(("Value: ${val_to_compact_str(val, ops, reg, ids)}", TT_WHITE))
+            }
+            .Aspect { part_id, aspect_id, .. } => {
+                let an: str = match find_aspect_idx(aspects, aspect_id) { .Some(i) => aspects[i].name.clone(), .None => "#${aspect_id}" }
+                out.push(("Part #${part_id} - ${an}", TT_AQUA))
+            }
+            .Operator { op, input_ids, .. } => {
+                out.push(("Operator: ${op_to_str(op, ops)}", TT_GREEN))
+                if !input_ids.is_empty() {
+                    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+                    b.push_str("Inputs: ")
+                    let i: u64 = 0u64
+                    while i < input_ids.len() {
+                        if i > 0u64 { b.push_str(", ") }
+                        b.push_str("#${input_ids[i]}")
+                        i += 1u64
+                    }
+                    let s: str = try { b.to_str()? } catch { std.Malformed { .. } => "" }
+                    out.push((s, TT_GRAY))
+                }
+            }
+            .Proxy { proxy_id, .. } => { out.push(("Proxy ID: ${proxy_id}", TT_AQUA)) }
+            .Delay { delay_id, .. } => { out.push(("Delay ID: ${delay_id}", TT_AQUA)) }
+            .Empty => {}
+        }
+        return out
+    }
+    if item_hash == ids.i_facade {
+        match meta.read_facade(meta_id) {
+            .Some((sn, _ih)) => out.push(("Block: ${sn}", TT_AQUA)),
+            .None => out.push(("Craft with a block to disguise cables", TT_GRAY)),
+        }
+        return out
+    }
+    if item_hash == ids.b_energy_battery {
+        let (e, c): (i64, i64) = meta.read_energy(meta_id, cfg.battery_capacity)
+        let rate: i64 = battery_rate_for(cfg, c)
+        out.push(("Energy: ${format_compact_i64(e)} / ${format_compact_i64(c)} FE", TT_AQUA))
+        out.push(("Rate: ${format_compact_i64(rate)} FE/t", TT_GRAY))
+        return out
+    }
+    if item_hash == ids.b_energy_battery_creative {
+        out.push(("Energy: Infinite FE", TT_GOLD))
+        return out
+    }
+    if item_hash == ids.b_mech_squeezer || item_hash == ids.b_mech_drying_basin {
+        let def_c: i64 = if item_hash == ids.b_mech_squeezer { cfg.mech_squeezer_capacity } else { cfg.mech_drying_capacity }
+        let (e, c): (i64, i64) = meta.read_energy(meta_id, def_c)
+        out.push(("Energy: ${format_compact_i64(e)} / ${format_compact_i64(c)} FE", TT_AQUA))
+        let (ti, to): (FluidStack, FluidStack) = meta.read_tanks(meta_id)
+        if !ti.is_empty() { out.push(("Tank: ${ids.fluid_name(ti.fluid_hash)} ${ti.amount} mB", TT_GRAY)) }
+        if !to.is_empty() { out.push(("Out: ${ids.fluid_name(to.fluid_hash)} ${to.amount} mB", TT_GRAY)) }
+        return out
+    }
+    if item_hash == ids.b_proxy || item_hash == ids.b_delay {
+        let nid: u32 = meta.read_node_id(meta_id)
+        if nid != 0u32 { out.push(("ID: ${nid}", TT_AQUA)) }
+        return out
+    }
+    if item_hash == ids.i_wrench {
+        let wd: WrenchData = meta.read_wrench(meta_id)
+        out.push(("Mode: ${wrench_mode_label(wd.mode)}", TT_AQUA))
+        if wd.has_target {
+            out.push(("Target: ${wd.target.x}, ${wd.target.y}, ${wd.target.z}", TT_GRAY))
+        }
+        if wd.has_copy { out.push(("Has copied part config", TT_GREEN)) }
+        out.push(("Sneak+RMB air to change mode", TT_GRAY))
+        return out
+    }
+    if item_hash == ids.i_enh_offset {
+        out.push(("Increases part target offset range by +4", TT_GRAY))
+        return out
+    }
+    if ids.find_part(item_hash) is .Some(pk) {
+        if pk == PART_CONNECTOR_OMNI {
+            let grp: u32 = meta.read_omni_group(meta_id)
+            if grp != 0u32 { out.push(("Group ID: ${grp}", TT_AQUA)) }
+            else { out.push(("Unbound (craft two together to link)", TT_GRAY)) }
+        }
+        if meta.read_part_state(meta_id) is .Some((pid, s)) {
+            if pid != 0u32 { out.push(("Part ID: ${pid}", TT_GRAY)) }
+            if s.channel != 0i32 { out.push(("Channel: ${s.channel}", TT_GRAY)) }
+            if s.offset_enhancements > 0u8 { out.push(("Offset upgrades: ${s.offset_enhancements}", TT_AQUA)) }
+        }
+    }
+    out
+}
+
+/// Emits custom tooltip lines into `HOOK_ITEM_TOOLTIP`.
+pub fn emit_item_tooltip(
+    item_hash: u64,
+    meta_id: u32,
+    ids: IdCatalog,
+    cfg: IdConfig,
+    w: IdWorld,
+    meta: IdMetaStore,
+    ops: Vec<OpMeta>,
+    aspects: Vec<AspectMeta>,
+    reg: RegistryCache,
+) needs { marrow.Ui } {
+    let lines: Vec<(str, u32)> = collect_item_tooltip_lines(item_hash, meta_id, ids, cfg, w, meta, ops, aspects, reg)
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let _ = marrow.Ui.tooltip_add_line(lines[i].0, lines[i].1, 0u8)
+        i += 1u64
+    }
+}

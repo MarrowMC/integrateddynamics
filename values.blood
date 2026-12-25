@@ -1,0 +1,1445 @@
+namespace integrateddynamics
+
+// All 19 upstream Integrated Dynamics ValueTypes (14 concrete + 5 categories),
+// exact RGB display colors, owned `IdValue` (with lazy lists and curried /
+// higher-order `OpVal`), `VarFacade` (variable card payload), `EvalError`,
+// and bounded binary + base64 `encode` / `encode_compressed` / `decode`.
+
+/// `ValueTypes.BOOLEAN`.
+pub const VT_BOOLEAN: u8 = 0u8
+/// `ValueTypes.INTEGER`.
+pub const VT_INTEGER: u8 = 1u8
+/// `ValueTypes.DOUBLE`.
+pub const VT_DOUBLE: u8 = 2u8
+/// `ValueTypes.LONG`.
+pub const VT_LONG: u8 = 3u8
+/// `ValueTypes.STRING`.
+pub const VT_STRING: u8 = 4u8
+/// `ValueTypes.LIST`.
+pub const VT_LIST: u8 = 5u8
+/// `ValueTypes.OPERATOR`.
+pub const VT_OPERATOR: u8 = 6u8
+/// `ValueTypes.NBT`.
+pub const VT_NBT: u8 = 7u8
+/// `ValueTypes.OBJECT_BLOCK`.
+pub const VT_BLOCK: u8 = 8u8
+/// `ValueTypes.OBJECT_ITEMSTACK`.
+pub const VT_ITEM: u8 = 9u8
+/// `ValueTypes.OBJECT_ENTITY`.
+pub const VT_ENTITY: u8 = 10u8
+/// `ValueTypes.OBJECT_FLUIDSTACK`.
+pub const VT_FLUID: u8 = 11u8
+/// `ValueTypes.OBJECT_INGREDIENTS`.
+pub const VT_INGREDIENTS: u8 = 12u8
+/// `ValueTypes.OBJECT_RECIPE`.
+pub const VT_RECIPE: u8 = 13u8
+/// `ValueTypes.CATEGORY_ANY`.
+pub const VT_ANY: u8 = 14u8
+/// `ValueTypes.CATEGORY_NUMBER`.
+pub const VT_NUMBER: u8 = 15u8
+/// `ValueTypes.CATEGORY_NAMED`.
+pub const VT_NAMED: u8 = 16u8
+/// `ValueTypes.CATEGORY_UNIQUELY_NAMED`.
+pub const VT_UNIQUELY_NAMED: u8 = 17u8
+/// `ValueTypes.CATEGORY_NULLABLE`.
+pub const VT_NULLABLE: u8 = 18u8
+/// Number of concrete value types (0..14).
+pub const VT_CONCRETE_COUNT: u8 = 14u8
+/// Total value types including categories (0..19).
+pub const VT_TOTAL_COUNT: u8 = 19u8
+
+/// Returns the human-readable name of a `VT_*` type.
+pub fn vt_name(vt: u8) -> str {
+    match vt {
+        0u8 => "Boolean",
+        1u8 => "Integer",
+        2u8 => "Double",
+        3u8 => "Long",
+        4u8 => "String",
+        5u8 => "List",
+        6u8 => "Operator",
+        7u8 => "NBT",
+        8u8 => "Block",
+        9u8 => "Item",
+        10u8 => "Entity",
+        11u8 => "Fluid",
+        12u8 => "Ingredients",
+        13u8 => "Recipe",
+        14u8 => "Any",
+        15u8 => "Number",
+        16u8 => "Named",
+        17u8 => "Uniquely Named",
+        18u8 => "Nullable",
+        _ => "Any",
+    }
+}
+
+/// Returns the exact upstream 24-bit RGB display color (`0x00RRGGBB`) for `vt`.
+@budget(max_heap_allocs: 0)
+pub fn vt_rgb(vt: u8) -> u32 {
+    match vt {
+        0u8 => 0x2B2FE7u32,  // rgb(43, 47, 231)
+        1u8 => 0xF39604u32,  // rgb(243, 150, 4)
+        2u8 => 0xEBEA17u32,  // rgb(235, 234, 23)
+        3u8 => 0xD7FE17u32,  // rgb(215, 254, 23)
+        4u8 => 0xFA0A0Du32,  // rgb(250, 10, 13)
+        5u8 => 0xAF0301u32,  // rgb(175, 3, 1)
+        6u8 => 0x2BE72Fu32,  // rgb(43, 231, 47)
+        7u8 => 0x00AAAAu32,  // rgb(0, 170, 170)
+        8u8 => 0xF3F3F3u32,  // Object
+        9u8 => 0xF3F3F3u32,
+        10u8 => 0xF3F3F3u32,
+        11u8 => 0xF3F3F3u32,
+        12u8 => 0xF3F3F3u32,
+        13u8 => 0xF3F3F3u32,
+        14u8 => 0xF0F0F0u32, // Any
+        15u8 => 0xF3F504u32, // Number
+        16u8 => 0xFA0A0Du32, // Named
+        17u8 => 0xFA0A0Du32, // UniquelyNamed
+        18u8 => 0x646464u32, // Nullable
+        _ => 0xF0F0F0u32,
+    }
+}
+
+/// Returns a readable `0xRRGGBBFF` UI/tooltip color for `vt` (brightened for dark plates).
+@budget(max_heap_allocs: 0)
+pub fn vt_rgba(vt: u8) -> u32 {
+    match vt {
+        0u8 => 0x5577_FFFFu32,
+        1u8 => 0xFFAA_00FFu32,
+        2u8 => 0xFFFF_55FFu32,
+        3u8 => 0xD7FE_55FFu32,
+        4u8 => 0xFF55_55FFu32,
+        5u8 => 0xE044_44FFu32,
+        6u8 => 0x55FF_55FFu32,
+        7u8 => 0x00CC_CCFFu32,
+        15u8 => 0xFFCC_33FFu32,
+        18u8 => 0x9999_99FFu32,
+        _ => 0xE8E8_E8FFu32,
+    }
+}
+
+/// Returns true when a value of type `actual` can be passed where `expected` is required.
+@budget(max_heap_allocs: 0)
+pub fn vt_assignable(expected: u8, actual: u8) -> bool {
+    if expected == actual || expected == VT_ANY || actual == VT_ANY { return true }
+    if expected == VT_NUMBER {
+        return actual == VT_INTEGER || actual == VT_DOUBLE || actual == VT_LONG || actual == VT_NUMBER
+    }
+    if expected == VT_NAMED {
+        return actual == VT_BLOCK || actual == VT_ITEM || actual == VT_ENTITY || actual == VT_FLUID
+            || actual == VT_STRING || actual == VT_OPERATOR || actual == VT_BOOLEAN
+            || actual == VT_INTEGER || actual == VT_DOUBLE || actual == VT_LONG || actual == VT_NBT
+            || actual == VT_NAMED || actual == VT_UNIQUELY_NAMED
+    }
+    if expected == VT_UNIQUELY_NAMED {
+        return actual == VT_BLOCK || actual == VT_ITEM || actual == VT_ENTITY || actual == VT_FLUID
+            || actual == VT_OPERATOR || actual == VT_UNIQUELY_NAMED
+    }
+    if expected == VT_NULLABLE {
+        return actual == VT_BLOCK || actual == VT_ITEM || actual == VT_ENTITY || actual == VT_FLUID
+            || actual == VT_NBT || actual == VT_RECIPE || actual == VT_NULLABLE
+    }
+    if actual == VT_NUMBER && (expected == VT_INTEGER || expected == VT_DOUBLE || expected == VT_LONG) {
+        return true
+    }
+    false
+}
+
+/// Typed evaluation error (never crashes or hangs the server).
+pub enum EvalError {
+    /// Variable card not found in the active network.
+    MissingVar { pub var_id: u32 }
+    /// Referenced reader part or aspect not found in the active network.
+    MissingPart { pub part_id: u32 }
+    /// Referenced Proxy or Delay not found in the active network.
+    MissingNode { pub msg: str }
+    /// Cyclic dependency detected across variable cards or proxies.
+    Cycle { pub var_id: u32 }
+    /// Evaluation step or recursion depth budget exhausted.
+    BudgetExceeded { pub msg: str }
+    /// Operation attempted to fully materialize an infinite lazy list.
+    InfiniteList
+    /// Type mismatch.
+    TypeError { pub msg: str }
+    /// Division/modulo by zero or invalid numeric operation.
+    MathError { pub msg: str }
+    /// List index or slice out of bounds.
+    IndexError { pub msg: str }
+    /// Invalid regex, SNBT, NbtPath, or encoded value.
+    ParseError { pub msg: str }
+    /// User-raised error via `STRING_ERROR`.
+    UserError { pub msg: str }
+    /// Feature requires a pending Marrow core primitive (explicit, never faked).
+    BlockedOnCore { pub gap: str, pub detail: str }
+    /// Empty / unprogrammed variable card.
+    EmptyCard
+}
+
+/// Formats an `EvalError` into a short, human-readable message for GUIs and Display Panels.
+pub fn eval_err_msg(e: EvalError) -> str {
+    match e {
+        .MissingVar { var_id } => "Missing var #${var_id}",
+        .MissingPart { part_id } => "Missing part #${part_id}",
+        .MissingNode { msg } => msg.clone(),
+        .Cycle { var_id } => "Cycle at var #${var_id}",
+        .BudgetExceeded { msg } => "Limit: ${msg}",
+        .InfiniteList => "Infinite list",
+        .TypeError { msg } => "Type: ${msg}",
+        .MathError { msg } => "Math: ${msg}",
+        .IndexError { msg } => "Index: ${msg}",
+        .ParseError { msg } => "Parse: ${msg}",
+        .UserError { msg } => msg.clone(),
+        .BlockedOnCore { gap, detail } => "Unsupported (${gap}): ${detail}",
+        .EmptyCard => "Empty variable",
+    }
+}
+
+/// `ValueObjectTypeIngredients` payload.
+pub struct IngredientsVal {
+    /// Item stacks.
+    pub items: Vec<IdStack>
+    /// Fluid stacks.
+    pub fluids: Vec<FluidStack>
+    /// Energy amounts (FE).
+    pub energies: Vec<i64>
+}
+
+/// Empty `IngredientsVal`.
+pub fn IngredientsVal.empty() -> IngredientsVal {
+    IngredientsVal { items: Vec.new<IdStack>(), fluids: Vec.new<FluidStack>(), energies: Vec.new<i64>() }
+}
+
+/// Deep-clones an `IngredientsVal`.
+pub fn ing_clone(x: IngredientsVal) -> IngredientsVal {
+    let it: Vec<IdStack> = Vec.with_capacity<IdStack>(x.items.len())
+    let i: u64 = 0u64
+    while i < x.items.len() { it.push(x.items[i]); i += 1u64 }
+    let fl: Vec<FluidStack> = Vec.with_capacity<FluidStack>(x.fluids.len())
+    let j: u64 = 0u64
+    while j < x.fluids.len() { fl.push(x.fluids[j]); j += 1u64 }
+    let en: Vec<i64> = Vec.with_capacity<i64>(x.energies.len())
+    let k: u64 = 0u64
+    while k < x.energies.len() { en.push(x.energies[k]); k += 1u64 }
+    IngredientsVal { items: move it, fluids: move fl, energies: move en }
+}
+
+/// Equality on `IngredientsVal`.
+pub fn ing_eq(a: IngredientsVal, b: IngredientsVal) -> bool {
+    if a.items.len() != b.items.len() || a.fluids.len() != b.fluids.len() || a.energies.len() != b.energies.len() { return false }
+    let i: u64 = 0u64
+    while i < a.items.len() { if a.items[i] != b.items[i] { return false }; i += 1u64 }
+    let j: u64 = 0u64
+    while j < a.fluids.len() { if a.fluids[j] != b.fluids[j] { return false }; j += 1u64 }
+    let k: u64 = 0u64
+    while k < a.energies.len() { if a.energies[k] != b.energies[k] { return false }; k += 1u64 }
+    true
+}
+
+/// `ValueObjectTypeRecipe` payload.
+pub struct RecipeVal {
+    /// True when non-null.
+    pub present: bool
+    /// Input ingredients.
+    pub input: IngredientsVal
+    /// Output ingredients.
+    pub output: IngredientsVal
+}
+
+/// Empty (null) `RecipeVal`.
+pub fn RecipeVal.empty() -> RecipeVal {
+    RecipeVal { present: false, input: IngredientsVal.empty(), output: IngredientsVal.empty() }
+}
+
+/// Deep-clones a `RecipeVal`.
+pub fn recipe_clone(r: RecipeVal) -> RecipeVal {
+    RecipeVal { present: r.present, input: ing_clone(r.input), output: ing_clone(r.output) }
+}
+
+/// First-class operator value (base, curried, composed, flipped, predicate, or positioned).
+pub enum OpVal {
+    /// Built-in operator `OP_*`.
+    Base { pub id: u16 }
+    /// Partially applied operator with 1+ bound leading arguments.
+    Curried { pub inner: Vec<OpVal>, pub args: Vec<IdValue> }
+    /// `pipe(f, g)(x) = g(f(x))`.
+    Pipe { pub f: Vec<OpVal>, pub g: Vec<OpVal> }
+    /// `pipe2(f, g, h)(x) = h(f(x), g(x))`.
+    Pipe2 { pub f: Vec<OpVal>, pub g: Vec<OpVal>, pub h: Vec<OpVal> }
+    /// `flip(f)(a, b, ...) = f(b, a, ...)`.
+    Flip { pub inner: Vec<OpVal> }
+    /// `conj(f, g)(x) = f(x) && g(x)`.
+    Conj { pub f: Vec<OpVal>, pub g: Vec<OpVal> }
+    /// `disj(f, g)(x) = f(x) || g(x)`.
+    Disj { pub f: Vec<OpVal>, pub g: Vec<OpVal> }
+    /// `neg(f)(x) = !f(x)`.
+    Neg { pub inner: Vec<OpVal> }
+    /// `Network.ANY_VALUE` positioned operator: `var_id: Integer -> Any`.
+    NetVarById { pub net_id: u32 }
+    /// `Machine` positioned recipe handler operator (`mode` 0..5).
+    RecipeHandler { pub pos: BlockCoord, pub mode: u8 }
+}
+
+/// Materialized or lazy list value.
+pub enum IdList {
+    /// Concrete bounded slice of values.
+    Mat { pub elem_vt: u8, pub items: Vec<IdValue> }
+    /// Infinite lazy list `[seed, op(seed), op(op(seed)), ...]`.
+    LazyBuilt { pub seed: Vec<IdValue>, pub op: Vec<OpVal> }
+    /// Lazy `map(op, src)`.
+    Mapped { pub src: Vec<IdList>, pub op: Vec<OpVal> }
+    /// Lazy `filter(op, src)`.
+    Filtered { pub src: Vec<IdList>, pub op: Vec<OpVal> }
+    /// Lazy `tail(src)` (drops first element).
+    Tail { pub src: Vec<IdList> }
+    /// Lazy `concat(a, b)`.
+    Concat { pub a: Vec<IdList>, pub b: Vec<IdList> }
+    /// Lazy `append(src, val)`.
+    Append { pub src: Vec<IdList>, pub val: Vec<IdValue> }
+}
+
+/// Runtime value of any of the 14 concrete Integrated Dynamics `ValueType`s.
+pub enum IdValue {
+    /// Boolean.
+    Bool { pub v: bool }
+    /// 32-bit signed integer.
+    Int { pub v: i32 }
+    /// 64-bit IEEE float.
+    Double { pub v: f64 }
+    /// 64-bit signed integer.
+    Long { pub v: i64 }
+    /// UTF-8 string.
+    Str { pub v: str }
+    /// Lazy or materialized list.
+    List { pub v: IdList }
+    /// First-class operator.
+    Op { pub v: OpVal }
+    /// NBT tag (`End` = null).
+    Nbt { pub v: NbtTag }
+    /// BlockState (`""` = null/air, else canonical `"ns:path[k=v,...]"`).
+    Block { pub state_name: str }
+    /// ItemStack (`is_empty()` = null).
+    Item { pub stack: IdStack }
+    /// Entity reference (`entity_id == 0` = null).
+    Entity { pub entity_id: u64, pub label: str }
+    /// FluidStack (`is_empty()` = null).
+    Fluid { pub stack: FluidStack }
+    /// Ingredients bundle.
+    Ingredients { pub v: IngredientsVal }
+    /// Recipe (`!present` = null).
+    Recipe { pub v: RecipeVal }
+}
+
+/// Variable card payload stored in `MCP1` (`integrateddynamics:variable`).
+pub enum VarFacade {
+    /// Blank unprogrammed variable card.
+    Empty
+    /// Constant literal value.
+    Value { pub var_id: u32, pub val: IdValue }
+    /// Reader part aspect reference.
+    Aspect { pub var_id: u32, pub part_id: u32, pub aspect_id: u16, pub vt: u8 }
+    /// Operator expression referencing input variable IDs.
+    Operator { pub var_id: u32, pub op: OpVal, pub input_ids: Vec<u32>, pub out_vt: u8 }
+    /// Proxy block reference.
+    Proxy { pub var_id: u32, pub proxy_id: u32 }
+    /// Delay block reference (evaluates to the history `List`).
+    Delay { pub var_id: u32, pub delay_id: u32 }
+}
+
+/// Wraps one `OpVal` into a 1-element `Vec` (avoids recursive enum layout issues).
+pub fn op_box(move o: OpVal) -> Vec<OpVal> {
+    let v: Vec<OpVal> = Vec.with_capacity<OpVal>(1u64)
+    v.push(move o)
+    v
+}
+
+/// Wraps one `IdValue` into a 1-element `Vec`.
+pub fn val_box(move x: IdValue) -> Vec<IdValue> {
+    let v: Vec<IdValue> = Vec.with_capacity<IdValue>(1u64)
+    v.push(move x)
+    v
+}
+
+/// Wraps one `IdList` into a 1-element `Vec`.
+pub fn list_box(move l: IdList) -> Vec<IdList> {
+    let v: Vec<IdList> = Vec.with_capacity<IdList>(1u64)
+    v.push(move l)
+    v
+}
+
+/// Deep-clones an `OpVal`.
+pub fn op_clone(o: OpVal) -> OpVal {
+    match o {
+        .Base { id } => .Base { id: id },
+        .Curried { inner, args } => {
+            let a: Vec<IdValue> = Vec.with_capacity<IdValue>(args.len())
+            let i: u64 = 0u64
+            while i < args.len() { a.push(val_clone(args[i])); i += 1u64 }
+            let iv: Vec<OpVal> = if inner.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(inner[0u64])) }
+            .Curried { inner: move iv, args: move a }
+        }
+        .Pipe { f, g } => .Pipe {
+            f: if f.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(f[0u64])) },
+            g: if g.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(g[0u64])) },
+        },
+        .Pipe2 { f, g, h } => .Pipe2 {
+            f: if f.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(f[0u64])) },
+            g: if g.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(g[0u64])) },
+            h: if h.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(h[0u64])) },
+        },
+        .Flip { inner } => .Flip { inner: if inner.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(inner[0u64])) } },
+        .Conj { f, g } => .Conj {
+            f: if f.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(f[0u64])) },
+            g: if g.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(g[0u64])) },
+        },
+        .Disj { f, g } => .Disj {
+            f: if f.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(f[0u64])) },
+            g: if g.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(g[0u64])) },
+        },
+        .Neg { inner } => .Neg { inner: if inner.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(inner[0u64])) } },
+        .NetVarById { net_id } => .NetVarById { net_id: net_id },
+        .RecipeHandler { pos, mode } => .RecipeHandler { pos: pos, mode: mode },
+    }
+}
+
+/// Deep-clones an `IdList`.
+pub fn list_clone(l: IdList) -> IdList {
+    match l {
+        .Mat { elem_vt, items } => {
+            let o: Vec<IdValue> = Vec.with_capacity<IdValue>(items.len())
+            let i: u64 = 0u64
+            while i < items.len() { o.push(val_clone(items[i])); i += 1u64 }
+            .Mat { elem_vt: elem_vt, items: move o }
+        }
+        .LazyBuilt { seed, op } => .LazyBuilt {
+            seed: if seed.is_empty() { Vec.new<IdValue>() } else { val_box(val_clone(seed[0u64])) },
+            op: if op.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(op[0u64])) },
+        },
+        .Mapped { src, op } => .Mapped {
+            src: if src.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(src[0u64])) },
+            op: if op.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(op[0u64])) },
+        },
+        .Filtered { src, op } => .Filtered {
+            src: if src.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(src[0u64])) },
+            op: if op.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(op[0u64])) },
+        },
+        .Tail { src } => .Tail { src: if src.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(src[0u64])) } },
+        .Concat { a, b } => .Concat {
+            a: if a.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(a[0u64])) },
+            b: if b.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(b[0u64])) },
+        },
+        .Append { src, val } => .Append {
+            src: if src.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(src[0u64])) },
+            val: if val.is_empty() { Vec.new<IdValue>() } else { val_box(val_clone(val[0u64])) },
+        },
+    }
+}
+
+/// Returns true when `l` is structurally infinite (e.g. `LazyBuilt` or derived from one).
+pub fn list_is_infinite(l: IdList) -> bool {
+    match l {
+        .Mat { .. } => false,
+        .LazyBuilt { .. } => true,
+        .Mapped { src, .. } => !src.is_empty() && list_is_infinite(src[0u64]),
+        .Filtered { src, .. } => !src.is_empty() && list_is_infinite(src[0u64]),
+        .Tail { src } => !src.is_empty() && list_is_infinite(src[0u64]),
+        .Concat { a, b } => (!a.is_empty() && list_is_infinite(a[0u64])) || (!b.is_empty() && list_is_infinite(b[0u64])),
+        .Append { src, .. } => !src.is_empty() && list_is_infinite(src[0u64]),
+    }
+}
+
+/// Deep-clones an `IdValue`.
+pub fn val_clone(v: IdValue) -> IdValue {
+    match v {
+        .Bool { v: x } => .Bool { v: x },
+        .Int { v: x } => .Int { v: x },
+        .Double { v: x } => .Double { v: x },
+        .Long { v: x } => .Long { v: x },
+        .Str { v: x } => .Str { v: x.clone() },
+        .List { v: x } => .List { v: list_clone(x) },
+        .Op { v: x } => .Op { v: op_clone(x) },
+        .Nbt { v: x } => .Nbt { v: nbt_clone(x) },
+        .Block { state_name } => .Block { state_name: state_name.clone() },
+        .Item { stack } => .Item { stack: stack },
+        .Entity { entity_id, label } => .Entity { entity_id: entity_id, label: label.clone() },
+        .Fluid { stack } => .Fluid { stack: stack },
+        .Ingredients { v: x } => .Ingredients { v: ing_clone(x) },
+        .Recipe { v: x } => .Recipe { v: recipe_clone(x) },
+    }
+}
+
+/// Deep-clones a `VarFacade`.
+pub fn facade_clone(f: VarFacade) -> VarFacade {
+    match f {
+        .Empty => .Empty,
+        .Value { var_id, val } => .Value { var_id: var_id, val: val_clone(val) },
+        .Aspect { var_id, part_id, aspect_id, vt } => .Aspect { var_id: var_id, part_id: part_id, aspect_id: aspect_id, vt: vt },
+        .Operator { var_id, op, input_ids, out_vt } => {
+            let ids: Vec<u32> = Vec.with_capacity<u32>(input_ids.len())
+            let i: u64 = 0u64
+            while i < input_ids.len() { ids.push(input_ids[i]); i += 1u64 }
+            .Operator { var_id: var_id, op: op_clone(op), input_ids: move ids, out_vt: out_vt }
+        }
+        .Proxy { var_id, proxy_id } => .Proxy { var_id: var_id, proxy_id: proxy_id },
+        .Delay { var_id, delay_id } => .Delay { var_id: var_id, delay_id: delay_id },
+    }
+}
+
+/// Returns the `VT_*` concrete type ID of `v`.
+pub fn val_type(v: IdValue) -> u8 {
+    match v {
+        .Bool { .. } => VT_BOOLEAN,
+        .Int { .. } => VT_INTEGER,
+        .Double { .. } => VT_DOUBLE,
+        .Long { .. } => VT_LONG,
+        .Str { .. } => VT_STRING,
+        .List { .. } => VT_LIST,
+        .Op { .. } => VT_OPERATOR,
+        .Nbt { .. } => VT_NBT,
+        .Block { .. } => VT_BLOCK,
+        .Item { .. } => VT_ITEM,
+        .Entity { .. } => VT_ENTITY,
+        .Fluid { .. } => VT_FLUID,
+        .Ingredients { .. } => VT_INGREDIENTS,
+        .Recipe { .. } => VT_RECIPE,
+    }
+}
+
+/// Returns the default value for a concrete `VT_*`.
+pub fn val_default(vt: u8) -> IdValue {
+    match vt {
+        0u8 => .Bool { v: false },
+        1u8 => .Int { v: 0i32 },
+        2u8 => .Double { v: 0.0f64 },
+        3u8 => .Long { v: 0i64 },
+        4u8 => .Str { v: "" },
+        5u8 => .List { v: .Mat { elem_vt: VT_ANY, items: Vec.new<IdValue>() } },
+        6u8 => .Op { v: .Base { id: OP_GENERAL_IDENTITY } },
+        7u8 => .Nbt { v: .End },
+        8u8 => .Block { state_name: "" },
+        9u8 => .Item { stack: IdStack.empty() },
+        10u8 => .Entity { entity_id: 0u64, label: "" },
+        11u8 => .Fluid { stack: FluidStack.empty() },
+        12u8 => .Ingredients { v: IngredientsVal.empty() },
+        13u8 => .Recipe { v: RecipeVal.empty() },
+        _ => .Int { v: 0i32 },
+    }
+}
+
+/// Returns the variable ID of `f` (`0` when empty).
+pub fn facade_var_id(f: VarFacade) -> u32 {
+    match f {
+        .Empty => 0u32,
+        .Value { var_id, .. } => var_id,
+        .Aspect { var_id, .. } => var_id,
+        .Operator { var_id, .. } => var_id,
+        .Proxy { var_id, .. } => var_id,
+        .Delay { var_id, .. } => var_id,
+    }
+}
+
+/// Returns the declared output `VT_*` of `f`.
+pub fn facade_vt(f: VarFacade) -> u8 {
+    match f {
+        .Empty => VT_ANY,
+        .Value { val, .. } => val_type(val),
+        .Aspect { vt, .. } => vt,
+        .Operator { out_vt, .. } => out_vt,
+        .Proxy { .. } => VT_ANY,
+        .Delay { .. } => VT_LIST,
+    }
+}
+
+/// Computes the remaining arity of an `OpVal`.
+pub fn op_arity(o: OpVal, cat: Vec<OpMeta>) -> u8 {
+    match o {
+        .Base { id } => if id.to_u64() < cat.len() { cat[id.to_u64()].arity } else { 1u8 },
+        .Curried { inner, args } => {
+            if inner.is_empty() { return 0u8 }
+            let a: u8 = op_arity(inner[0u64], cat)
+            if args.len() >= a.to_u64() { 0u8 } else { (a.to_u64() - args.len()).to_u8() }
+        }
+        .Pipe { f, .. } => if f.is_empty() { 1u8 } else { op_arity(f[0u64], cat) },
+        .Pipe2 { .. } => 1u8,
+        .Flip { inner } => if inner.is_empty() { 2u8 } else { op_arity(inner[0u64], cat) },
+        .Conj { .. } => 1u8,
+        .Disj { .. } => 1u8,
+        .Neg { .. } => 1u8,
+        .NetVarById { .. } => 1u8,
+        .RecipeHandler { .. } => 1u8,
+    }
+}
+
+/// Computes the declared output `VT_*` of an `OpVal`.
+pub fn op_output_vt(o: OpVal, cat: Vec<OpMeta>) -> u8 {
+    match o {
+        .Base { id } => if id.to_u64() < cat.len() { cat[id.to_u64()].output } else { VT_ANY },
+        .Curried { inner, args } => {
+            if inner.is_empty() { return VT_ANY }
+            let a: u8 = op_arity(inner[0u64], cat)
+            if args.len() + 1u64 < a.to_u64() { VT_OPERATOR } else { op_output_vt(inner[0u64], cat) }
+        }
+        .Pipe { g, .. } => if g.is_empty() { VT_ANY } else { op_output_vt(g[0u64], cat) },
+        .Pipe2 { h, .. } => if h.is_empty() { VT_ANY } else { op_output_vt(h[0u64], cat) },
+        .Flip { inner } => if inner.is_empty() { VT_ANY } else { op_output_vt(inner[0u64], cat) },
+        .Conj { .. } => VT_BOOLEAN,
+        .Disj { .. } => VT_BOOLEAN,
+        .Neg { .. } => VT_BOOLEAN,
+        .NetVarById { .. } => VT_ANY,
+        .RecipeHandler { mode, .. } => if mode == 0u8 { VT_INGREDIENTS } else if mode == 4u8 || mode == 5u8 { VT_RECIPE } else { VT_LIST },
+    }
+}
+
+/// Returns a compact display string for an `OpVal`.
+pub fn op_to_str(o: OpVal, cat: Vec<OpMeta>) -> str {
+    match o {
+        .Base { id } => if id.to_u64() < cat.len() { cat[id.to_u64()].symbol.clone() } else { "op#${id}" },
+        .Curried { inner, args } => {
+            let s: str = if inner.is_empty() { "?" } else { op_to_str(inner[0u64], cat) }
+            "${s}(+${args.len()})"
+        }
+        .Pipe { f, g } => {
+            let fs: str = if f.is_empty() { "?" } else { op_to_str(f[0u64], cat) }
+            let gs: str = if g.is_empty() { "?" } else { op_to_str(g[0u64], cat) }
+            "(${fs} . ${gs})"
+        }
+        .Pipe2 { .. } => "pipe2",
+        .Flip { inner } => {
+            let s: str = if inner.is_empty() { "?" } else { op_to_str(inner[0u64], cat) }
+            "flip(${s})"
+        }
+        .Conj { .. } => "conj",
+        .Disj { .. } => "disj",
+        .Neg { .. } => "neg",
+        .NetVarById { .. } => "var_by_id",
+        .RecipeHandler { .. } => "recipe_fn",
+    }
+}
+
+/// Returns true if `v` is null under `ValueTypeCategoryNullable`.
+pub fn val_is_null(v: IdValue) -> bool {
+    match v {
+        .Block { state_name } => state_name.is_empty() || state_name == "minecraft:air",
+        .Item { stack } => stack.is_empty(),
+        .Entity { entity_id, .. } => entity_id == 0u64,
+        .Fluid { stack } => stack.is_empty(),
+        .Nbt { v: t } => t is .End,
+        .Recipe { v: r } => !r.present,
+        _ => false,
+    }
+}
+
+/// Returns a light level `0..=15` for `Dynamic Light Panel` (matching upstream `ValueTypeLightLevels`).
+pub fn val_light_level(v: IdValue) -> u8 {
+    match v {
+        .Bool { v: b } => if b { 15u8 } else { 0u8 },
+        .Int { v: i } => if i <= 0i32 { 0u8 } else if i >= 15i32 { 15u8 } else { i.to_u8() },
+        .Long { v: l } => if l <= 0i64 { 0u8 } else if l >= 15i64 { 15u8 } else { l.to_u8() },
+        .Double { v: d } => if d <= 0.0f64 { 0u8 } else if d >= 15.0f64 { 15u8 } else { d.to_i32().to_u8() },
+        .Str { v: s } => if s.is_empty() { 0u8 } else { 15u8 },
+        .List { v: l } => match l {
+            .Mat { items, .. } => if items.len() >= 15u64 { 15u8 } else { items.len().to_u8() },
+            _ => 15u8,
+        },
+        _ => if val_is_null(v) { 0u8 } else { 15u8 },
+    }
+}
+
+/// Structural equality on two `IdValue`s (materialized lists only; lazy lists compare false unless both empty).
+pub fn val_eq(a: IdValue, b: IdValue) -> bool {
+    match a {
+        .Bool { v } => if b is .Bool { v: bv } { v == bv } else { false },
+        .Int { v } => match b {
+            .Int { v: bv } => v == bv,
+            .Long { v: bv } => v.to_i64() == bv,
+            .Double { v: bv } => v.to_f64() == bv,
+            _ => false,
+        },
+        .Long { v } => match b {
+            .Long { v: bv } => v == bv,
+            .Int { v: bv } => v == bv.to_i64(),
+            .Double { v: bv } => v.to_f64() == bv,
+            _ => false,
+        },
+        .Double { v } => match b {
+            .Double { v: bv } => v == bv,
+            .Int { v: bv } => v == bv.to_f64(),
+            .Long { v: bv } => v == bv.to_f64(),
+            _ => false,
+        },
+        .Str { v } => if b is .Str { v: bv } { v == bv } else { false },
+        .Nbt { v } => if b is .Nbt { v: bv } { nbt_eq(v, bv) } else { false },
+        .Block { state_name } => if b is .Block { state_name: bs } { state_name == bs } else { false },
+        .Item { stack } => if b is .Item { stack: bs } { stack == bs } else { false },
+        .Entity { entity_id, .. } => if b is .Entity { entity_id: be, .. } { entity_id == be } else { false },
+        .Fluid { stack } => if b is .Fluid { stack: bs } { stack == bs } else { false },
+        .Ingredients { v } => if b is .Ingredients { v: bv } { ing_eq(v, bv) } else { false },
+        .Recipe { v } => if b is .Recipe { v: bv } { v.present == bv.present && ing_eq(v.input, bv.input) && ing_eq(v.output, bv.output) } else { false },
+        .Op { v } => if b is .Op { v: bv } { op_eq(v, bv) } else { false },
+        .List { v } => {
+            if v is .Mat { items: ai, .. } {
+                if b is .List { v: bl } {
+                    if bl is .Mat { items: bi, .. } {
+                        if ai.len() != bi.len() { return false }
+                        let i: u64 = 0u64
+                        while i < ai.len() {
+                            if !val_eq(ai[i], bi[i]) { return false }
+                            i += 1u64
+                        }
+                        return true
+                    }
+                }
+            }
+            false
+        }
+    }
+}
+
+priv fn op_eq(a: OpVal, b: OpVal) -> bool {
+    match a {
+        .Base { id } => if b is .Base { id: bi } { id == bi } else { false },
+        .NetVarById { net_id } => if b is .NetVarById { net_id: bn } { net_id == bn } else { false },
+        .RecipeHandler { pos, mode } => if b is .RecipeHandler { pos: bp, mode: bm } { pos == bp && mode == bm } else { false },
+        _ => {
+            let ba: std.bytes.Bytes = std.bytes.Bytes.new()
+            let bb: std.bytes.Bytes = std.bytes.Bytes.new()
+            if !op_encode_bin(a, mut ba, 0u32, 16u32, 4096u64) { return false }
+            if !op_encode_bin(b, mut bb, 0u32, 16u32, 4096u64) { return false }
+            std.bytes.eq(ba.view_of(), bb.view_of())
+        }
+    }
+}
+
+/// Formats an `IdValue` into a compact human-readable string.
+pub fn val_to_compact_str(v: IdValue, cat: Vec<OpMeta>, reg: RegistryCache, ids: IdCatalog) -> str {
+    match v {
+        .Bool { v: b } => if b { "true" } else { "false" },
+        .Int { v: i } => "${i}",
+        .Long { v: l } => "${l}",
+        .Double { v: d } => {
+            if d != d { return "NaN" }
+            let s: str = "${d}"
+            if s.len() > 10u64 { s[0u64..10u64].clone() } else { s }
+        }
+        .Str { v: s } => s.clone(),
+        .Op { v: o } => op_to_str(o, cat),
+        .Nbt { v: t } => {
+            let s: str = nbt_to_snbt(t)
+            if s.is_empty() { "null" } else if s.len() > 64u64 { "${s[0u64..s.floor_char_boundary(61u64)].clone()}..." } else { s }
+        }
+        .Block { state_name } => if state_name.is_empty() { "null" } else { state_name.clone() },
+        .Item { stack } => {
+            if stack.is_empty() { return "empty" }
+            let nm: str = reg.item_id(stack.item_hash)
+            let show: str = if nm.is_empty() { "item" } else { nm }
+            "${show} x${stack.count}"
+        }
+        .Entity { entity_id, label } => {
+            if entity_id == 0u64 { "null" } else if !label.is_empty() { label.clone() } else { "entity#${entity_id}" }
+        }
+        .Fluid { stack } => {
+            if stack.is_empty() { return "empty" }
+            let nm: str = ids.fluid_name(stack.fluid_hash)
+            "${nm} ${stack.amount}mB"
+        }
+        .List { v: l } => match l {
+            .Mat { items, .. } => {
+                let b: std.bytes.Bytes = std.bytes.Bytes.new()
+                b.push_byte(91u8)
+                let lim: u64 = if items.len() > 6u64 { 6u64 } else { items.len() }
+                let i: u64 = 0u64
+                while i < lim {
+                    if i > 0u64 { b.push_str(", ") }
+                    b.push_str(val_to_compact_str(items[i], cat, reg, ids))
+                    i += 1u64
+                }
+                if items.len() > 6u64 { b.push_str(", ...") }
+                b.push_byte(93u8)
+                try { b.to_str()? } catch { std.Malformed { .. } => "[...]" }
+            }
+            _ => "[lazy...]",
+        },
+        .Ingredients { v: ig } => "Ing(${ig.items.len()}i,${ig.fluids.len()}f,${ig.energies.len()}e)",
+        .Recipe { v: r } => if !r.present { "null" } else { "Recipe(${r.input.items.len()}->${r.output.items.len()})" },
+    }
+}
+
+// --- Bounded binary codec for IdValue, OpVal, IdList, VarFacade ---
+
+priv fn vb_put_str(mut b: std.bytes.Bytes, s: str, max_len: u64) -> bool {
+    if b.len() + 4u64 + s.len() > max_len { return false }
+    b.push_u32_le(s.len().to_u32())
+    b.push_str(s)
+    true
+}
+
+priv fn vb_get_str(src: [u8], mut off: u64, max_s: u64) -> Option<str> {
+    if off + 4u64 > src.len() { return .None }
+    let n: u64 = wire.get_u32_le(src, off).to_u64()
+    off += 4u64
+    if n > max_s || off + n > src.len() { return .None }
+    let s: Option<str> = try { .Some(std.text.from_utf8_slice(src[off..(off + n)])?) } catch { std.Malformed { .. } => .None }
+    off += n
+    s
+}
+
+priv fn vb_put_stack(mut b: std.bytes.Bytes, s: IdStack) {
+    b.push_u64_le(s.item_hash)
+    b.push_u32_le(s.meta_id)
+    b.push_u16_le(s.max_stack)
+    b.push_u64_le(s.count.to_u64())
+}
+
+priv fn vb_get_stack(src: [u8], mut off: u64) -> Option<IdStack> {
+    if off + 22u64 > src.len() { return .None }
+    let ih: u64 = wire.get_u64_le(src, off)
+    let mid: u32 = wire.get_u32_le(src, off + 8u64)
+    let ms: u16 = wire.get_u16_le(src, off + 12u64)
+    let cnt: i64 = wire.get_i64_le(src, off + 14u64)
+    off += 22u64
+    .Some(IdStack.new(ih, mid, ms, cnt))
+}
+
+priv fn vb_put_ing(mut b: std.bytes.Bytes, ig: IngredientsVal, max_len: u64) -> bool {
+    if ig.items.len() > 256u64 || ig.fluids.len() > 256u64 || ig.energies.len() > 256u64 { return false }
+    if b.len() + 12u64 + ig.items.len() * 22u64 + ig.fluids.len() * 16u64 + ig.energies.len() * 8u64 > max_len { return false }
+    b.push_u32_le(ig.items.len().to_u32())
+    let i: u64 = 0u64
+    while i < ig.items.len() { vb_put_stack(mut b, ig.items[i]); i += 1u64 }
+    b.push_u32_le(ig.fluids.len().to_u32())
+    let j: u64 = 0u64
+    while j < ig.fluids.len() {
+        b.push_u64_le(ig.fluids[j].fluid_hash)
+        b.push_u64_le(ig.fluids[j].amount.to_u64())
+        j += 1u64
+    }
+    b.push_u32_le(ig.energies.len().to_u32())
+    let k: u64 = 0u64
+    while k < ig.energies.len() {
+        let tmp: [u8; 8] = [0u8; 8]
+        wire.put_i64_le(mut tmp, 0u64, ig.energies[k])
+        b.push_bytes(tmp)
+        k += 1u64
+    }
+    true
+}
+
+priv fn vb_get_ing(src: [u8], mut off: u64) -> Option<IngredientsVal> {
+    if off + 4u64 > src.len() { return .None }
+    let ni: u64 = wire.get_u32_le(src, off).to_u64()
+    off += 4u64
+    if ni > 256u64 { return .None }
+    let items: Vec<IdStack> = Vec.with_capacity<IdStack>(ni)
+    let i: u64 = 0u64
+    while i < ni {
+        let .Some(st) = vb_get_stack(src, mut off) else { return .None }
+        items.push(st)
+        i += 1u64
+    }
+    if off + 4u64 > src.len() { return .None }
+    let nf: u64 = wire.get_u32_le(src, off).to_u64()
+    off += 4u64
+    if nf > 256u64 || off + nf * 16u64 > src.len() { return .None }
+    let fluids: Vec<FluidStack> = Vec.with_capacity<FluidStack>(nf)
+    let j: u64 = 0u64
+    while j < nf {
+        let fh: u64 = wire.get_u64_le(src, off)
+        let fa: i64 = wire.get_i64_le(src, off + 8u64)
+        off += 16u64
+        fluids.push(FluidStack.new(fh, fa))
+        j += 1u64
+    }
+    if off + 4u64 > src.len() { return .None }
+    let ne: u64 = wire.get_u32_le(src, off).to_u64()
+    off += 4u64
+    if ne > 256u64 || off + ne * 8u64 > src.len() { return .None }
+    let energies: Vec<i64> = Vec.with_capacity<i64>(ne)
+    let k: u64 = 0u64
+    while k < ne {
+        energies.push(wire.get_i64_le(src, off))
+        off += 8u64
+        k += 1u64
+    }
+    .Some(IngredientsVal { items: move items, fluids: move fluids, energies: move energies })
+}
+
+/// Encodes an `OpVal` into `b` with depth and byte bounds.
+pub fn op_encode_bin(o: OpVal, mut b: std.bytes.Bytes, depth: u32, max_d: u32, max_len: u64) -> bool {
+    if depth > max_d || b.len() + 20u64 > max_len { return false }
+    match o {
+        .Base { id } => { b.push_byte(0u8); b.push_u16_le(id); true }
+        .Curried { inner, args } => {
+            if inner.is_empty() || args.len() > 8u64 { return false }
+            b.push_byte(1u8)
+            if !op_encode_bin(inner[0u64], mut b, depth + 1u32, max_d, max_len) { return false }
+            b.push_byte(args.len().to_u8())
+            let i: u64 = 0u64
+            while i < args.len() {
+                if !val_encode_bin(args[i], mut b, depth + 1u32, max_d, max_len) { return false }
+                i += 1u64
+            }
+            true
+        }
+        .Pipe { f, g } => {
+            if f.is_empty() || g.is_empty() { return false }
+            b.push_byte(2u8)
+            op_encode_bin(f[0u64], mut b, depth + 1u32, max_d, max_len) && op_encode_bin(g[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+        .Pipe2 { f, g, h } => {
+            if f.is_empty() || g.is_empty() || h.is_empty() { return false }
+            b.push_byte(3u8)
+            op_encode_bin(f[0u64], mut b, depth + 1u32, max_d, max_len)
+                && op_encode_bin(g[0u64], mut b, depth + 1u32, max_d, max_len)
+                && op_encode_bin(h[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+        .Flip { inner } => {
+            if inner.is_empty() { return false }
+            b.push_byte(4u8)
+            op_encode_bin(inner[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+        .Conj { f, g } => {
+            if f.is_empty() || g.is_empty() { return false }
+            b.push_byte(5u8)
+            op_encode_bin(f[0u64], mut b, depth + 1u32, max_d, max_len) && op_encode_bin(g[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+        .Disj { f, g } => {
+            if f.is_empty() || g.is_empty() { return false }
+            b.push_byte(6u8)
+            op_encode_bin(f[0u64], mut b, depth + 1u32, max_d, max_len) && op_encode_bin(g[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+        .Neg { inner } => {
+            if inner.is_empty() { return false }
+            b.push_byte(7u8)
+            op_encode_bin(inner[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+        .NetVarById { net_id } => { b.push_byte(8u8); b.push_u32_le(net_id); true }
+        .RecipeHandler { pos, mode } => {
+            b.push_byte(9u8)
+            let tmp: [u8; 16] = [0u8; 16]
+            wire.put_i32_le(mut tmp, 0u64, pos.dim)
+            wire.put_i32_le(mut tmp, 4u64, pos.x)
+            wire.put_i32_le(mut tmp, 8u64, pos.y)
+            wire.put_i32_le(mut tmp, 12u64, pos.z)
+            b.push_bytes(tmp)
+            b.push_byte(mode)
+            true
+        }
+    }
+}
+
+/// Decodes an `OpVal` from `src` at `off`.
+pub fn op_decode_bin(src: [u8], mut off: u64, depth: u32, max_d: u32) -> Option<OpVal> {
+    if depth > max_d || off >= src.len() { return .None }
+    let tag: u8 = src[off]
+    off += 1u64
+    if tag == 0u8 {
+        if off + 2u64 > src.len() { return .None }
+        let id: u16 = wire.get_u16_le(src, off)
+        off += 2u64
+        if id.to_u32() >= OP_COUNT { return .None }
+        return .Some(.Base { id: id })
+    }
+    if tag == 1u8 {
+        let .Some(inn) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        if off >= src.len() { return .None }
+        let na: u64 = src[off].to_u64()
+        off += 1u64
+        if na > 8u64 { return .None }
+        let args: Vec<IdValue> = Vec.with_capacity<IdValue>(na)
+        let i: u64 = 0u64
+        while i < na {
+            let .Some(av) = val_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+            args.push(move av)
+            i += 1u64
+        }
+        return .Some(.Curried { inner: op_box(move inn), args: move args })
+    }
+    if tag == 2u8 || tag == 5u8 || tag == 6u8 {
+        let .Some(f) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        let .Some(g) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        if tag == 2u8 { return .Some(.Pipe { f: op_box(move f), g: op_box(move g) }) }
+        if tag == 5u8 { return .Some(.Conj { f: op_box(move f), g: op_box(move g) }) }
+        return .Some(.Disj { f: op_box(move f), g: op_box(move g) })
+    }
+    if tag == 3u8 {
+        let .Some(f) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        let .Some(g) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        let .Some(h) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        return .Some(.Pipe2 { f: op_box(move f), g: op_box(move g), h: op_box(move h) })
+    }
+    if tag == 4u8 || tag == 7u8 {
+        let .Some(inn) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        if tag == 4u8 { return .Some(.Flip { inner: op_box(move inn) }) }
+        return .Some(.Neg { inner: op_box(move inn) })
+    }
+    if tag == 8u8 {
+        if off + 4u64 > src.len() { return .None }
+        let nid: u32 = wire.get_u32_le(src, off)
+        off += 4u64
+        return .Some(.NetVarById { net_id: nid })
+    }
+    if tag == 9u8 {
+        if off + 17u64 > src.len() { return .None }
+        let p: BlockCoord = coord(wire.get_i32_le(src, off), wire.get_i32_le(src, off + 4u64), wire.get_i32_le(src, off + 8u64), wire.get_i32_le(src, off + 12u64))
+        let mode: u8 = src[off + 16u64]
+        off += 17u64
+        return .Some(.RecipeHandler { pos: p, mode: mode })
+    }
+    .None
+}
+
+priv fn list_encode_bin(l: IdList, mut b: std.bytes.Bytes, depth: u32, max_d: u32, max_len: u64) -> bool {
+    if depth > max_d || b.len() + 8u64 > max_len { return false }
+    match l {
+        .Mat { elem_vt, items } => {
+            if items.len() > 2048u64 { return false }
+            b.push_byte(0u8)
+            b.push_byte(elem_vt)
+            b.push_u32_le(items.len().to_u32())
+            let i: u64 = 0u64
+            while i < items.len() {
+                if !val_encode_bin(items[i], mut b, depth + 1u32, max_d, max_len) { return false }
+                i += 1u64
+            }
+            true
+        }
+        .LazyBuilt { seed, op } => {
+            if seed.is_empty() || op.is_empty() { return false }
+            b.push_byte(1u8)
+            val_encode_bin(seed[0u64], mut b, depth + 1u32, max_d, max_len) && op_encode_bin(op[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+        .Mapped { src, op } => {
+            if src.is_empty() || op.is_empty() { return false }
+            b.push_byte(2u8)
+            list_encode_bin(src[0u64], mut b, depth + 1u32, max_d, max_len) && op_encode_bin(op[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+        .Filtered { src, op } => {
+            if src.is_empty() || op.is_empty() { return false }
+            b.push_byte(3u8)
+            list_encode_bin(src[0u64], mut b, depth + 1u32, max_d, max_len) && op_encode_bin(op[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+        .Tail { src } => {
+            if src.is_empty() { return false }
+            b.push_byte(4u8)
+            list_encode_bin(src[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+        .Concat { a, b: lb } => {
+            if a.is_empty() || lb.is_empty() { return false }
+            b.push_byte(5u8)
+            list_encode_bin(a[0u64], mut b, depth + 1u32, max_d, max_len) && list_encode_bin(lb[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+        .Append { src, val } => {
+            if src.is_empty() || val.is_empty() { return false }
+            b.push_byte(6u8)
+            list_encode_bin(src[0u64], mut b, depth + 1u32, max_d, max_len) && val_encode_bin(val[0u64], mut b, depth + 1u32, max_d, max_len)
+        }
+    }
+}
+
+priv fn list_decode_bin(src: [u8], mut off: u64, depth: u32, max_d: u32) -> Option<IdList> {
+    if depth > max_d || off >= src.len() { return .None }
+    let tag: u8 = src[off]
+    off += 1u64
+    if tag == 0u8 {
+        if off + 5u64 > src.len() { return .None }
+        let evt: u8 = src[off]
+        let n: u64 = wire.get_u32_le(src, off + 1u64).to_u64()
+        off += 5u64
+        if n > 2048u64 || evt >= VT_TOTAL_COUNT { return .None }
+        let items: Vec<IdValue> = Vec.with_capacity<IdValue>(n)
+        let i: u64 = 0u64
+        while i < n {
+            let .Some(v) = val_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+            items.push(move v)
+            i += 1u64
+        }
+        return .Some(.Mat { elem_vt: evt, items: move items })
+    }
+    if tag == 1u8 {
+        let .Some(sd) = val_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        let .Some(op) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        return .Some(.LazyBuilt { seed: val_box(move sd), op: op_box(move op) })
+    }
+    if tag == 2u8 || tag == 3u8 {
+        let .Some(ls) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        let .Some(op) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        if tag == 2u8 { return .Some(.Mapped { src: list_box(move ls), op: op_box(move op) }) }
+        return .Some(.Filtered { src: list_box(move ls), op: op_box(move op) })
+    }
+    if tag == 4u8 {
+        let .Some(ls) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        return .Some(.Tail { src: list_box(move ls) })
+    }
+    if tag == 5u8 {
+        let .Some(a) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        let .Some(b) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        return .Some(.Concat { a: list_box(move a), b: list_box(move b) })
+    }
+    if tag == 6u8 {
+        let .Some(ls) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        let .Some(v) = val_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        return .Some(.Append { src: list_box(move ls), val: val_box(move v) })
+    }
+    .None
+}
+
+/// Encodes an `IdValue` into `b` with strict depth and length bounds.
+pub fn val_encode_bin(v: IdValue, mut b: std.bytes.Bytes, depth: u32, max_d: u32, max_len: u64) -> bool {
+    if depth > max_d || b.len() + 24u64 > max_len { return false }
+    match v {
+        .Bool { v: x } => { b.push_byte(VT_BOOLEAN); b.push_byte(if x { 1u8 } else { 0u8 }); true }
+        .Int { v: x } => {
+            b.push_byte(VT_INTEGER)
+            let tmp: [u8; 4] = [0u8; 4]
+            wire.put_i32_le(mut tmp, 0u64, x)
+            b.push_bytes(tmp)
+            true
+        }
+        .Double { v: x } => {
+            b.push_byte(VT_DOUBLE)
+            let tmp: [u8; 8] = [0u8; 8]
+            wire.put_f64_le(mut tmp, 0u64, x)
+            b.push_bytes(tmp)
+            true
+        }
+        .Long { v: x } => {
+            b.push_byte(VT_LONG)
+            let tmp: [u8; 8] = [0u8; 8]
+            wire.put_i64_le(mut tmp, 0u64, x)
+            b.push_bytes(tmp)
+            true
+        }
+        .Str { v: s } => { b.push_byte(VT_STRING); vb_put_str(mut b, s, max_len) }
+        .List { v: l } => { b.push_byte(VT_LIST); list_encode_bin(l, mut b, depth + 1u32, max_d, max_len) }
+        .Op { v: o } => { b.push_byte(VT_OPERATOR); op_encode_bin(o, mut b, depth + 1u32, max_d, max_len) }
+        .Nbt { v: t } => { b.push_byte(VT_NBT); vb_put_str(mut b, nbt_to_snbt(t), max_len) }
+        .Block { state_name } => { b.push_byte(VT_BLOCK); vb_put_str(mut b, state_name, max_len) }
+        .Item { stack } => { b.push_byte(VT_ITEM); vb_put_stack(mut b, stack); true }
+        .Entity { entity_id, label } => { b.push_byte(VT_ENTITY); b.push_u64_le(entity_id); vb_put_str(mut b, label, max_len) }
+        .Fluid { stack } => {
+            b.push_byte(VT_FLUID)
+            b.push_u64_le(stack.fluid_hash)
+            let tmp: [u8; 8] = [0u8; 8]
+            wire.put_i64_le(mut tmp, 0u64, stack.amount)
+            b.push_bytes(tmp)
+            true
+        }
+        .Ingredients { v: ig } => { b.push_byte(VT_INGREDIENTS); vb_put_ing(mut b, ig, max_len) }
+        .Recipe { v: r } => {
+            b.push_byte(VT_RECIPE)
+            b.push_byte(if r.present { 1u8 } else { 0u8 })
+            vb_put_ing(mut b, r.input, max_len) && vb_put_ing(mut b, r.output, max_len)
+        }
+    }
+}
+
+/// Decodes an `IdValue` from `src` at `off`.
+pub fn val_decode_bin(src: [u8], mut off: u64, depth: u32, max_d: u32) -> Option<IdValue> {
+    if depth > max_d || off >= src.len() { return .None }
+    let tag: u8 = src[off]
+    off += 1u64
+    if tag == VT_BOOLEAN {
+        if off >= src.len() { return .None }
+        let x: u8 = src[off]
+        off += 1u64
+        return .Some(.Bool { v: x != 0u8 })
+    }
+    if tag == VT_INTEGER {
+        if off + 4u64 > src.len() { return .None }
+        let x: i32 = wire.get_i32_le(src, off)
+        off += 4u64
+        return .Some(.Int { v: x })
+    }
+    if tag == VT_DOUBLE {
+        if off + 8u64 > src.len() { return .None }
+        let x: f64 = wire.get_f64_le(src, off)
+        off += 8u64
+        return .Some(.Double { v: x })
+    }
+    if tag == VT_LONG {
+        if off + 8u64 > src.len() { return .None }
+        let x: i64 = wire.get_i64_le(src, off)
+        off += 8u64
+        return .Some(.Long { v: x })
+    }
+    if tag == VT_STRING {
+        let .Some(s) = vb_get_str(src, mut off, 65536u64) else { return .None }
+        return .Some(.Str { v: move s })
+    }
+    if tag == VT_LIST {
+        let .Some(l) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        return .Some(.List { v: move l })
+    }
+    if tag == VT_OPERATOR {
+        let .Some(o) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
+        return .Some(.Op { v: move o })
+    }
+    if tag == VT_NBT {
+        let .Some(s) = vb_get_str(src, mut off, 65536u64) else { return .None }
+        let .Some(t) = nbt_parse_snbt(s) else { return .None }
+        return .Some(.Nbt { v: move t })
+    }
+    if tag == VT_BLOCK {
+        let .Some(s) = vb_get_str(src, mut off, 1024u64) else { return .None }
+        return .Some(.Block { state_name: move s })
+    }
+    if tag == VT_ITEM {
+        let .Some(st) = vb_get_stack(src, mut off) else { return .None }
+        return .Some(.Item { stack: st })
+    }
+    if tag == VT_ENTITY {
+        if off + 8u64 > src.len() { return .None }
+        let eid: u64 = wire.get_u64_le(src, off)
+        off += 8u64
+        let .Some(lbl) = vb_get_str(src, mut off, 256u64) else { return .None }
+        return .Some(.Entity { entity_id: eid, label: move lbl })
+    }
+    if tag == VT_FLUID {
+        if off + 16u64 > src.len() { return .None }
+        let fh: u64 = wire.get_u64_le(src, off)
+        let fa: i64 = wire.get_i64_le(src, off + 8u64)
+        off += 16u64
+        return .Some(.Fluid { stack: FluidStack.new(fh, fa) })
+    }
+    if tag == VT_INGREDIENTS {
+        let .Some(ig) = vb_get_ing(src, mut off) else { return .None }
+        return .Some(.Ingredients { v: move ig })
+    }
+    if tag == VT_RECIPE {
+        if off >= src.len() { return .None }
+        let pr: bool = src[off] != 0u8
+        off += 1u64
+        let .Some(inp) = vb_get_ing(src, mut off) else { return .None }
+        let .Some(out) = vb_get_ing(src, mut off) else { return .None }
+        return .Some(.Recipe { v: RecipeVal { present: pr, input: move inp, output: move out } })
+    }
+    .None
+}
+
+/// Encodes a `VarFacade` into binary bytes (for `MCP1` `integrateddynamics:variable`).
+pub fn facade_encode(f: VarFacade) -> Option<Vec<u8>> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    b.push_byte(1u8) // version 1
+    let ok: bool = match f {
+        .Empty => { b.push_byte(0u8); true }
+        .Value { var_id, val } => {
+            b.push_byte(1u8)
+            b.push_u32_le(var_id)
+            val_encode_bin(val, mut b, 0u32, 32u32, 32768u64)
+        }
+        .Aspect { var_id, part_id, aspect_id, vt } => {
+            b.push_byte(2u8)
+            b.push_u32_le(var_id)
+            b.push_u32_le(part_id)
+            b.push_u16_le(aspect_id)
+            b.push_byte(vt)
+            true
+        }
+        .Operator { var_id, op, input_ids, out_vt } => {
+            if input_ids.len() > 8u64 { false } else {
+                b.push_byte(3u8)
+                b.push_u32_le(var_id)
+                b.push_byte(out_vt)
+                b.push_byte(input_ids.len().to_u8())
+                let i: u64 = 0u64
+                while i < input_ids.len() { b.push_u32_le(input_ids[i]); i += 1u64 }
+                op_encode_bin(op, mut b, 0u32, 32u32, 32768u64)
+            }
+        }
+        .Proxy { var_id, proxy_id } => {
+            b.push_byte(4u8); b.push_u32_le(var_id); b.push_u32_le(proxy_id); true
+        }
+        .Delay { var_id, delay_id } => {
+            b.push_byte(5u8); b.push_u32_le(var_id); b.push_u32_le(delay_id); true
+        }
+    }
+    if !ok { return .None }
+    .Some(std.bytes.Bytes.into_vec(move b))
+}
+
+/// Decodes a `VarFacade` from binary bytes (fail-closed on truncation or bad version).
+pub fn facade_decode(src: [u8]) -> Option<VarFacade> {
+    if src.len() < 2u64 || src[0u64] != 1u8 { return .None }
+    let kind: u8 = src[1u64]
+    let off: u64 = 2u64
+    if kind == 0u8 { return .Some(.Empty) }
+    if off + 4u64 > src.len() { return .None }
+    let vid: u32 = wire.get_u32_le(src, off)
+    off += 4u64
+    if kind == 1u8 {
+        let .Some(v) = val_decode_bin(src, mut off, 0u32, 32u32) else { return .None }
+        return .Some(.Value { var_id: vid, val: move v })
+    }
+    if kind == 2u8 {
+        if off + 7u64 > src.len() { return .None }
+        let pid: u32 = wire.get_u32_le(src, off)
+        let aid: u16 = wire.get_u16_le(src, off + 4u64)
+        let vt: u8 = src[off + 6u64]
+        if vt >= VT_TOTAL_COUNT { return .None }
+        return .Some(.Aspect { var_id: vid, part_id: pid, aspect_id: aid, vt: vt })
+    }
+    if kind == 3u8 {
+        if off + 2u64 > src.len() { return .None }
+        let ovt: u8 = src[off]
+        let n: u64 = src[off + 1u64].to_u64()
+        off += 2u64
+        if n > 8u64 || ovt >= VT_TOTAL_COUNT || off + n * 4u64 > src.len() { return .None }
+        let ids: Vec<u32> = Vec.with_capacity<u32>(n)
+        let i: u64 = 0u64
+        while i < n { ids.push(wire.get_u32_le(src, off)); off += 4u64; i += 1u64 }
+        let .Some(op) = op_decode_bin(src, mut off, 0u32, 32u32) else { return .None }
+        return .Some(.Operator { var_id: vid, op: move op, input_ids: move ids, out_vt: ovt })
+    }
+    if kind == 4u8 {
+        if off + 4u64 > src.len() { return .None }
+        return .Some(.Proxy { var_id: vid, proxy_id: wire.get_u32_le(src, off) })
+    }
+    if kind == 5u8 {
+        if off + 4u64 > src.len() { return .None }
+        return .Some(.Delay { var_id: vid, delay_id: wire.get_u32_le(src, off) })
+    }
+    .None
+}
+
+// --- Base64 + PackBits RLE for GENERAL_ENCODE / GENERAL_ENCODE_COMPRESSED / GENERAL_DECODE ---
+
+priv const B64_ALPHA: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+priv fn b64_encode(src: [u8]) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(((src.len() + 2u64) / 3u64) * 4u64)
+    let i: u64 = 0u64
+    while i < src.len() {
+        let b0: u32 = src[i].to_u32()
+        let b1: u32 = if i + 1u64 < src.len() { src[i + 1u64].to_u32() } else { 0u32 }
+        let b2: u32 = if i + 2u64 < src.len() { src[i + 2u64].to_u32() } else { 0u32 }
+        let tri: u32 = (b0 << 16u32) | (b1 << 8u32) | b2
+        out.push_byte(B64_ALPHA.byte(((tri >> 18u32) & 63u32).to_u64()))
+        out.push_byte(B64_ALPHA.byte(((tri >> 12u32) & 63u32).to_u64()))
+        out.push_byte(if i + 1u64 < src.len() { B64_ALPHA.byte(((tri >> 6u32) & 63u32).to_u64()) } else { 61u8 })
+        out.push_byte(if i + 2u64 < src.len() { B64_ALPHA.byte((tri & 63u32).to_u64()) } else { 61u8 })
+        i += 3u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn b64_val(c: u8) -> i32 {
+    if c >= 65u8 && c <= 90u8 { (c - 65u8).to_i32() }
+    else if c >= 97u8 && c <= 122u8 { (c - 97u8 + 26u8).to_i32() }
+    else if c >= 48u8 && c <= 57u8 { (c - 48u8 + 52u8).to_i32() }
+    else if c == 43u8 { 62i32 }
+    else if c == 47u8 { 63i32 }
+    else { -1i32 }
+}
+
+priv fn b64_decode(s: str, max_out: u64) -> Option<Vec<u8>> {
+    if (s.len() % 4u64) != 0u64 { return .None }
+    let out: Vec<u8> = Vec.with_capacity<u8>((s.len() / 4u64) * 3u64)
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c0: i32 = b64_val(s.byte(i))
+        let c1: i32 = b64_val(s.byte(i + 1u64))
+        let p2: bool = s.byte(i + 2u64) == 61u8
+        let p3: bool = s.byte(i + 3u64) == 61u8
+        let c2: i32 = if p2 { 0i32 } else { b64_val(s.byte(i + 2u64)) }
+        let c3: i32 = if p3 { 0i32 } else { b64_val(s.byte(i + 3u64)) }
+        if c0 < 0i32 || c1 < 0i32 || c2 < 0i32 || c3 < 0i32 { return .None }
+        let tri: u32 = (c0.to_u32() << 18u32) | (c1.to_u32() << 12u32) | (c2.to_u32() << 6u32) | c3.to_u32()
+        if out.len() >= max_out { return .None }
+        out.push(((tri >> 16u32) & 255u32).to_u8())
+        if !p2 {
+            if out.len() >= max_out { return .None }
+            out.push(((tri >> 8u32) & 255u32).to_u8())
+        }
+        if !p3 {
+            if out.len() >= max_out { return .None }
+            out.push((tri & 255u32).to_u8())
+        }
+        i += 4u64
+    }
+    .Some(out)
+}
+
+priv fn rle_compress(src: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.new<u8>()
+    let i: u64 = 0u64
+    while i < src.len() {
+        let run: u64 = 1u64
+        while i + run < src.len() && run < 127u64 && src[i + run] == src[i] { run += 1u64 }
+        if run >= 3u64 {
+            out.push((0x80u64 | run).to_u8())
+            out.push(src[i])
+            i += run
+        } else {
+            let st: u64 = i
+            let lit: u64 = 0u64
+            while i < src.len() && lit < 127u64 {
+                if i + 2u64 < src.len() && src[i] == src[i + 1u64] && src[i] == src[i + 2u64] { break }
+                i += 1u64
+                lit += 1u64
+            }
+            out.push(lit.to_u8())
+            let k: u64 = 0u64
+            while k < lit { out.push(src[st + k]); k += 1u64 }
+        }
+    }
+    out
+}
+
+priv fn rle_decompress(src: [u8], max_out: u64) -> Option<Vec<u8>> {
+    let out: Vec<u8> = Vec.new<u8>()
+    let i: u64 = 0u64
+    while i < src.len() {
+        let hdr: u8 = src[i]
+        i += 1u64
+        if (hdr & 0x80u8) != 0u8 {
+            let run: u64 = (hdr & 0x7Fu8).to_u64()
+            if i >= src.len() || out.len() + run > max_out { return .None }
+            let b: u8 = src[i]
+            i += 1u64
+            let k: u64 = 0u64
+            while k < run { out.push(b); k += 1u64 }
+        } else {
+            let lit: u64 = hdr.to_u64()
+            if i + lit > src.len() || out.len() + lit > max_out { return .None }
+            let k: u64 = 0u64
+            while k < lit { out.push(src[i + k]); k += 1u64 }
+            i += lit
+        }
+    }
+    .Some(out)
+}
+
+/// Encodes an `IdValue` into a portable ASCII string (`IDV1:` raw or `IDZ1:` compressed).
+pub fn val_encode_text(v: IdValue, compressed: bool, max_len: u32, max_depth: u32) -> Option<str> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    if !val_encode_bin(v, mut b, 0u32, max_depth, max_len.to_u64()) { return .None }
+    if compressed {
+        let c: Vec<u8> = rle_compress(b.view_of())
+        let s: str = b64_encode(c.view_of())
+        return .Some("IDZ1:${s}")
+    }
+    let s: str = b64_encode(b.view_of())
+    .Some("IDV1:${s}")
+}
+
+/// Decodes a string produced by `val_encode_text` (strictly bounded against zip bombs).
+pub fn val_decode_text(s: str, max_len: u32, max_depth: u32) -> Option<IdValue> {
+    let t: str = s.trim()
+    let ml: u64 = max_len.to_u64()
+    if t.starts_with("IDV1:") {
+        let .Some(raw) = b64_decode(t[5u64..t.len()].clone(), ml) else { return .None }
+        let off: u64 = 0u64
+        let .Some(v) = val_decode_bin(raw.view_of(), mut off, 0u32, max_depth) else { return .None }
+        if off != raw.len() { return .None }
+        return .Some(v)
+    }
+    if t.starts_with("IDZ1:") {
+        let .Some(comp) = b64_decode(t[5u64..t.len()].clone(), ml + 1024u64) else { return .None }
+        let .Some(raw) = rle_decompress(comp.view_of(), ml) else { return .None }
+        let off: u64 = 0u64
+        let .Some(v) = val_decode_bin(raw.view_of(), mut off, 0u32, max_depth) else { return .None }
+        if off != raw.len() { return .None }
+        return .Some(v)
+    }
+    .None
+}

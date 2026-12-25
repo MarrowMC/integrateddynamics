@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.state_toggling"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.state_toggling.desc"
+    }
+  },
+  "parent": "integrateddynamics:saving_state/state_latching",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

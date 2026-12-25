@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "integrateddynamics:menril_log",
+    "integrateddynamics:menril_log",
+    "integrateddynamics:menril_log",
+    "integrateddynamics:menril_log"
+  ],
+  "result": {
+    "id": "integrateddynamics:menril_wood",
+    "count": 3
+  }
+}

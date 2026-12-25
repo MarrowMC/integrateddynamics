@@ -1,0 +1,138 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facade": "false"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_core"
+      }
+    },
+    {
+      "when": {
+        "facade": "true"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/facade_cube"
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "north": "cable"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm"
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "east": "cable"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "south": "cable"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "west": "cable"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "up": "cable"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm",
+        "x": 270
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "down": "cable"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "north": "part"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm_part"
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "east": "part"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm_part",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "south": "part"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm_part",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "west": "part"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm_part",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "up": "part"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm_part",
+        "x": 270
+      }
+    },
+    {
+      "when": {
+        "facade": "false",
+        "down": "part"
+      },
+      "apply": {
+        "model": "integrateddynamics:block/cable_arm_part",
+        "x": 90
+      }
+    }
+  ]
+}

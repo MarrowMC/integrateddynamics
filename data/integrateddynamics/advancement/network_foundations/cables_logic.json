@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:cable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.cables_logic"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.cables_logic.desc"
+    }
+  },
+  "parent": "integrateddynamics:meneglin_basics/menril_production",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

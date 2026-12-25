@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "group": "integrateddynamics:menril_torch_stone",
+  "ingredients": [
+    "#c:cobblestones",
+    "#c:cobblestones",
+    "integrateddynamics:menril_berries"
+  ],
+  "result": {
+    "id": "integrateddynamics:menril_torch_stone",
+    "count": 4
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "CBC",
+    "CWC",
+    "CBC"
+  ],
+  "key": {
+    "C": "integrateddynamics:crystalized_menril_chunk",
+    "B": "integrateddynamics:crystalized_menril_block",
+    "W": "#c:chests/wooden"
+  },
+  "result": {
+    "id": "integrateddynamics:variablestore"
+  }
+}

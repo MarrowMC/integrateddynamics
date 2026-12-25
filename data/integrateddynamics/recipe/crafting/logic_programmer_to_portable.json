@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "integrateddynamics:logic_programmer"
+  ],
+  "result": {
+    "id": "integrateddynamics:portable_logic_programmer"
+  }
+}

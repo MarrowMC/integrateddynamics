@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "CVC",
+    "CVC",
+    "CRC"
+  ],
+  "key": {
+    "V": "integrateddynamics:variable",
+    "C": "integrateddynamics:crystalized_menril_chunk",
+    "R": "#c:dusts/redstone"
+  },
+  "result": {
+    "id": "integrateddynamics:materializer"
+  }
+}

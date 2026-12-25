@@ -1,0 +1,954 @@
+namespace integrateddynamics
+
+// Unwrapped canonical `MCP1` component store (`IdMetaStore`) and `IDW1` v1
+// world save/load codec with IEEE CRC-32 and strict truncation/bounds checks.
+
+/// `MCP1` key for serialized `VarFacade`.
+pub const CK_VARIABLE: str = "integrateddynamics:variable"
+/// `MCP1` key for mimicked facade `(item_hash:u64, state_name:str)`.
+pub const CK_FACADE: str = "integrateddynamics:facade"
+/// `MCP1` key for stored energy in FE (8-byte LE `i64`, compatible with `Mc264ItemDisplay.readNumeric`).
+pub const CK_ENERGY: str = "integrateddynamics:energy"
+/// `MCP1` key for energy capacity in FE (8-byte LE `i64`).
+pub const CK_ENERGY_CAP: str = "integrateddynamics:energy_cap"
+/// `MCP1` key for saved mechanical machine tanks (`in_h, in_mb, out_h, out_mb`).
+pub const CK_TANKS: str = "integrateddynamics:tanks"
+/// `MCP1` key for Proxy/Delay persistent ID (4-byte LE `u32`).
+pub const CK_NODE_ID: str = "integrateddynamics:node_id"
+/// `MCP1` key for Omni-Directional Connector group ID (4-byte LE `u32`).
+pub const CK_OMNI_GROUP: str = "integrateddynamics:omni_group"
+/// `MCP1` key for Wrench mode, target, and copied part settings.
+pub const CK_WRENCH: str = "integrateddynamics:wrench"
+/// `MCP1` key for saved part settings on a dismantled part item.
+pub const CK_PART_STATE: str = "integrateddynamics:part_state"
+
+/// World save blob magic `"IDW1"` (LE).
+pub const IDW1_MAGIC: u32 = 0x3157_4449u32
+/// World save blob version.
+pub const IDW1_VERSION: u16 = 1u16
+/// `marrow.Save` 64-bit blob key.
+pub const ID_SAVE_BLOB_KEY: u64 = 0x4944_5731_2641_0001u64
+
+/// Wrench item metadata.
+@derive(Copy, Eq)
+pub struct WrenchData {
+    /// `WRENCH_MODE_*` (`0..=5`).
+    pub mode: u8
+    /// True when a target block is stored (for offset mode).
+    pub has_target: bool
+    /// Stored target block position.
+    pub target: BlockCoord
+    /// Stored target side (`0..=5`).
+    pub target_side: u8
+    /// True when a part config snapshot is copied.
+    pub has_copy: bool
+    /// Copied `PartSettings`.
+    pub copied_settings: PartSettings
+    /// Copied `AspectProps`.
+    pub copied_props: AspectProps
+}
+
+/// Default empty `WrenchData`.
+@budget(max_heap_allocs: 0)
+pub fn WrenchData.defaults() -> WrenchData {
+    WrenchData {
+        mode: WRENCH_MODE_DEFAULT,
+        has_target: false,
+        target: coord(0i32, 0i32, 0i32, 0i32),
+        target_side: 255u8,
+        has_copy: false,
+        copied_settings: PartSettings.defaults(1i32),
+        copied_props: AspectProps.defaults(),
+    }
+}
+
+/// Computes IEEE CRC-32 over `data` (zero heap allocation).
+@budget(max_heap_allocs: 0)
+pub fn id_crc32(data: [u8]) -> u32 {
+    let crc: u32 = 0xFFFF_FFFFu32
+    let i: u64 = 0u64
+    while i < data.len() {
+        crc = crc ^ data[i].to_u32()
+        let b: u32 = 0u32
+        while b < 8u32 {
+            if (crc & 1u32) != 0u32 { crc = (crc >> 1u32) ^ 0xEDB8_8320u32 }
+            else { crc = crc >> 1u32 }
+            b += 1u32
+        }
+        i += 1u64
+    }
+    crc ^ 0xFFFF_FFFFu32
+}
+
+/// Encodes canonical binary NBT for `minecraft:custom_model_data` `{flags:[1b], colors:[rgb]}`.
+pub fn encode_cmd_var_tint(rgb: u32) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(48u64)
+    b.push_byte(10u8) // TAG_Compound
+    b.push_u16_be(0u16) // empty root name
+    // "colors": [rgb] (sorted alphabetically for canonical NBT)
+    b.push_byte(9u8)
+    b.push_u16_be(6u16)
+    b.push_str("colors")
+    b.push_byte(3u8) // TAG_Int
+    b.push_u32_be(1u32)
+    b.push_u32_be(rgb & 0x00FF_FFFFu32)
+    // "flags": [1b]
+    b.push_byte(9u8)
+    b.push_u16_be(5u16)
+    b.push_str("flags")
+    b.push_byte(1u8) // TAG_Byte
+    b.push_u32_be(1u32)
+    b.push_byte(1u8)
+    b.push_byte(0u8) // TAG_End
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Encodes canonical binary NBT for `minecraft:custom_model_data` `{strings:[tag]}`.
+pub fn encode_cmd_string(tag: str) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(32u64 + tag.len())
+    b.push_byte(10u8)
+    b.push_u16_be(0u16)
+    b.push_byte(9u8)
+    b.push_u16_be(7u16)
+    b.push_str("strings")
+    b.push_byte(8u8) // TAG_String
+    b.push_u32_be(1u32)
+    b.push_u16_be(tag.len().to_u16())
+    b.push_str(tag)
+    b.push_byte(0u8)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Interned `MCP1` component store (Blood-range + hydrated/aliased host IDs).
+pub struct IdMetaStore {
+    /// Underlying `MCP1` table.
+    pub table: component.ComponentInternTable
+    /// Next candidate ID in `ID_META_ID_MIN..=ID_META_ID_MAX`.
+    pub next_id: u32
+    /// Host `meta_id` -> canonical `table` ID aliases.
+    pub aliases: Map<u32, u32>
+}
+
+/// Creates an empty `IdMetaStore`.
+pub fn IdMetaStore.new() -> IdMetaStore {
+    IdMetaStore {
+        table: component.ComponentInternTable.new_blood_range(),
+        next_id: ID_META_ID_MIN,
+        aliases: Map.new<u32, u32>(),
+    }
+}
+
+/// Resolves an aliased `meta_id`.
+@budget(max_heap_allocs: 0)
+pub fn IdMetaStore.resolve_id(ms: IdMetaStore, meta_id: u32) -> u32 {
+    if meta_id == 0u32 || meta_id == 0xFFFF_FFFFu32 { return 0u32 }
+    match ms.aliases.lookup(meta_id) { .Some(id) => id, .None => meta_id }
+}
+
+priv fn ms_find_existing(ms: IdMetaStore, raw: [u8], own_only: bool) -> Option<u32> {
+    let h: u64 = component.patch_bytes_xxh64(raw)
+    let ids: Vec<u32> = ms.table.iter_ids_sorted()
+    let i: u64 = 0u64
+    while i < ids.len() {
+        let mid: u32 = ids[i]
+        if !own_only || is_id_meta_id(mid) {
+            if ms.table.lookup_owned(mid) is .Some((eh, eb)) {
+                if eh == h && std.bytes.eq(eb.view_of(), raw) { return .Some(mid) }
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn ms_intern_patch(mut ms: IdMetaStore, patch: component.ComponentPatch) -> u32 {
+    let .Some(raw) = component.encode_patch_checked(patch) else { return 0u32 }
+    if ms_find_existing(ms, raw.view_of(), true) is .Some(ex) { return ex }
+    let span: u32 = ID_META_ID_MAX - ID_META_ID_MIN + 1u32
+    let start: u32 = if is_id_meta_id(ms.next_id) { ms.next_id - ID_META_ID_MIN } else { 0u32 }
+    let probe: u32 = 0u32
+    while probe < 65536u32 {
+        let cand: u32 = ID_META_ID_MIN + ((start + probe) % span)
+        if !ms.table.contains(cand) {
+            if ms.table.insert_with_id(cand, raw.view_of()) {
+                ms.next_id = ID_META_ID_MIN + ((start + probe + 1u32) % span)
+                return cand
+            }
+            if ms_find_existing(ms, raw.view_of(), false) is .Some(any_id) { return any_id }
+            return 0u32
+        }
+        probe += 1u32
+    }
+    0u32
+}
+
+/// Interns a `VarFacade` (with `ValueType` `custom_model_data` tint color).
+pub fn IdMetaStore.intern_variable(mut ms: IdMetaStore, f: VarFacade) -> u32 {
+    if f is .Empty { return 0u32 }
+    let .Some(body) = facade_encode(f) else { return 0u32 }
+    let p: component.ComponentPatch = component.ComponentPatch.new()
+    p.set_key(CK_VARIABLE, body.view_of())
+    let cmd: Vec<u8> = encode_cmd_var_tint(vt_rgb(facade_vt(f)))
+    p.set_key(component.KEY_CUSTOM_MODEL_DATA, cmd.view_of())
+    ms_intern_patch(mut ms, p)
+}
+
+/// Reads a `VarFacade` from `meta_id` (`.Empty` if absent or invalid).
+pub fn IdMetaStore.read_variable(ms: IdMetaStore, meta_id: u32) -> VarFacade {
+    let rid: u32 = ms.resolve_id(meta_id)
+    if rid == 0u32 { return .Empty }
+    let .Some(patch) = ms.table.lookup_patch(rid) else { return .Empty }
+    let .Some(raw) = patch.get_payload(CK_VARIABLE) else { return .Empty }
+    match facade_decode(raw) { .Some(f) => f, .None => .Empty }
+}
+
+/// Interns a mimicked `facade` (`state_name`, `item_hash`) + `marrow:material_overrides`.
+pub fn IdMetaStore.intern_facade(mut ms: IdMetaStore, state_name: str, item_hash: u64) -> u32 {
+    if state_name.is_empty() { return 0u32 }
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(12u64 + state_name.len())
+    b.push_u64_le(item_hash)
+    b.push_u32_le(state_name.len().to_u32())
+    b.push_str(state_name)
+    let p: component.ComponentPatch = component.ComponentPatch.new()
+    p.set_key(CK_FACADE, b.view_of())
+    let pairs: [(str, str); 1] = [("all", state_name.clone())]
+    let mt: Vec<u8> = marrow.encode_material_overrides_text(pairs)
+    if !mt.is_empty() { p.set_key(marrow.MATERIAL_OVERRIDES_KEY, mt.view_of()) }
+    ms_intern_patch(mut ms, p)
+}
+
+/// Reads `(state_name, item_hash)` from a `facade` `meta_id`.
+pub fn IdMetaStore.read_facade(ms: IdMetaStore, meta_id: u32) -> Option<(str, u64)> {
+    let rid: u32 = ms.resolve_id(meta_id)
+    if rid == 0u32 { return .None }
+    let .Some(patch) = ms.table.lookup_patch(rid) else { return .None }
+    let .Some(raw) = patch.get_payload(CK_FACADE) else { return .None }
+    if raw.len() < 12u64 { return .None }
+    let ih: u64 = wire.get_u64_le(raw, 0u64)
+    let n: u64 = wire.get_u32_le(raw, 8u64).to_u64()
+    if 12u64 + n > raw.len() { return .None }
+    let s: str = try { std.text.from_utf8_slice(raw[12u64..(12u64 + n)])? } catch { std.Malformed { .. } => return .None }
+    .Some((s, ih))
+}
+
+/// Encodes a canonical `MCP1` patch holding `(energy, cap)` for an Energy Battery item stack.
+pub fn encode_energy_mcp1(energy: i64, cap: i64) -> Option<Vec<u8>> {
+    let p: component.ComponentPatch = component.ComponentPatch.new()
+    let eb: [u8; 8] = [0u8; 8]
+    let cb: [u8; 8] = [0u8; 8]
+    wire.put_i64_le(mut eb, 0u64, if energy < 0i64 { 0i64 } else { energy })
+    wire.put_i64_le(mut cb, 0u64, if cap < 1i64 { 1i64 } else { cap })
+    p.set_key(CK_ENERGY, eb)
+    p.set_key(CK_ENERGY_CAP, cb)
+    component.encode_patch_checked(p)
+}
+
+/// Interns `(energy, cap)` for an Energy Battery item stack.
+pub fn IdMetaStore.intern_energy(mut ms: IdMetaStore, energy: i64, cap: i64) -> u32 {
+    let p: component.ComponentPatch = component.ComponentPatch.new()
+    let eb: [u8; 8] = [0u8; 8]
+    let cb: [u8; 8] = [0u8; 8]
+    wire.put_i64_le(mut eb, 0u64, if energy < 0i64 { 0i64 } else { energy })
+    wire.put_i64_le(mut cb, 0u64, if cap < 1i64 { 1i64 } else { cap })
+    p.set_key(CK_ENERGY, eb)
+    p.set_key(CK_ENERGY_CAP, cb)
+    ms_intern_patch(mut ms, p)
+}
+
+/// Interns `(energy, cap, tank_in, tank_out)` for a dismantled mechanical machine.
+pub fn IdMetaStore.intern_machine(mut ms: IdMetaStore, energy: i64, cap: i64, ti: FluidStack, to: FluidStack) -> u32 {
+    if energy <= 0i64 && ti.is_empty() && to.is_empty() { return 0u32 }
+    let p: component.ComponentPatch = component.ComponentPatch.new()
+    let eb: [u8; 8] = [0u8; 8]
+    let cb: [u8; 8] = [0u8; 8]
+    wire.put_i64_le(mut eb, 0u64, if energy < 0i64 { 0i64 } else { energy })
+    wire.put_i64_le(mut cb, 0u64, if cap < 1i64 { 1i64 } else { cap })
+    p.set_key(CK_ENERGY, eb)
+    p.set_key(CK_ENERGY_CAP, cb)
+    if !ti.is_empty() || !to.is_empty() {
+        let tb: [u8; 32] = [0u8; 32]
+        wire.put_u64_le(mut tb, 0u64, ti.fluid_hash)
+        wire.put_i64_le(mut tb, 8u64, ti.amount)
+        wire.put_u64_le(mut tb, 16u64, to.fluid_hash)
+        wire.put_i64_le(mut tb, 24u64, to.amount)
+        p.set_key(CK_TANKS, tb)
+    }
+    ms_intern_patch(mut ms, p)
+}
+
+/// Reads `(energy, capacity)` from `meta_id`, falling back to `(0, default_cap)`.
+pub fn IdMetaStore.read_energy(ms: IdMetaStore, meta_id: u32, default_cap: i64) -> (i64, i64) {
+    let rid: u32 = ms.resolve_id(meta_id)
+    if rid == 0u32 { return (0i64, default_cap) }
+    let .Some(patch) = ms.table.lookup_patch(rid) else { return (0i64, default_cap) }
+    let e: i64 = match patch.get_payload(CK_ENERGY) {
+        .Some(raw) => if raw.len() == 8u64 { wire.get_i64_le(raw, 0u64) } else { 0i64 },
+        .None => 0i64,
+    }
+    let c: i64 = match patch.get_payload(CK_ENERGY_CAP) {
+        .Some(raw) => if raw.len() == 8u64 { wire.get_i64_le(raw, 0u64) } else { default_cap },
+        .None => default_cap,
+    }
+    let cc: i64 = if c < 1i64 { default_cap } else { c }
+    let ee: i64 = if e < 0i64 { 0i64 } else if e > cc { cc } else { e }
+    (ee, cc)
+}
+
+/// Reads `(tank_in, tank_out)` from a mechanical machine `meta_id`.
+pub fn IdMetaStore.read_tanks(ms: IdMetaStore, meta_id: u32) -> (FluidStack, FluidStack) {
+    let rid: u32 = ms.resolve_id(meta_id)
+    if rid == 0u32 { return (FluidStack.empty(), FluidStack.empty()) }
+    let .Some(patch) = ms.table.lookup_patch(rid) else { return (FluidStack.empty(), FluidStack.empty()) }
+    let .Some(raw) = patch.get_payload(CK_TANKS) else { return (FluidStack.empty(), FluidStack.empty()) }
+    if raw.len() != 32u64 { return (FluidStack.empty(), FluidStack.empty()) }
+    (
+        FluidStack.new(wire.get_u64_le(raw, 0u64), wire.get_i64_le(raw, 8u64)),
+        FluidStack.new(wire.get_u64_le(raw, 16u64), wire.get_i64_le(raw, 24u64)),
+    )
+}
+
+/// Interns a Proxy/Delay persistent `node_id`.
+pub fn IdMetaStore.intern_node_id(mut ms: IdMetaStore, node_id: u32) -> u32 {
+    if node_id == 0u32 { return 0u32 }
+    let p: component.ComponentPatch = component.ComponentPatch.new()
+    let b: [u8; 4] = [0u8; 4]
+    wire.put_u32_le(mut b, 0u64, node_id)
+    p.set_key(CK_NODE_ID, b)
+    ms_intern_patch(mut ms, p)
+}
+
+/// Reads a Proxy/Delay persistent `node_id` (`0` if absent).
+pub fn IdMetaStore.read_node_id(ms: IdMetaStore, meta_id: u32) -> u32 {
+    let rid: u32 = ms.resolve_id(meta_id)
+    if rid == 0u32 { return 0u32 }
+    let .Some(patch) = ms.table.lookup_patch(rid) else { return 0u32 }
+    let .Some(raw) = patch.get_payload(CK_NODE_ID) else { return 0u32 }
+    if raw.len() == 4u64 { wire.get_u32_le(raw, 0u64) } else { 0u32 }
+}
+
+/// Interns an Omni-Directional Connector `group_id`.
+pub fn IdMetaStore.intern_omni_group(mut ms: IdMetaStore, group_id: u32) -> u32 {
+    if group_id == 0u32 { return 0u32 }
+    let p: component.ComponentPatch = component.ComponentPatch.new()
+    let b: [u8; 4] = [0u8; 4]
+    wire.put_u32_le(mut b, 0u64, group_id)
+    p.set_key(CK_OMNI_GROUP, b)
+    ms_intern_patch(mut ms, p)
+}
+
+/// Reads an Omni-Directional Connector `group_id` (`0` if unbound).
+pub fn IdMetaStore.read_omni_group(ms: IdMetaStore, meta_id: u32) -> u32 {
+    let rid: u32 = ms.resolve_id(meta_id)
+    if rid == 0u32 { return 0u32 }
+    let .Some(patch) = ms.table.lookup_patch(rid) else { return 0u32 }
+    let .Some(raw) = patch.get_payload(CK_OMNI_GROUP) else { return 0u32 }
+    if raw.len() == 4u64 { wire.get_u32_le(raw, 0u64) } else { 0u32 }
+}
+
+priv fn put_settings(mut b: std.bytes.Bytes, s: PartSettings) {
+    let tmp: [u8; 31] = [0u8; 31]
+    wire.put_i32_le(mut tmp, 0u64, s.channel)
+    wire.put_i32_le(mut tmp, 4u64, s.update_interval)
+    wire.put_i32_le(mut tmp, 8u64, s.priority)
+    wire.put_i32_le(mut tmp, 12u64, s.min_interval)
+    tmp[16u64] = s.target_side
+    wire.put_i32_le(mut tmp, 17u64, s.offset_x)
+    wire.put_i32_le(mut tmp, 21u64, s.offset_y)
+    wire.put_i32_le(mut tmp, 25u64, s.offset_z)
+    tmp[29u64] = s.offset_enhancements
+    tmp[30u64] = if s.enabled { 1u8 } else { 0u8 }
+    b.push_bytes(tmp)
+}
+
+priv fn get_settings(src: [u8], mut off: u64) -> Option<PartSettings> {
+    if off + 31u64 > src.len() { return .None }
+    let s: PartSettings = PartSettings {
+        channel: wire.get_i32_le(src, off),
+        update_interval: wire.get_i32_le(src, off + 4u64),
+        priority: wire.get_i32_le(src, off + 8u64),
+        min_interval: wire.get_i32_le(src, off + 12u64),
+        target_side: src[off + 16u64],
+        offset_x: wire.get_i32_le(src, off + 17u64),
+        offset_y: wire.get_i32_le(src, off + 21u64),
+        offset_z: wire.get_i32_le(src, off + 25u64),
+        offset_enhancements: src[off + 29u64],
+        enabled: src[off + 30u64] != 0u8,
+    }
+    off += 31u64
+    if s.update_interval < 1i32 { s.update_interval = 1i32 }
+    if s.min_interval < 1i32 { s.min_interval = 1i32 }
+    .Some(s)
+}
+
+priv fn put_props(mut b: std.bytes.Bytes, p: AspectProps) {
+    let tmp: [u8; 57] = [0u8; 57]
+    wire.put_i32_le(mut tmp, 0u64, p.slot_or_tank)
+    wire.put_i32_le(mut tmp, 4u64, p.volume_milli)
+    wire.put_i32_le(mut tmp, 8u64, p.freq_milli)
+    wire.put_i32_le(mut tmp, 12u64, p.range)
+    wire.put_i32_le(mut tmp, 16u64, p.off_x_milli)
+    wire.put_i32_le(mut tmp, 20u64, p.off_y_milli)
+    wire.put_i32_le(mut tmp, 24u64, p.off_z_milli)
+    wire.put_i32_le(mut tmp, 28u64, p.particles)
+    wire.put_i32_le(mut tmp, 32u64, p.spread_x_milli)
+    wire.put_i32_le(mut tmp, 36u64, p.spread_y_milli)
+    wire.put_i32_le(mut tmp, 40u64, p.spread_z_milli)
+    tmp[44u64] = if p.strong_power { 1u8 } else { 0u8 }
+    wire.put_i32_le(mut tmp, 45u64, p.pulse_length)
+    wire.put_i32_le(mut tmp, 49u64, p.clock_length)
+    wire.put_i32_le(mut tmp, 53u64, p.clock_offset)
+    b.push_bytes(tmp)
+}
+
+priv fn get_props(src: [u8], mut off: u64) -> Option<AspectProps> {
+    if off + 57u64 > src.len() { return .None }
+    let p: AspectProps = AspectProps {
+        slot_or_tank: wire.get_i32_le(src, off),
+        volume_milli: wire.get_i32_le(src, off + 4u64),
+        freq_milli: wire.get_i32_le(src, off + 8u64),
+        range: wire.get_i32_le(src, off + 12u64),
+        off_x_milli: wire.get_i32_le(src, off + 16u64),
+        off_y_milli: wire.get_i32_le(src, off + 20u64),
+        off_z_milli: wire.get_i32_le(src, off + 24u64),
+        particles: wire.get_i32_le(src, off + 28u64),
+        spread_x_milli: wire.get_i32_le(src, off + 32u64),
+        spread_y_milli: wire.get_i32_le(src, off + 36u64),
+        spread_z_milli: wire.get_i32_le(src, off + 40u64),
+        strong_power: src[off + 44u64] != 0u8,
+        pulse_length: wire.get_i32_le(src, off + 45u64),
+        clock_length: wire.get_i32_le(src, off + 49u64),
+        clock_offset: wire.get_i32_le(src, off + 53u64),
+    }
+    off += 57u64
+    .Some(p)
+}
+
+/// Interns `WrenchData` (with `custom_model_data` mode string for all 6 wrench icons).
+pub fn IdMetaStore.intern_wrench(mut ms: IdMetaStore, d: WrenchData) -> u32 {
+    if d.mode == 0u8 && !d.has_target && !d.has_copy { return 0u32 }
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(112u64)
+    b.push_byte(d.mode)
+    let fl: u8 = (if d.has_target { 1u8 } else { 0u8 }) | (if d.has_copy { 2u8 } else { 0u8 })
+    b.push_byte(fl)
+    b.push_byte(d.target_side)
+    let tc: [u8; 16] = [0u8; 16]
+    wire.put_i32_le(mut tc, 0u64, d.target.dim)
+    wire.put_i32_le(mut tc, 4u64, d.target.x)
+    wire.put_i32_le(mut tc, 8u64, d.target.y)
+    wire.put_i32_le(mut tc, 12u64, d.target.z)
+    b.push_bytes(tc)
+    put_settings(mut b, d.copied_settings)
+    put_props(mut b, d.copied_props)
+    let p: component.ComponentPatch = component.ComponentPatch.new()
+    p.set_key(CK_WRENCH, b.view_of())
+    if d.mode != 0u8 {
+        let cmd: Vec<u8> = encode_cmd_string(wrench_mode_tag(d.mode))
+        p.set_key(component.KEY_CUSTOM_MODEL_DATA, cmd.view_of())
+    }
+    ms_intern_patch(mut ms, p)
+}
+
+/// Reads `WrenchData` from `meta_id`.
+pub fn IdMetaStore.read_wrench(ms: IdMetaStore, meta_id: u32) -> WrenchData {
+    let rid: u32 = ms.resolve_id(meta_id)
+    if rid == 0u32 { return WrenchData.defaults() }
+    let .Some(patch) = ms.table.lookup_patch(rid) else { return WrenchData.defaults() }
+    let .Some(raw) = patch.get_payload(CK_WRENCH) else { return WrenchData.defaults() }
+    if raw.len() < 19u64 { return WrenchData.defaults() }
+    let mode: u8 = if raw[0u64] <= 5u8 { raw[0u64] } else { 0u8 }
+    let fl: u8 = raw[1u64]
+    let ts: u8 = raw[2u64]
+    let tgt: BlockCoord = coord(wire.get_i32_le(raw, 3u64), wire.get_i32_le(raw, 7u64), wire.get_i32_le(raw, 11u64), wire.get_i32_le(raw, 15u64))
+    let off: u64 = 19u64
+    let .Some(cs) = get_settings(raw, mut off) else { return WrenchData.defaults() }
+    let .Some(cp) = get_props(raw, mut off) else { return WrenchData.defaults() }
+    WrenchData { mode: mode, has_target: (fl & 1u8) != 0u8, target: tgt, target_side: ts, has_copy: (fl & 2u8) != 0u8, copied_settings: cs, copied_props: cp }
+}
+
+/// Interns saved `PartSettings` + `part_id` + `omni_group` for a wrench-dismantled part.
+pub fn IdMetaStore.intern_part_state(mut ms: IdMetaStore, part_id: u32, s: PartSettings, omni_group: u32) -> u32 {
+    if omni_group != 0u32 && s == PartSettings.defaults(1i32) {
+        return ms.intern_omni_group(omni_group)
+    }
+    if part_id == 0u32 && omni_group == 0u32 && s == PartSettings.defaults(1i32) { return 0u32 }
+    let p: component.ComponentPatch = component.ComponentPatch.new()
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(40u64)
+    b.push_u32_le(part_id)
+    put_settings(mut b, s)
+    p.set_key(CK_PART_STATE, b.view_of())
+    if omni_group != 0u32 {
+        let ob: [u8; 4] = [0u8; 4]
+        wire.put_u32_le(mut ob, 0u64, omni_group)
+        p.set_key(CK_OMNI_GROUP, ob)
+    }
+    ms_intern_patch(mut ms, p)
+}
+
+/// Reads saved `(part_id, PartSettings)` from a part item `meta_id`.
+pub fn IdMetaStore.read_part_state(ms: IdMetaStore, meta_id: u32) -> Option<(u32, PartSettings)> {
+    let rid: u32 = ms.resolve_id(meta_id)
+    if rid == 0u32 { return .None }
+    let .Some(patch) = ms.table.lookup_patch(rid) else { return .None }
+    let .Some(raw) = patch.get_payload(CK_PART_STATE) else { return .None }
+    if raw.len() < 4u64 { return .None }
+    let pid: u32 = wire.get_u32_le(raw, 0u64)
+    let off: u64 = 4u64
+    let .Some(s) = get_settings(raw, mut off) else { return .None }
+    .Some((pid, s))
+}
+
+/// Exports raw canonical `MCP1` bytes for a host `meta_id` (up to 64 KiB).
+pub fn export_host_mcp1(meta_id: u32) -> Option<Vec<u8>> needs { marrow.WorldRead } {
+    if meta_id == 0u32 || meta_id == 0xFFFF_FFFFu32 { return .None }
+    let empty: [u8; 0] = []
+    let total: i64 = marrow.WorldRead.component_export(meta_id, mut empty)
+    if total <= 0i64 || total.to_u64() > 65_536u64 { return .None }
+    let buf: Vec<u8> = Vec.with_capacity<u8>(total.to_u64())
+    let k: u64 = 0u64
+    while k < total.to_u64() { buf.push(0u8); k += 1u64 }
+    let got: i64 = marrow.WorldRead.component_export(meta_id, mut buf.view_of_mut())
+    if got != total { return .None }
+    .Some(buf)
+}
+
+/// Hydrates a host-originated `meta_id` into `ms.table`.
+pub fn IdMetaStore.hydrate_from_host(mut ms: IdMetaStore, meta_id: u32) needs { marrow.WorldRead } {
+    if meta_id == 0u32 || meta_id == 0xFFFF_FFFFu32 { return }
+    let rid: u32 = ms.resolve_id(meta_id)
+    if ms.table.contains(rid) { return }
+    let .Some(raw) = export_host_mcp1(meta_id) else { return }
+    if component.decode_patch(raw.view_of()).is_some() {
+        if !ms.table.insert_with_id(meta_id, raw.view_of()) {
+            if ms_find_existing(ms, raw.view_of(), false) is .Some(ex) {
+                let _ = ms.aliases.insert(meta_id, ex)
+            }
+        }
+    }
+}
+
+/// Synchronously interns `meta_id` onto the JVM host via `component_merge(0, raw)` (avoids async race).
+pub fn IdMetaStore.sync_to_host(mut ms: IdMetaStore, meta_id: u32) -> u32 needs { marrow.WorldWrite } {
+    if meta_id == 0u32 || meta_id == 0xFFFF_FFFFu32 { return 0u32 }
+    let rid: u32 = ms.resolve_id(meta_id)
+    let .Some((_h, raw)) = ms.table.lookup_owned(rid) else { return meta_id }
+    let live_id: u32 = marrow.WorldWrite.component_merge(0u32, raw.view_of())
+    if live_id != 0u32 && live_id != 0xFFFF_FFFFu32 {
+        if live_id != rid && !ms.table.contains(live_id) {
+            if !ms.table.insert_with_id(live_id, raw.view_of()) {
+                let _ = ms.aliases.insert(live_id, rid)
+            }
+        }
+        return live_id
+    }
+    if rid >= component.BLOOD_META_ID_MIN && raw.len() <= marrow.CMD_COMPONENT_INTERN_MAX_BYTES {
+        let _ = marrow.WorldWrite.component_intern(rid, raw.view_of())
+    }
+    rid
+}
+
+/// Re-mirrors all persisted Blood-range `meta_id`s on `on_world_load`.
+pub fn IdMetaStore.mirror_all_to_host(ms: IdMetaStore) needs { marrow.WorldWrite } {
+    let ids: Vec<u32> = ms.table.iter_ids_sorted()
+    let i: u64 = 0u64
+    while i < ids.len() {
+        let mid: u32 = ids[i]
+        if mid >= component.BLOOD_META_ID_MIN {
+            if ms.table.lookup_by_id(mid) is .Some(raw) {
+                if !raw.is_empty() && raw.len() <= marrow.CMD_COMPONENT_INTERN_MAX_BYTES {
+                    let _ = marrow.WorldWrite.component_intern(mid, raw)
+                }
+            }
+        }
+        i += 1u64
+    }
+}
+
+// --- IDW1 v1 World Save/Load ---
+
+priv fn sw_coord(mut b: std.bytes.Bytes, c: BlockCoord) {
+    let tmp: [u8; 16] = [0u8; 16]
+    wire.put_i32_le(mut tmp, 0u64, c.dim)
+    wire.put_i32_le(mut tmp, 4u64, c.x)
+    wire.put_i32_le(mut tmp, 8u64, c.y)
+    wire.put_i32_le(mut tmp, 12u64, c.z)
+    b.push_bytes(tmp)
+}
+
+priv fn sr_coord(src: [u8], mut off: u64) -> Option<BlockCoord> {
+    if off + 16u64 > src.len() { return .None }
+    let c: BlockCoord = coord(wire.get_i32_le(src, off), wire.get_i32_le(src, off + 4u64), wire.get_i32_le(src, off + 8u64), wire.get_i32_le(src, off + 12u64))
+    off += 16u64
+    .Some(c)
+}
+
+priv fn sw_str(mut b: std.bytes.Bytes, s: str) {
+    b.push_u32_le(s.len().to_u32())
+    b.push_str(s)
+}
+
+priv fn sr_str(src: [u8], mut off: u64, max_n: u64) -> Option<str> {
+    if off + 4u64 > src.len() { return .None }
+    let n: u64 = wire.get_u32_le(src, off).to_u64()
+    off += 4u64
+    if n > max_n || off + n > src.len() { return .None }
+    let s: Option<str> = try { .Some(std.text.from_utf8_slice(src[off..(off + n)])?) } catch { std.Malformed { .. } => .None }
+    off += n
+    s
+}
+
+priv fn sw_stack(mut b: std.bytes.Bytes, s: IdStack, ms: IdMetaStore) {
+    let tmp: [u8; 22] = [0u8; 22]
+    wire.put_u64_le(mut tmp, 0u64, s.item_hash)
+    wire.put_u32_le(mut tmp, 8u64, ms.resolve_id(s.meta_id))
+    wire.put_u16_le(mut tmp, 12u64, s.max_stack)
+    wire.put_i64_le(mut tmp, 14u64, s.count)
+    b.push_bytes(tmp)
+}
+
+priv fn sr_stack(src: [u8], mut off: u64) -> Option<IdStack> {
+    if off + 22u64 > src.len() { return .None }
+    let s: IdStack = IdStack.new(wire.get_u64_le(src, off), wire.get_u32_le(src, off + 8u64), wire.get_u16_le(src, off + 12u64), wire.get_i64_le(src, off + 14u64))
+    off += 22u64
+    .Some(s)
+}
+
+priv fn sw_fluid(mut b: std.bytes.Bytes, f: FluidStack) {
+    let tmp: [u8; 16] = [0u8; 16]
+    wire.put_u64_le(mut tmp, 0u64, f.fluid_hash)
+    wire.put_i64_le(mut tmp, 8u64, f.amount)
+    b.push_bytes(tmp)
+}
+
+priv fn sr_fluid(src: [u8], mut off: u64) -> Option<FluidStack> {
+    if off + 16u64 > src.len() { return .None }
+    let f: FluidStack = FluidStack.new(wire.get_u64_le(src, off), wire.get_i64_le(src, off + 8u64))
+    off += 16u64
+    .Some(f)
+}
+
+/// Encodes `IdWorld` and `IdMetaStore` into a CRC-32-protected `IDW1` v1 byte blob.
+pub fn encode_world_save(w: IdWorld, ms: IdMetaStore) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(4096u64)
+    b.push_u32_le(IDW1_MAGIC)
+    b.push_u16_le(IDW1_VERSION)
+    b.push_u16_le(0u16)
+    b.push_u32_le(w.next_var_id)
+    b.push_u32_le(w.next_part_id)
+    b.push_u32_le(w.next_proxy_id)
+    b.push_u32_le(w.next_delay_id)
+    b.push_u32_le(w.next_omni_group)
+    b.push_u64_le(w.rng)
+
+    // Meta patches (all interned entries)
+    let mids: Vec<u32> = ms.table.iter_ids_sorted()
+    let kept: Vec<u32> = Vec.new<u32>()
+    let mi: u64 = 0u64
+    while mi < mids.len() && kept.len() < 16_384u64 {
+        if ms.table.lookup_by_id(mids[mi]) is .Some(raw) {
+            if !raw.is_empty() && raw.len() <= 65_536u64 { kept.push(mids[mi]) }
+        }
+        mi += 1u64
+    }
+    b.push_u32_le(kept.len().to_u32())
+    let ki: u64 = 0u64
+    while ki < kept.len() {
+        let mid: u32 = kept[ki]
+        if ms.table.lookup_by_id(mid) is .Some(raw) {
+            b.push_u32_le(mid)
+            b.push_u32_le(raw.len().to_u32())
+            b.push_bytes(raw)
+        }
+        ki += 1u64
+    }
+
+    // Labels
+    let lkeys: [u32] = w.labels.keys_view()
+    b.push_u32_le(lkeys.len().to_u32())
+    let li: u64 = 0u64
+    while li < lkeys.len() {
+        let k: u32 = lkeys[li]
+        let v: str = match w.labels.lookup(k) { .Some(s) => s, .None => "" }
+        b.push_u32_le(k)
+        sw_str(mut b, v)
+        li += 1u64
+    }
+
+    // Cables
+    b.push_u32_le(w.cables.len().to_u32())
+    let ci: u64 = 0u64
+    while ci < w.cables.len() {
+        let c_pos: BlockCoord = w.cables[ci].pos
+        sw_coord(mut b, c_pos)
+        b.push_byte(if w.cables[ci].real_cable { 1u8 } else { 0u8 })
+        b.push_byte(w.cables[ci].disconnect_mask)
+        sw_str(mut b, w.cables[ci].facade_state)
+        b.push_u64_le(w.cables[ci].facade_item_hash)
+        b.push_byte(w.cables[ci].parts.len().to_u8())
+        let pi: u64 = 0u64
+        while pi < w.cables[ci].parts.len() {
+            let face: u8 = w.cables[ci].parts[pi].0
+            b.push_byte(face)
+            b.push_u32_le(w.cables[ci].parts[pi].1.part_id)
+            b.push_byte(w.cables[ci].parts[pi].1.kind)
+            put_settings(mut b, w.cables[ci].parts[pi].1.settings)
+            put_props(mut b, w.cables[ci].parts[pi].1.props)
+            let apn: u64 = w.cables[ci].parts[pi].1.aspect_props.len()
+            b.push_byte(apn.to_u8())
+            let ai: u64 = 0u64
+            while ai < apn {
+                b.push_u16_le(w.cables[ci].parts[pi].1.aspect_props[ai].0)
+                put_props(mut b, w.cables[ci].parts[pi].1.aspect_props[ai].1)
+                ai += 1u64
+            }
+            sw_stack(mut b, w.cables[ci].parts[pi].1.card, ms)
+            b.push_u16_le(w.cables[ci].parts[pi].1.active_aspect)
+            b.push_u32_le(w.cables[ci].parts[pi].1.omni_group)
+            let tmp4: [u8; 4] = [0u8; 4]
+            wire.put_i32_le(mut tmp4, 0u64, w.cables[ci].parts[pi].1.last_pulse_val)
+            b.push_bytes(tmp4)
+            pi += 1u64
+        }
+        ci += 1u64
+    }
+
+    // Machines
+    b.push_u32_le(w.machines.len().to_u32())
+    let m: u64 = 0u64
+    while m < w.machines.len() {
+        sw_coord(mut b, w.machines[m].pos)
+        b.push_byte(machine_kind_to_u8(w.machines[m].kind))
+        b.push_byte(w.machines[m].facing)
+        b.push_u16_le(w.machines[m].slots.len().to_u16())
+        let si: u64 = 0u64
+        while si < w.machines[m].slots.len() {
+            sw_stack(mut b, w.machines[m].slots[si], ms)
+            si += 1u64
+        }
+        sw_fluid(mut b, w.machines[m].tank_in)
+        sw_fluid(mut b, w.machines[m].tank_out)
+        let num: [u8; 52] = [0u8; 52]
+        wire.put_i64_le(mut num, 0u64, w.machines[m].tank_in_cap)
+        wire.put_i64_le(mut num, 8u64, w.machines[m].tank_out_cap)
+        wire.put_i64_le(mut num, 16u64, w.machines[m].energy)
+        wire.put_i64_le(mut num, 24u64, w.machines[m].energy_cap)
+        wire.put_i32_le(mut num, 32u64, w.machines[m].progress)
+        wire.put_i32_le(mut num, 36u64, w.machines[m].max_progress)
+        wire.put_u32_le(mut num, 40u64, w.machines[m].node_id)
+        wire.put_i32_le(mut num, 44u64, w.machines[m].delay_cap)
+        wire.put_i32_le(mut num, 48u64, w.machines[m].delay_interval)
+        b.push_bytes(num)
+        b.push_byte(w.machines[m].sq_height)
+        b.push_byte(w.machines[m].sq_item_height)
+        b.push_byte(if w.machines[m].lit { 1u8 } else { 0u8 })
+        b.push_byte(if w.machines[m].auto_eject { 1u8 } else { 0u8 })
+        // Delay history (encode each value bounded)
+        let hb: std.bytes.Bytes = std.bytes.Bytes.new()
+        let hcount: u32 = 0u32
+        let hi: u64 = 0u64
+        while hi < w.machines[m].delay_history.len() && hi < 256u64 {
+            let one: std.bytes.Bytes = std.bytes.Bytes.new()
+            if val_encode_bin(w.machines[m].delay_history[hi], mut one, 0u32, 16u32, 4096u64) {
+                hb.push_bytes(one.view_of())
+                hcount += 1u32
+            }
+            hi += 1u64
+        }
+        b.push_u32_le(hcount)
+        b.push_bytes(hb.view_of())
+        m += 1u64
+    }
+
+    let crc: u32 = id_crc32(b.view_of())
+    b.push_u32_le(crc)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Decodes an `IDW1` v1 world save blob (returns `.None` on bad magic, version, CRC, or truncation).
+pub fn decode_world_save(raw: [u8], cfg: IdConfig) -> Option<(IdWorld, IdMetaStore)> {
+    if raw.len() < 40u64 { return .None }
+    let body_len: u64 = raw.len() - 4u64
+    let body: [u8] = raw[0u64..body_len]
+    let want_crc: u32 = wire.get_u32_le(raw, body_len)
+    if id_crc32(body) != want_crc { return .None }
+    if wire.get_u32_le(body, 0u64) != IDW1_MAGIC { return .None }
+    if wire.get_u16_le(body, 4u64) != IDW1_VERSION { return .None }
+    let w: IdWorld = IdWorld.new()
+    let ms: IdMetaStore = IdMetaStore.new()
+    w.next_var_id = wire.get_u32_le(body, 8u64)
+    w.next_part_id = wire.get_u32_le(body, 12u64)
+    w.next_proxy_id = wire.get_u32_le(body, 16u64)
+    w.next_delay_id = wire.get_u32_le(body, 20u64)
+    w.next_omni_group = wire.get_u32_le(body, 24u64)
+    w.rng = wire.get_u64_le(body, 28u64)
+    if w.next_var_id == 0u32 { w.next_var_id = 1u32 }
+    if w.next_part_id == 0u32 { w.next_part_id = 1u32 }
+    if w.next_proxy_id == 0u32 { w.next_proxy_id = 1u32 }
+    if w.next_delay_id == 0u32 { w.next_delay_id = 1u32 }
+    if w.next_omni_group == 0u32 { w.next_omni_group = 1u32 }
+    let off: u64 = 36u64
+
+    // Meta patches
+    if off + 4u64 > body_len { return .None }
+    let nm: u64 = wire.get_u32_le(body, off).to_u64()
+    off += 4u64
+    if nm > 16_384u64 { return .None }
+    let mi: u64 = 0u64
+    while mi < nm {
+        if off + 8u64 > body_len { return .None }
+        let mid: u32 = wire.get_u32_le(body, off)
+        let plen: u64 = wire.get_u32_le(body, off + 4u64).to_u64()
+        off += 8u64
+        if plen > 65_536u64 || off + plen > body_len { return .None }
+        let slice: [u8] = body[off..(off + plen)]
+        off += plen
+        if mid != 0u32 && component.decode_patch(slice).is_some() {
+            let _ = ms.table.insert_with_id(mid, slice)
+            if is_id_meta_id(mid) && mid >= ms.next_id && mid < ID_META_ID_MAX {
+                ms.next_id = mid + 1u32
+            }
+        }
+        mi += 1u64
+    }
+
+    // Labels
+    if off + 4u64 > body_len { return .None }
+    let nl: u64 = wire.get_u32_le(body, off).to_u64()
+    off += 4u64
+    if nl > 65_536u64 { return .None }
+    let li: u64 = 0u64
+    while li < nl {
+        if off + 4u64 > body_len { return .None }
+        let k: u32 = wire.get_u32_le(body, off)
+        off += 4u64
+        let .Some(v) = sr_str(body, mut off, 256u64) else { return .None }
+        if k != 0u32 && !v.is_empty() { let _ = w.labels.insert(k, move v) }
+        li += 1u64
+    }
+
+    // Cables
+    if off + 4u64 > body_len { return .None }
+    let nc: u64 = wire.get_u32_le(body, off).to_u64()
+    off += 4u64
+    if nc > 65_536u64 { return .None }
+    let ci: u64 = 0u64
+    while ci < nc {
+        let .Some(pos) = sr_coord(body, mut off) else { return .None }
+        if off + 2u64 > body_len { return .None }
+        let real: bool = body[off] != 0u8
+        let disc: u8 = body[off + 1u64] & 0x3Fu8
+        off += 2u64
+        let .Some(fs) = sr_str(body, mut off, 512u64) else { return .None }
+        if off + 9u64 > body_len { return .None }
+        let fih: u64 = wire.get_u64_le(body, off)
+        let np: u64 = body[off + 8u64].to_u64()
+        off += 9u64
+        if np > 6u64 { return .None }
+        let cn: CableNode = CableNode.new(pos, real)
+        cn.disconnect_mask = disc
+        cn.facade_state = move fs
+        cn.facade_item_hash = fih
+        let pi: u64 = 0u64
+        while pi < np {
+            if off + 6u64 > body_len { return .None }
+            let face: u8 = body[off]
+            let pid: u32 = wire.get_u32_le(body, off + 1u64)
+            let kind: u8 = body[off + 5u64]
+            off += 6u64
+            if face >= 6u8 || kind >= 21u8 { return .None }
+            let .Some(ps_set) = get_settings(body, mut off) else { return .None }
+            let .Some(ps_pr) = get_props(body, mut off) else { return .None }
+            if off >= body_len { return .None }
+            let apn: u64 = body[off].to_u64()
+            off += 1u64
+            if apn > 32u64 { return .None }
+            let ps: PartSlot = PartSlot.new(pid, kind, cfg.default_part_update_freq)
+            ps.settings = ps_set
+            ps.props = ps_pr
+            let ai: u64 = 0u64
+            while ai < apn {
+                if off + 2u64 > body_len { return .None }
+                let aid: u16 = wire.get_u16_le(body, off)
+                off += 2u64
+                let .Some(ap) = get_props(body, mut off) else { return .None }
+                ps.aspect_props.push((aid, ap))
+                ai += 1u64
+            }
+            let .Some(card) = sr_stack(body, mut off) else { return .None }
+            if off + 10u64 > body_len { return .None }
+            ps.card = card
+            ps.active_aspect = wire.get_u16_le(body, off)
+            ps.omni_group = wire.get_u32_le(body, off + 2u64)
+            ps.last_pulse_val = wire.get_i32_le(body, off + 6u64)
+            off += 10u64
+            cn.parts.push((face, move ps))
+            pi += 1u64
+        }
+        w.cables.push(move cn)
+        ci += 1u64
+    }
+
+    // Machines
+    if off + 4u64 > body_len { return .None }
+    let nmach: u64 = wire.get_u32_le(body, off).to_u64()
+    off += 4u64
+    if nmach > 65_536u64 { return .None }
+    let m: u64 = 0u64
+    while m < nmach {
+        let .Some(pos) = sr_coord(body, mut off) else { return .None }
+        if off + 4u64 > body_len { return .None }
+        let .Some(kind) = machine_kind_from_u8(body[off]) else { return .None }
+        let facing: u8 = body[off + 1u64]
+        let ns: u64 = wire.get_u16_le(body, off + 2u64).to_u64()
+        off += 4u64
+        if ns > 64u64 { return .None }
+        let mn: MachineNode = MachineNode.new(pos, kind, facing, cfg)
+        let slots: Vec<IdStack> = Vec.with_capacity<IdStack>(ns)
+        let si: u64 = 0u64
+        while si < ns {
+            let .Some(st) = sr_stack(body, mut off) else { return .None }
+            slots.push(st)
+            si += 1u64
+        }
+        if slots.len() == mn.slots.len() { mn.slots = move slots }
+        let .Some(ti) = sr_fluid(body, mut off) else { return .None }
+        let .Some(to) = sr_fluid(body, mut off) else { return .None }
+        if off + 60u64 > body_len { return .None }
+        mn.tank_in = ti
+        mn.tank_out = to
+        mn.tank_in_cap = wire.get_i64_le(body, off)
+        mn.tank_out_cap = wire.get_i64_le(body, off + 8u64)
+        mn.energy = wire.get_i64_le(body, off + 16u64)
+        mn.energy_cap = wire.get_i64_le(body, off + 24u64)
+        mn.progress = wire.get_i32_le(body, off + 32u64)
+        mn.max_progress = wire.get_i32_le(body, off + 36u64)
+        mn.node_id = wire.get_u32_le(body, off + 40u64)
+        mn.delay_cap = wire.get_i32_le(body, off + 44u64)
+        mn.delay_interval = wire.get_i32_le(body, off + 48u64)
+        mn.sq_height = body[off + 52u64]
+        mn.sq_item_height = body[off + 53u64]
+        mn.lit = body[off + 54u64] != 0u8
+        mn.auto_eject = body[off + 55u64] != 0u8
+        let hc: u64 = wire.get_u32_le(body, off + 56u64).to_u64()
+        off += 60u64
+        if mn.sq_height < 1u8 || mn.sq_height > 7u8 { mn.sq_height = 1u8 }
+        if mn.sq_item_height < 1u8 || mn.sq_item_height > 7u8 { mn.sq_item_height = 1u8 }
+        if mn.delay_cap < 1i32 { mn.delay_cap = 1i32 }
+        if mn.delay_interval < 1i32 { mn.delay_interval = 1i32 }
+        if mn.energy < 0i64 { mn.energy = 0i64 }
+        if mn.energy_cap > 0i64 && mn.energy > mn.energy_cap { mn.energy = mn.energy_cap }
+        if hc > 256u64 { return .None }
+        let hi: u64 = 0u64
+        while hi < hc {
+            let .Some(hv) = val_decode_bin(body, mut off, 0u32, 16u32) else { return .None }
+            mn.delay_history.push(move hv)
+            hi += 1u64
+        }
+        w.machines.push(move mn)
+        m += 1u64
+    }
+
+    if off != body_len { return .None }
+    w.net_dirty = true
+    w.facade_rev += 1u64
+    .Some((w, ms))
+}

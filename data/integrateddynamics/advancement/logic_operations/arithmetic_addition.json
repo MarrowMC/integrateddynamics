@@ -1,0 +1,25 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.arithmetic_addition"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.arithmetic_addition.desc"
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "integrateddynamics:crafting/materializer",
+      "integrateddynamics:crafting/proxy"
+    ]
+  },
+  "parent": "integrateddynamics:logic_operations/constant_definition",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

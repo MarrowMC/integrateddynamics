@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "integrateddynamics:block/block_liquid_chorus"
+    }
+  }
+}

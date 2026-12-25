@@ -1,0 +1,598 @@
+namespace integrateddynamics
+
+// Comprehensive unit, property, DoS-guard, conservation, codec, and @budget tests.
+
+@budget(max_heap_allocs: 0)
+priv fn check_zero_alloc_hot_path() -> bool {
+    let a: Option<i32> = eval_fast_i32_arith(OP_ARITHMETIC_ADDITION, 17i32, 25i32)
+    let b: Option<bool> = eval_fast_i32_cmp(OP_RELATIONAL_GT, 42i32, 10i32)
+    let c: f64 = f64_sqrt(144.0f64)
+    let d: f64 = f64_pow(2.0f64, 10.0f64)
+    let t: FluidStack = FluidStack.empty()
+    let ins: i64 = tank_insert(mut t, 1000i64, 123u64, 600i64, false)
+    let ext: i64 = tank_extract(mut t, 123u64, 250i64, false)
+    let ok_a: bool = if a is .Some(v) { v == 42i32 } else { false }
+    let ok_b: bool = if b is .Some(v) { v } else { false }
+    ok_a && ok_b && c > 11.9999f64 && c < 12.0001f64 && d == 1024.0f64 && ins == 600i64 && ext == 250i64 && t.amount == 350i64
+}
+
+test "zero_alloc_hot_path_budget" {
+    assert check_zero_alloc_hot_path()
+}
+
+test "content_defs_and_catalog_counts" {
+    let raw: Vec<u8> = build_content_defs()
+    assert raw.len() > 1024u64
+    let ops: Vec<OpMeta> = build_op_catalog()
+    assert ops.len() == 293u64
+    let aspects: Vec<AspectMeta> = build_aspect_catalog()
+    assert aspects.len() == 241u64
+    assert aspects_for_part(aspects, PART_INVENTORY_READER).len() == 10u64
+    assert aspects_for_part(aspects, PART_AUDIO_READER).len() == 23u64
+    assert aspects_for_part(aspects, PART_AUDIO_WRITER).len() == 25u64
+    assert aspects_for_part(aspects, PART_EFFECT_WRITER).len() == 93u64
+    assert aspects_for_part(aspects, PART_REDSTONE_WRITER).len() == 4u64
+    assert aspects_for_part(aspects, PART_ENTITY_WRITER).len() == 0u64
+    let recs: MachineRecipes = MachineRecipes.new()
+    assert recs.squeezer.len() == 72u64
+    assert recs.mech_squeezer.len() == 76u64
+    assert recs.drying.len() == 25u64
+    assert recs.mech_drying.len() == 27u64
+    let book: Vec<BookSection> = build_infobook()
+    assert book.len() >= 50u64
+}
+
+test "eval_arithmetic_logical_relational_bitwise" {
+    let env: PureEnv = PureEnv.new()
+    let cfg: IdConfig = IdConfig.defaults()
+    let bud: EvalBudget = EvalBudget.from_cfg(cfg)
+
+    // Logical
+    assert val_eq(apply_op_pure(.Base { id: OP_LOGICAL_AND }, [.Bool { v: true }, .Bool { v: false }], env, mut bud).ok() ?? .Int { v: -1i32 }, .Bool { v: false })
+    assert val_eq(apply_op_pure(.Base { id: OP_LOGICAL_NAND }, [.Bool { v: true }, .Bool { v: false }], env, mut bud).ok() ?? .Int { v: -1i32 }, .Bool { v: true })
+    assert val_eq(apply_op_pure(.Base { id: OP_LOGICAL_NOR }, [.Bool { v: false }, .Bool { v: false }], env, mut bud).ok() ?? .Int { v: -1i32 }, .Bool { v: true })
+    assert val_eq(apply_op_pure(.Base { id: OP_LOGICAL_NOT }, [.Bool { v: false }], env, mut bud).ok() ?? .Int { v: -1i32 }, .Bool { v: true })
+
+    // Arithmetic + div-by-zero + promotion
+    assert val_eq(apply_op_pure(.Base { id: OP_ARITHMETIC_ADDITION }, [.Int { v: 10i32 }, .Int { v: 32i32 }], env, mut bud).ok() ?? .Bool { v: false }, .Int { v: 42i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_ARITHMETIC_ADDITION }, [.Int { v: 1i32 }, .Double { v: 2.5f64 }], env, mut bud).ok() ?? .Bool { v: false }, .Double { v: 3.5f64 })
+    assert val_eq(apply_op_pure(.Base { id: OP_ARITHMETIC_MODULUS }, [.Int { v: 17i32 }, .Int { v: 5i32 }], env, mut bud).ok() ?? .Bool { v: false }, .Int { v: 2i32 })
+    assert apply_op_pure(.Base { id: OP_ARITHMETIC_DIVISION }, [.Int { v: 10i32 }, .Int { v: 0i32 }], env, mut bud).is_err()
+    assert val_eq(apply_op_pure(.Base { id: OP_ARITHMETIC_INCREMENT }, [.Long { v: 99i64 }], env, mut bud).ok() ?? .Bool { v: false }, .Long { v: 100i64 })
+    assert val_eq(apply_op_pure(.Base { id: OP_NUMBER_ROUND }, [.Double { v: 3.6f64 }], env, mut bud).ok() ?? .Bool { v: false }, .Int { v: 4i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_NUMBER_FLOOR }, [.Double { v: -1.2f64 }], env, mut bud).ok() ?? .Bool { v: false }, .Int { v: -2i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_NUMBER_CEIL }, [.Double { v: -1.2f64 }], env, mut bud).ok() ?? .Bool { v: false }, .Int { v: -1i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_NUMBER_COMPACT }, [.Int { v: 1500i32 }], env, mut bud).ok() ?? .Bool { v: false }, .Str { v: "1.5K" })
+
+    // Bitwise (including signed >> vs unsigned >>>)
+    assert val_eq(apply_op_pure(.Base { id: OP_BINARY_AND }, [.Int { v: 12i32 }, .Int { v: 10i32 }], env, mut bud).ok() ?? .Bool { v: false }, .Int { v: 8i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_BINARY_RSHIFT }, [.Int { v: -8i32 }, .Int { v: 1i32 }], env, mut bud).ok() ?? .Bool { v: false }, .Int { v: -4i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_BINARY_RZSHIFT }, [.Int { v: -1i32 }, .Int { v: 1i32 }], env, mut bud).ok() ?? .Bool { v: false }, .Int { v: 2147483647i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_BINARY_COMPLEMENT }, [.Int { v: 0i32 }], env, mut bud).ok() ?? .Bool { v: false }, .Int { v: -1i32 })
+}
+
+test "eval_higher_order_curry_pipe_flip_map_filter_reduce" {
+    let env: PureEnv = PureEnv.new()
+    let bud: EvalBudget = EvalBudget.from_cfg(IdConfig.defaults())
+
+    // Curry: add10 = apply(+, 10); apply(add10, 5) == 15
+    let .Ok(add10) = apply_op_pure(.Base { id: OP_OPERATOR_APPLY }, [.Op { v: .Base { id: OP_ARITHMETIC_ADDITION } }, .Int { v: 10i32 }], env, mut bud) else { assert false; return }
+    let .Ok(r15) = apply_op_pure(.Base { id: OP_OPERATOR_APPLY }, [val_clone(add10), .Int { v: 5i32 }], env, mut bud) else { assert false; return }
+    assert val_eq(r15, .Int { v: 15i32 })
+
+    // Flip: flip(-)(3, 10) == 7
+    let .Ok(fsub) = apply_op_pure(.Base { id: OP_OPERATOR_FLIP }, [.Op { v: .Base { id: OP_ARITHMETIC_SUBTRACTION } }], env, mut bud) else { assert false; return }
+    let .Ok(r7) = apply_op_pure(.Base { id: OP_OPERATOR_APPLY_2 }, [fsub, .Int { v: 3i32 }, .Int { v: 10i32 }], env, mut bud) else { assert false; return }
+    assert val_eq(r7, .Int { v: 7i32 })
+
+    // Pipe: (add10 . mul2)(5) == 30
+    let .Ok(mul2) = apply_op_pure(.Base { id: OP_OPERATOR_APPLY }, [.Op { v: .Base { id: OP_ARITHMETIC_MULTIPLICATION } }, .Int { v: 2i32 }], env, mut bud) else { assert false; return }
+    let .Ok(piped) = apply_op_pure(.Base { id: OP_OPERATOR_PIPE }, [val_clone(add10), mul2], env, mut bud) else { assert false; return }
+    let .Ok(r30) = apply_op_pure(.Base { id: OP_OPERATOR_APPLY }, [piped, .Int { v: 5i32 }], env, mut bud) else { assert false; return }
+    assert val_eq(r30, .Int { v: 30i32 })
+
+    // Map + Filter + Reduce over [1, 2, 3, 4]
+    let xs: IdValue = .List { v: .Mat { elem_vt: VT_INTEGER, items: [.Int { v: 1i32 }, .Int { v: 2i32 }, .Int { v: 3i32 }, .Int { v: 4i32 }] } }
+    let .Ok(mapped) = apply_op_pure(.Base { id: OP_OPERATOR_MAP }, [add10, xs], env, mut bud) else { assert false; return }
+    // gt12 = apply(flip(>), 12) -> x > 12
+    let .Ok(fgt) = apply_op_pure(.Base { id: OP_OPERATOR_FLIP }, [.Op { v: .Base { id: OP_RELATIONAL_GT } }], env, mut bud) else { assert false; return }
+    let .Ok(gt12) = apply_op_pure(.Base { id: OP_OPERATOR_APPLY }, [fgt, .Int { v: 12i32 }], env, mut bud) else { assert false; return }
+    let .Ok(filt) = apply_op_pure(.Base { id: OP_OPERATOR_FILTER }, [gt12, mapped], env, mut bud) else { assert false; return }
+    let .Ok(sum) = apply_op_pure(.Base { id: OP_OPERATOR_REDUCE }, [.Op { v: .Base { id: OP_ARITHMETIC_ADDITION } }, filt, .Int { v: 0i32 }], env, mut bud) else { assert false; return }
+    assert val_eq(sum, .Int { v: 27i32 }) // 13 + 14
+}
+
+test "eval_lazy_infinite_list_and_dos_guards" {
+    let env: PureEnv = PureEnv.new()
+    let bud: EvalBudget = EvalBudget.from_cfg(IdConfig.defaults())
+
+    // nats = lazybuilt(0, ++)
+    let .Ok(nats) = apply_op_pure(.Base { id: OP_LIST_LAZYBUILT }, [.Int { v: 0i32 }, .Op { v: .Base { id: OP_ARITHMETIC_INCREMENT } }], env, mut bud) else { assert false; return }
+    // length(nats) MUST fail with InfiniteList, never hang!
+    assert apply_op_pure(.Base { id: OP_LIST_LENGTH }, [val_clone(nats)], env, mut bud) is .Err(.InfiniteList)
+    // element(nats, 7) == 7
+    let .Ok(e7) = apply_op_pure(.Base { id: OP_LIST_ELEMENT }, [val_clone(nats), .Int { v: 7i32 }], env, mut bud) else { assert false; return }
+    assert val_eq(e7, .Int { v: 7i32 })
+    // slice(map(++, nats), 2, 5) == [3, 4, 5]
+    let .Ok(n1) = apply_op_pure(.Base { id: OP_OPERATOR_MAP }, [.Op { v: .Base { id: OP_ARITHMETIC_INCREMENT } }, nats], env, mut bud) else { assert false; return }
+    let .Ok(sl) = apply_op_pure(.Base { id: OP_LIST_SLICE }, [n1, .Int { v: 2i32 }, .Int { v: 5i32 }], env, mut bud) else { assert false; return }
+    let want: IdValue = .List { v: .Mat { elem_vt: VT_ANY, items: [.Int { v: 3i32 }, .Int { v: 4i32 }, .Int { v: 5i32 }] } }
+    assert val_eq(sl, want)
+
+    // Cyclic Proxy: proxy 1 -> proxy 2 -> proxy 1 MUST return Cycle!
+    let _ = env.proxies.insert(1u32, .Proxy { var_id: 10u32, proxy_id: 2u32 })
+    let _ = env.proxies.insert(2u32, .Proxy { var_id: 11u32, proxy_id: 1u32 })
+    let bud2: EvalBudget = EvalBudget.from_cfg(IdConfig.defaults())
+    assert eval_facade_pure(.Proxy { var_id: 12u32, proxy_id: 1u32 }, env, mut bud2) is .Err(.Cycle { .. })
+
+    // Cyclic variable: v1 = v1 + v1
+    let _ = env.vars.insert(1u32, .Operator { var_id: 1u32, op: .Base { id: OP_ARITHMETIC_ADDITION }, input_ids: [1u32, 1u32], out_vt: VT_INTEGER })
+    let bud3: EvalBudget = EvalBudget.from_cfg(IdConfig.defaults())
+    assert eval_var_pure(1u32, env, mut bud3) is .Err(.Cycle { .. })
+
+    // Short-circuit choice: choice(true, v_ok, v_cycle) does NOT hit cycle!
+    let _ = env.vars.insert(2u32, .Value { var_id: 2u32, val: .Bool { v: true } })
+    let _ = env.vars.insert(3u32, .Value { var_id: 3u32, val: .Int { v: 99i32 } })
+    let _ = env.vars.insert(4u32, .Operator { var_id: 4u32, op: .Base { id: OP_GENERAL_CHOICE }, input_ids: [2u32, 3u32, 1u32], out_vt: VT_ANY })
+    let bud4: EvalBudget = EvalBudget.from_cfg(IdConfig.defaults())
+    assert val_eq(eval_var_pure(4u32, env, mut bud4).ok() ?? .Int { v: 0i32 }, .Int { v: 99i32 })
+}
+
+test "regex_redos_safe_and_groups" {
+    // Classic catastrophic backtracking input: must finish instantly!
+    let evil: str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!"
+    assert regex_matches(r"(a+)+$", evil) == .Some(false)
+    assert regex_matches(r"(a|aa)+b", evil) == .Some(false)
+    assert regex_matches(r"^[a-z]+_[0-9]{2,4}$", "menril_42") == .Some(true)
+    assert regex_matches(r"^[a-z]+_[0-9]{2,4}$", "menril_4") == .Some(false)
+    assert regex_compile("[unclosed").is_none()
+    let .Some(re) = regex_compile(r"(\w+):(\d+)") else { assert false; return }
+    let .Some(m) = regex_find_from(re, "item=coal:64!", 0u64) else { assert false; return }
+    assert regex_group_str(m, "item=coal:64!", 1i32) == "coal"
+    assert regex_group_str(m, "item=coal:64!", 2i32) == "64"
+    assert regex_replace_all(r"(\d+)", r"[$1]", "a1b23c", 256u64) == .Some("a[1]b[23]c")
+}
+
+test "nbt_snbt_and_nbtpath" {
+    let .Some(t) = nbt_parse_snbt("{a:1,b:[10,20,30],c:{x:\"hi\",y:2b},arr:[I;4,5]}") else { assert false; return }
+    let .Some(h1) = nbt_path_match_all(r"$.c.x", t) else { assert false; return }
+    assert h1.len() == 1u64 && nbt_eq(h1[0u64], .Str { v: "hi" })
+    let .Some(h2) = nbt_path_match_all(r"$.b[1:3]", t) else { assert false; return }
+    assert h2.len() == 2u64 && nbt_eq(h2[0u64], .Int { v: 20i32 }) && nbt_eq(h2[1u64], .Int { v: 30i32 })
+    let .Some(h3) = nbt_path_match_all(r"$..y", t) else { assert false; return }
+    assert h3.len() == 1u64 && nbt_eq(h3[0u64], .Byte { v: 2i8 })
+    let .Some(sub) = nbt_parse_snbt("{a:1,c:{y:2b}}") else { assert false; return }
+    assert nbt_is_subset(sub, t)
+    assert !nbt_is_subset(t, sub)
+    let rt: str = nbt_to_snbt(t)
+    let .Some(t2) = nbt_parse_snbt(rt) else { assert false; return }
+    assert nbt_eq(t, t2)
+}
+
+test "encode_decode_and_blocked_ops" {
+    let env: PureEnv = PureEnv.new()
+    let bud: EvalBudget = EvalBudget.from_cfg(IdConfig.defaults())
+    let v: IdValue = .Str { v: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_menril_bbbbbbbbbbbbbbbb" }
+    let .Some(enc) = val_encode_text(v, false, 65536u32, 32u32) else { assert false; return }
+    let .Some(cmp) = val_encode_text(v, true, 65536u32, 32u32) else { assert false; return }
+    assert cmp.len() < enc.len()
+    assert val_eq(val_decode_text(enc, 65536u32, 32u32) ?? .Int { v: 0i32 }, v)
+    assert val_eq(val_decode_text(cmp, 65536u32, 32u32) ?? .Int { v: 0i32 }, v)
+    assert val_decode_text("IDZ1:!!!bad!!!", 65536u32, 32u32).is_none()
+    // Blocked op returns explicit BlockedOnCore (never faked!)
+    let br = apply_op_pure(.Base { id: OP_OBJECT_ENTITY_NBT }, [.Entity { entity_id: 1u64, label: "pig" }], env, mut bud)
+    assert br is .Err(.BlockedOnCore { .. })
+}
+
+test "battery_merge_custom_crafting_and_conservation_fuzz" {
+    let ids: IdCatalog = IdCatalog.new()
+    let reg: RegistryCache = RegistryCache.new()
+    let _ = reg.blocks.insert(content.id_hash_full("minecraft:stone"), "minecraft:stone")
+    let cfg: IdConfig = IdConfig.defaults()
+    let meta: IdMetaStore = IdMetaStore.new()
+    let next_omni: u32 = 1u32
+
+    // Combine 2 batteries: (250k / 1M) + (750k / 2M) == (1M / 3M)
+    let m1: u32 = meta.intern_energy(250_000i64, 1_000_000i64)
+    let m2: u32 = meta.intern_energy(750_000i64, 2_000_000i64)
+    let g: [IdStack; 2] = [IdStack.new(ids.b_energy_battery, m1, 64u16, 1i64), IdStack.new(ids.b_energy_battery, m2, 64u16, 1i64)]
+    let .Some(out) = eval_custom_recipe(ids.r_combine_batteries, 2u32, 1u32, g, ids, reg, cfg, mut meta, mut next_omni) else { assert false; return }
+    let (oe, oc): (i64, i64) = meta.read_energy(out.meta_id, cfg.battery_capacity)
+    assert oe == 1_000_000i64 && oc == 3_000_000i64
+
+    // Overflow beyond maxCapacity must fail closed (never void capacity!)
+    let m_big: u32 = meta.intern_energy(100i64, cfg.battery_max_capacity)
+    let g_ov: [IdStack; 2] = [IdStack.new(ids.b_energy_battery, m_big, 64u16, 1i64), IdStack.new(ids.b_energy_battery, m1, 64u16, 1i64)]
+    assert eval_custom_recipe(ids.r_combine_batteries, 2u32, 1u32, g_ov, ids, reg, cfg, mut meta, mut next_omni).is_none()
+
+    // Facade recipe keeps block as remainder!
+    let sh: u64 = content.id_hash_full("minecraft:stone")
+    let gf: [IdStack; 2] = [IdStack.new(ids.i_facade, 0u32, 64u16, 1i64), IdStack.new(sh, 0u32, 64u16, 1i64)]
+    let .Some(fo) = eval_custom_recipe(ids.r_facade, 2u32, 1u32, gf, ids, reg, cfg, mut meta, mut next_omni) else { assert false; return }
+    assert fo.remainders.len() == 2u64 && fo.remainders[1u64].item_hash == sh
+    assert meta.read_facade(fo.meta_id).is_some()
+
+    // Variable copy & clear
+    let vm: u32 = meta.intern_variable(.Value { var_id: 7u32, val: .Int { v: 123i32 } })
+    let gv: [IdStack; 3] = [IdStack.new(ids.i_variable, vm, 64u16, 1i64), IdStack.new(ids.i_variable, 0u32, 64u16, 1i64), IdStack.new(ids.i_variable, 0u32, 64u16, 1i64)]
+    let .Some(vo) = eval_custom_recipe(ids.r_variable_copy, 3u32, 1u32, gv, ids, reg, cfg, mut meta, mut next_omni) else { assert false; return }
+    assert vo.count == 3i64 && vo.meta_id == vm
+    let gc: [IdStack; 1] = [IdStack.new(ids.i_variable, vm, 64u16, 1i64)]
+    let .Some(co) = eval_custom_recipe(ids.r_clear_variable, 1u32, 1u32, gc, ids, reg, cfg, mut meta, mut next_omni) else { assert false; return }
+    assert co.meta_id == 0u32
+
+    // Randomized 200-step slot-click conservation fuzz (zero dupe, zero void, meta intact)
+    let rng: u64 = 0x1234_5678_9ABC_DEF0u64
+    let slots: [IdStack; 4] = [
+        IdStack.new(ids.i_variable, vm, 64u16, 37i64),
+        IdStack.new(ids.i_variable, vm, 64u16, 19i64),
+        IdStack.new(sh, 0u32, 64u16, 50i64),
+        IdStack.empty(),
+    ]
+    let carried: IdStack = IdStack.empty()
+    let step: u32 = 0u32
+    while step < 200u32 {
+        let idx: u64 = rng_next(mut rng) % 4u64
+        let rc: bool = (rng_next(mut rng) & 1u64) != 0u64
+        let allow: bool = (rng_next(mut rng) % 5u64) != 0u64
+        let s: IdStack = slots[idx]
+        let _ = apply_slot_click(mut s, mut carried, rc, allow)
+        slots[idx] = s
+        let tv: i64 = if carried.item_hash == ids.i_variable { carried.count } else { 0i64 }
+        let ts: i64 = if carried.item_hash == sh { carried.count } else { 0i64 }
+        let k: u64 = 0u64
+        while k < 4u64 {
+            if slots[k].item_hash == ids.i_variable { assert slots[k].meta_id == vm; tv += slots[k].count }
+            if slots[k].item_hash == sh { ts += slots[k].count }
+            k += 1u64
+        }
+        assert tv == 56i64 && ts == 50i64
+        step += 1u32
+    }
+}
+
+test "network_graph_mono_omni_and_save_corrupt_rejection" {
+    let cfg: IdConfig = IdConfig.defaults()
+    let w: IdWorld = IdWorld.new()
+    let ms: IdMetaStore = IdMetaStore.new()
+
+    // Two cables linked by facing Mono-Directional Connectors across a 5-block gap!
+    let c0: CableNode = CableNode.new(coord(0i32, 0i32, 64i32, 0i32), true)
+    c0.parts.push((5u8, PartSlot.new(w.alloc_part_id(), PART_CONNECTOR_MONO, 1i32)))
+    c0.facade_state = "minecraft:oak_planks"
+    let c1: CableNode = CableNode.new(coord(0i32, 6i32, 64i32, 0i32), true)
+    c1.parts.push((4u8, PartSlot.new(w.alloc_part_id(), PART_CONNECTOR_MONO, 1i32)))
+    let om1: PartSlot = PartSlot.new(w.alloc_part_id(), PART_CONNECTOR_OMNI, 1i32)
+    om1.omni_group = 42u32
+    c1.parts.push((1u8, move om1))
+    // Third cable in the Nether linked via Omni-Directional Connector group 42!
+    let c2: CableNode = CableNode.new(coord(-1i32, 100i32, 50i32, -200i32), true)
+    let om2: PartSlot = PartSlot.new(w.alloc_part_id(), PART_CONNECTOR_OMNI, 1i32)
+    om2.omni_group = 42u32
+    c2.parts.push((1u8, move om2))
+    w.cables.push(move c0)
+    w.cables.push(move c1)
+    w.cables.push(move c2)
+    let _ = w.labels.insert(7u32, "ChestCount")
+    let dl: MachineNode = MachineNode.new(coord(0i32, 0i32, 64i32, 1i32), .Delay, 2u8, cfg)
+    dl.node_id = w.alloc_delay_id()
+    dl.delay_history.push(.Int { v: 11i32 })
+    dl.delay_history.push(.Int { v: 22i32 })
+    w.machines.push(move dl)
+    w.rebuild_networks(cfg)
+    assert w.networks.len() == 1u64
+    assert w.cables[0u64].net_id == w.cables[2u64].net_id
+    assert w.machines[0u64].net_id == w.cables[0u64].net_id
+
+    // Save/load round-trip
+    let blob: Vec<u8> = encode_world_save(w, ms)
+    let .Some((w2, _ms2)) = decode_world_save(blob.view_of(), cfg) else { assert false; return }
+    assert w2.cables.len() == 3u64
+    assert w2.cables[0u64].facade_state == "minecraft:oak_planks"
+    assert w2.machines.len() == 1u64 && w2.machines[0u64].delay_history.len() == 2u64
+    assert w2.labels.lookup(7u32) == .Some("ChestCount")
+
+    // Truncated & bit-flipped blobs must fail closed!
+    assert decode_world_save(blob.view_of()[0u64..(blob.len() - 1u64)], cfg).is_none()
+    let bad: Vec<u8> = blob
+    bad[10u64] = bad[10u64] ^ 0x01u8
+    assert decode_world_save(bad.view_of(), cfg).is_none()
+
+    // Malformed C2S packets must fail closed!
+    assert decode_c2s([]).is_none()
+    assert decode_c2s([2u8, 1u8, 0u8, 0u8, 0u8, 99u8, 0u8, 0u8, 0u8, 0u8]).is_none()
+    assert decode_c2s([9u8, 1u8, 0u8, 0u8, 0u8, 9u8]).is_none()
+    let pkt: Vec<u8> = encode_c2s(.LpWrite { session_id: 5u32, elem_kind: 0u8, elem_id: 1u16, text: "42" })
+    assert decode_c2s(pkt.view_of()).is_some()
+    assert decode_c2s(pkt.view_of()[0u64..(pkt.len() - 1u64)]).is_none()
+}
+test "eval_strings_lists_nbt_ops_ingredients_recipes_parse_fluids" {
+    let env: PureEnv = PureEnv.new()
+    let bud: EvalBudget = EvalBudget.from_cfg(IdConfig.defaults())
+
+    // Strings & regex operators (upstream arg order: (needle/pattern, haystack))
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_LENGTH }, [.Str { v: "menril" }], env, mut bud).ok() ?? .Int { v: -1i32 }, .Int { v: 6i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_CONCAT }, [.Str { v: "men" }, .Str { v: "ril" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "menril" })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_CONTAINS }, [.Str { v: "nr" }, .Str { v: "menril" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Bool { v: true })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_STARTS_WITH }, [.Str { v: "men" }, .Str { v: "menril" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Bool { v: true })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_ENDS_WITH }, [.Str { v: "ril" }, .Str { v: "menril" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Bool { v: true })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "ri" }, .Str { v: "menril" }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 3i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 1i32 }, .Int { v: 4i32 }, .Str { v: "menril" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "enr" })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_REPLACE }, [.Str { v: "a" }, .Str { v: "o" }, .Str { v: "banana" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "bonono" })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_MATCHES_REGEX }, [.Str { v: r"\d+" }, .Str { v: "2641" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Bool { v: true })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_REGEX_GROUP }, [.Str { v: r"([a-z]+)=(\d+)" }, .Int { v: 2i32 }, .Str { v: "fe=80" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "80" })
+    let .Ok(sp) = apply_op_pure(.Base { id: OP_STRING_SPLIT_ON }, [.Str { v: "," }, .Str { v: "a,b,c" }], env, mut bud) else { assert false; return }
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_JOIN }, [.Str { v: "-" }, sp], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "a-b-c" })
+    assert apply_op_pure(.Base { id: OP_STRING_ERROR }, [.Str { v: "boom" }], env, mut bud) is .Err(.UserError { .. })
+
+    // Lists: append, concat, head, tail, uniq, intersection, equals_set, equals_multiset, reduce1, apply_n
+    let l1: IdValue = .List { v: .Mat { elem_vt: VT_INTEGER, items: [.Int { v: 1i32 }, .Int { v: 2i32 }, .Int { v: 2i32 }] } }
+    let l2: IdValue = .List { v: .Mat { elem_vt: VT_INTEGER, items: [.Int { v: 2i32 }, .Int { v: 1i32 }] } }
+    let l3: IdValue = .List { v: .Mat { elem_vt: VT_INTEGER, items: [.Int { v: 2i32 }, .Int { v: 1i32 }, .Int { v: 2i32 }] } }
+    assert val_eq(apply_op_pure(.Base { id: OP_LIST_EQUALS_SET }, [val_clone(l1), val_clone(l2)], env, mut bud).ok() ?? .Int { v: 0i32 }, .Bool { v: true })
+    assert val_eq(apply_op_pure(.Base { id: OP_LIST_EQUALS_MULTISET }, [val_clone(l1), val_clone(l2)], env, mut bud).ok() ?? .Int { v: 0i32 }, .Bool { v: false })
+    assert val_eq(apply_op_pure(.Base { id: OP_LIST_EQUALS_MULTISET }, [val_clone(l1), l3], env, mut bud).ok() ?? .Int { v: 0i32 }, .Bool { v: true })
+    let .Ok(uq) = apply_op_pure(.Base { id: OP_LIST_UNIQ }, [val_clone(l1)], env, mut bud) else { assert false; return }
+    assert val_eq(apply_op_pure(.Base { id: OP_LIST_LENGTH }, [uq], env, mut bud).ok() ?? .Int { v: 0i32 }, .Int { v: 2i32 })
+    let .Ok(ap) = apply_op_pure(.Base { id: OP_LIST_APPEND }, [val_clone(l2), .Int { v: 5i32 }], env, mut bud) else { assert false; return }
+    assert val_eq(apply_op_pure(.Base { id: OP_OPERATOR_REDUCE1 }, [.Op { v: .Base { id: OP_ARITHMETIC_ADDITION } }, ap], env, mut bud).ok() ?? .Int { v: 0i32 }, .Int { v: 8i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_OPERATOR_APPLY_N }, [.Op { v: .Base { id: OP_ARITHMETIC_MULTIPLICATION } }, l2], env, mut bud).ok() ?? .Int { v: 0i32 }, .Int { v: 2i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_LIST_ELEMENT_DEFAULT }, [l1, .Int { v: 99i32 }, .Int { v: -7i32 }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Int { v: -7i32 })
+
+    // Predicate combinators: conj, disj, neg, pipe2, by_name
+    let .Ok(op_add) = apply_op_pure(.Base { id: OP_OPERATOR_BY_NAME }, [.Str { v: "+" }], env, mut bud) else { assert false; return }
+    let .Ok(inc) = apply_op_pure(.Base { id: OP_OPERATOR_APPLY }, [op_add, .Int { v: 1i32 }], env, mut bud) else { assert false; return }
+    let .Ok(dbl) = apply_op_pure(.Base { id: OP_OPERATOR_APPLY }, [.Op { v: .Base { id: OP_ARITHMETIC_MULTIPLICATION } }, .Int { v: 2i32 }], env, mut bud) else { assert false; return }
+    let .Ok(p2) = apply_op_pure(.Base { id: OP_OPERATOR_PIPE2 }, [inc, dbl, .Op { v: .Base { id: OP_ARITHMETIC_ADDITION } }], env, mut bud) else { assert false; return }
+    // p2(4) = (4+1) + (4*2) = 13
+    assert val_eq(apply_op_pure(.Base { id: OP_OPERATOR_APPLY }, [p2, .Int { v: 4i32 }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Int { v: 13i32 })
+
+    // NBT operators + Parse + NbtPath
+    let .Ok(nt) = apply_op_pure(.Base { id: OP_PARSE_NBT }, [.Str { v: "{hp:20,name:\"menril\"}" }], env, mut bud) else { assert false; return }
+    let .Ok(nt2) = apply_op_pure(.Base { id: OP_NBT_COMPOUND_WITH_INTEGER }, [nt, .Str { v: "lvl" }, .Int { v: 5i32 }], env, mut bud) else { assert false; return }
+    assert val_eq(apply_op_pure(.Base { id: OP_NBT_COMPOUND_SIZE }, [val_clone(nt2)], env, mut bud).ok() ?? .Int { v: 0i32 }, .Int { v: 3i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_NBT_PATH_TEST }, [.Str { v: r"$.lvl" }, nt2], env, mut bud).ok() ?? .Int { v: 0i32 }, .Bool { v: true })
+    assert val_eq(apply_op_pure(.Base { id: OP_PARSE_INTEGER }, [.Str { v: "-42" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Int { v: -42i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_PARSE_BOOLEAN }, [.Str { v: "TRUE" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Bool { v: true })
+
+    // Ingredients & Recipe
+    let ig0: IdValue = .Ingredients { v: IngredientsVal.empty() }
+    let .Ok(ig1) = apply_op_pure(.Base { id: OP_INGREDIENTS_WITH_ENERGY }, [val_clone(ig0), .Int { v: 0i32 }, .Long { v: 800i64 }], env, mut bud) else { assert false; return }
+    let .Ok(rec) = apply_op_pure(.Base { id: OP_RECIPE_WITH_INPUT_OUTPUT }, [ig1, ig0], env, mut bud) else { assert false; return }
+    let .Ok(rin) = apply_op_pure(.Base { id: OP_RECIPE_INPUT }, [rec], env, mut bud) else { assert false; return }
+    let .Ok(ens) = apply_op_pure(.Base { id: OP_INGREDIENTS_ENERGIES }, [rin], env, mut bud) else { assert false; return }
+    assert val_eq(apply_op_pure(.Base { id: OP_LIST_HEAD }, [ens], env, mut bud).ok() ?? .Int { v: 0i32 }, .Long { v: 800i64 })
+
+    // Block properties & Fluid operators
+    let .Ok(bp) = apply_op_pure(.Base { id: OP_OBJECT_BLOCK_WITH_PROPERTIES }, [.Block { state_name: "minecraft:furnace[facing=north,lit=false]" }, .Nbt { v: nbt_parse_snbt("{lit:true}") ?? .End }], env, mut bud) else { assert false; return }
+    assert val_eq(bp, .Block { state_name: "minecraft:furnace[facing=north,lit=true]" })
+    let .Ok(fl) = apply_op_pure(.Base { id: OP_OBJECT_FLUIDSTACK_BY_NAME }, [.Str { v: "integrateddynamics:menril_resin" }], env, mut bud) else { assert false; return }
+    assert val_eq(apply_op_pure(.Base { id: OP_OBJECT_FLUIDSTACK_DENSITY }, [val_clone(fl)], env, mut bud).ok() ?? .Int { v: 0i32 }, .Int { v: 1500i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_OBJECT_FLUIDSTACK_RARITY }, [fl], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "RARE" })
+    // Third-party unknown fluid fails cleanly with GAP-ID-09
+    let unk: IdValue = .Fluid { stack: FluidStack.new(content.id_hash_full("othermod:mystery"), 500i64) }
+    assert apply_op_pure(.Base { id: OP_OBJECT_FLUIDSTACK_DENSITY }, [unk], env, mut bud) is .Err(.BlockedOnCore { .. })
+}
+
+test "omni_crafting_wrench_meta_tank_fuzz_and_cable_helpers" {
+    let ids: IdCatalog = IdCatalog.new()
+    let reg: RegistryCache = RegistryCache.new()
+    let cfg: IdConfig = IdConfig.defaults()
+    let meta: IdMetaStore = IdMetaStore.new()
+    let next_omni: u32 = 10u32
+
+    // Shaped Omni-Directional Connector: " L ", "MCM", " L " -> 2 bound to group 10
+    let ld: IdStack = IdStack.new(ids.i_logic_director, 0u32, 64u16, 1i64)
+    let mn: IdStack = IdStack.new(ids.parts[PART_CONNECTOR_MONO.to_u64()], 0u32, 64u16, 1i64)
+    let cb: IdStack = IdStack.new(ids.b_cable, 0u32, 64u16, 1i64)
+    let em: IdStack = IdStack.empty()
+    let g: [IdStack; 9] = [em, ld, em, mn, cb, mn, em, ld, em]
+    let .Some(o1) = eval_custom_recipe(ids.r_omni_new, 3u32, 3u32, g, ids, reg, cfg, mut meta, mut next_omni) else { assert false; return }
+    assert o1.count == 2i64 && meta.read_omni_group(o1.meta_id) == 10u32 && next_omni == 11u32
+
+    // Copy recipe -> 3 bound to group 10
+    let om: IdStack = IdStack.new(ids.parts[PART_CONNECTOR_OMNI.to_u64()], o1.meta_id, 64u16, 1i64)
+    let g2: [IdStack; 9] = [em, ld, em, mn, om, mn, em, ld, em]
+    let .Some(o2) = eval_custom_recipe(ids.r_omni_copy, 3u32, 3u32, g2, ids, reg, cfg, mut meta, mut next_omni) else { assert false; return }
+    assert o2.count == 3i64 && meta.read_omni_group(o2.meta_id) == 10u32
+
+    // Wrench MCP1 round-trip
+    let wd: WrenchData = WrenchData.defaults()
+    wd.mode = WRENCH_MODE_OFFSET_SIDE
+    wd.has_target = true
+    wd.target = coord(0i32, 12i32, 65i32, -3i32)
+    wd.target_side = 3u8
+    let wm: u32 = meta.intern_wrench(wd)
+    assert meta.read_wrench(wm) == wd
+
+    // Fluid tank conservation fuzz (200 steps)
+    let rng: u64 = 0xCAFE_BABE_1234_5678u64
+    let tank: FluidStack = FluidStack.empty()
+    let pool: i64 = 50_000i64
+    let s: u32 = 0u32
+    while s < 200u32 {
+        let amt: i64 = (rng_next(mut rng) % 1500u64).to_i64()
+        if (rng_next(mut rng) & 1u64) == 0u64 {
+            let want: i64 = if amt > pool { pool } else { amt }
+            let acc: i64 = tank_insert(mut tank, 10_000i64, ids.f_menril_resin, want, false)
+            pool -= acc
+        } else {
+            let got: i64 = tank_extract(mut tank, ids.f_menril_resin, amt, false)
+            pool += got
+        }
+        assert pool + tank.amount == 50_000i64
+        assert tank.amount >= 0i64 && tank.amount <= 10_000i64
+        s += 1u32
+    }
+
+    // Cable state string & sub-box picking
+    let cn: CableNode = CableNode.new(coord(0i32, 0i32, 64i32, 0i32), true)
+    cn.conn_mask = 1u8 << 5u8 // east
+    cn.parts.push((3u8, PartSlot.new(1u32, PART_DISPLAY_PANEL, 1i32))) // south
+    assert cn.state_string(false) == "integrateddynamics:cable[down=none,up=none,north=none,south=part,west=none,east=cable,facade=false,waterlogged=false]"
+    assert cable_pick_part_face(cn, 0.5f32, 0.5f32, 0.95f32, 3u8) == .Some(3u8)
+    assert cable_pick_part_face(cn, 0.5f32, 0.5f32, 0.5f32, 1u8) == .None
+
+    // Menril tree plan contains stump, trunk, and leaves
+    let plan: Vec<(i32, i32, i32, u8)> = build_menril_tree_plan(mut rng, 10i32)
+    assert plan.len() >= 40u64
+
+    // Squeezer + Drying Basin exact recipe presence
+    let recs: MachineRecipes = MachineRecipes.new()
+    let has_log: bool = false
+    let i: u64 = 0u64
+    while i < recs.squeezer.len() {
+        if rd_ing_matches_exact(recs.squeezer[i].input_item, ids.b_menril_log) && recs.squeezer[i].out_fluid_mb == 1000i64 { has_log = true }
+        i += 1u64
+    }
+    assert has_log
+}
+
+test "simhost_init_tick_and_save_lifecycle" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    provide { marrow.SimHost(sim) } {
+        reset_id_state()
+        on_init()
+        on_world_load()
+        on_server_tick()
+        on_world_save()
+        on_shutdown()
+        reset_id_state()
+    }
+}
+test "simhost_squeezer_drying_network_display_redstone_and_reload" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let ids: IdCatalog = IdCatalog.new()
+    let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.5f64, y: 64.0f64, z: 2.5f64 })
+    provide { marrow.SimHost(sim) } {
+        reset_id_state()
+        on_init()
+        on_world_load()
+        // Populate a live Squeezer (menril_log) + adjacent Drying Basin + Cable with Display Panel & Redstone Writer + Variable Store
+        let .Some(lease) = hk_claim() else { assert false; return }
+        let sl: [IdLiveState] = std.Box.view_of_mut<IdLiveState>(mut lease.value)
+        let cfg: IdConfig = sl[0u64].cfg
+        let sq: MachineNode = MachineNode.new(coord(0i32, 0i32, 64i32, 0i32), .Squeezer, 0u8, cfg)
+        sq.slots[0u64] = IdStack.new(ids.b_menril_log, 0u32, 64u16, 1i64)
+        let db: MachineNode = MachineNode.new(coord(0i32, 1i32, 64i32, 0i32), .DryingBasin, 2u8, cfg)
+        sl[0u64].world.machines.push(move sq)
+        sl[0u64].world.machines.push(move db)
+        // Crush squeezer to height 7 -> 1000 mB menril_resin
+        hk_squeezer_set_height(mut sl[0u64], 0u64, 7u8)
+        assert sl[0u64].world.machines[0u64].slots[0u64].is_empty()
+        assert sl[0u64].world.machines[0u64].tank_in.fluid_hash == ids.f_menril_resin
+        assert sl[0u64].world.machines[0u64].tank_in.amount == 1000i64
+
+        // Add Variable Store + Cable with Display Panel (15 > 10 == true) + Redstone Writer (bool -> 15) + Cyclic Proxy panel
+        let vs: MachineNode = MachineNode.new(coord(0i32, 5i32, 64i32, 0i32), .VariableStore, 2u8, cfg)
+        let v1: u32 = sl[0u64].world.alloc_var_id()
+        let v2: u32 = sl[0u64].world.alloc_var_id()
+        let v3: u32 = sl[0u64].world.alloc_var_id()
+        let m1: u32 = sl[0u64].meta.intern_variable(.Value { var_id: v1, val: .Int { v: 15i32 } })
+        let m2: u32 = sl[0u64].meta.intern_variable(.Value { var_id: v2, val: .Int { v: 10i32 } })
+        let m3: u32 = sl[0u64].meta.intern_variable(.Operator { var_id: v3, op: .Base { id: OP_RELATIONAL_GT }, input_ids: [v1, v2], out_vt: VT_BOOLEAN })
+        vs.slots[0u64] = IdStack.new(ids.i_variable, m1, 64u16, 1i64)
+        vs.slots[1u64] = IdStack.new(ids.i_variable, m2, 64u16, 1i64)
+        sl[0u64].world.machines.push(move vs)
+
+        let px: MachineNode = MachineNode.new(coord(0i32, 6i32, 64i32, -1i32), .Proxy, 2u8, cfg)
+        px.node_id = sl[0u64].world.alloc_proxy_id()
+        let vp: u32 = sl[0u64].world.alloc_var_id()
+        let mp: u32 = sl[0u64].meta.intern_variable(.Proxy { var_id: vp, proxy_id: px.node_id })
+        px.slots[0u64] = IdStack.new(ids.i_variable, mp, 64u16, 1i64) // self-cycle!
+        sl[0u64].world.machines.push(move px)
+
+        let cb: CableNode = CableNode.new(coord(0i32, 6i32, 64i32, 0i32), true)
+        let dp: PartSlot = PartSlot.new(sl[0u64].world.alloc_part_id(), PART_DISPLAY_PANEL, 1i32)
+        dp.card = IdStack.new(ids.i_variable, m3, 64u16, 1i64)
+        let rw: PartSlot = PartSlot.new(sl[0u64].world.alloc_part_id(), PART_REDSTONE_WRITER, 1i32)
+        rw.card = IdStack.new(ids.i_variable, m3, 64u16, 1i64)
+        rw.active_aspect = AW_RS_BOOL
+        let dpc: PartSlot = PartSlot.new(sl[0u64].world.alloc_part_id(), PART_DISPLAY_PANEL, 1i32)
+        dpc.card = IdStack.new(ids.i_variable, mp, 64u16, 1i64)
+        cb.parts.push((3u8, move dp))
+        cb.parts.push((5u8, move rw))
+        cb.parts.push((1u8, move dpc))
+        sl[0u64].world.cables.push(move cb)
+        sl[0u64].world.net_dirty = true
+        marrow.state_release<std.Box<IdLiveState>>(move lease)
+
+        // Tick 155 times: Squeezer pushes 1000mB resin -> Drying Basin dries (150t) -> crystalized_menril_block!
+        let t: u32 = 0u32
+        while t < 155u32 { on_server_tick(); t += 1u32 }
+
+        let .Some(l2) = hk_claim() else { assert false; return }
+        let s2: [IdLiveState] = std.Box.view_of_mut<IdLiveState>(mut l2.value)
+        assert s2[0u64].world.machines[0u64].tank_in.is_empty()
+        assert s2[0u64].world.machines[1u64].tank_in.is_empty()
+        assert s2[0u64].world.machines[1u64].slots[0u64].item_hash == id_h("crystalized_menril_block")
+        assert s2[0u64].world.cables[0u64].parts[0u64].1.display.text == "true"
+        assert s2[0u64].world.cables[0u64].parts[0u64].1.status == PART_STATUS_ACTIVE
+        assert s2[0u64].world.cables[0u64].parts[1u64].1.rs_level == 15i32
+        assert s2[0u64].world.cables[0u64].parts[2u64].1.status == PART_STATUS_ERROR
+        assert s2[0u64].world.cables[0u64].parts[2u64].1.display.is_error
+        marrow.state_release<std.Box<IdLiveState>>(move l2)
+
+        // Save, reset, reload, verify persistence & no ghost screen!
+        on_world_save()
+        reset_id_state()
+        on_init()
+        on_world_load()
+        on_server_tick()
+        let .Some(l3) = hk_claim() else { assert false; return }
+        let s3: [IdLiveState] = std.Box.view_of_mut<IdLiveState>(mut l3.value)
+        assert s3[0u64].screen.kind == .None
+        assert s3[0u64].world.machines.len() == 4u64
+        assert s3[0u64].world.cables[0u64].parts[0u64].1.display.text == "true"
+        assert s3[0u64].world.cables[0u64].parts[1u64].1.rs_level == 15i32
+        marrow.state_release<std.Box<IdLiveState>>(move l3)
+        on_shutdown()
+        reset_id_state()
+    }
+}
+
+test "recipe_tag_outputs_and_part_pick_and_energy_mcp1" {
+    let recs: MachineRecipes = MachineRecipes.new()
+    let found_iron: bool = false
+    let i: u64 = 0u64
+    while i < recs.squeezer.len() {
+        let j: u64 = 0u64
+        while j < recs.squeezer[i].out_items.len() {
+            assert !recs.squeezer[i].out_items[j].id.contains("object")
+            j += 1u64
+        }
+        if recs.squeezer[i].name == "ore/raw_iron" {
+            assert recs.squeezer[i].out_items.len() == 2u64
+            assert recs.squeezer[i].out_items[0u64].id == "#c:raw_materials/iron"
+            assert recs.squeezer[i].out_items[0u64].count == 2i64
+            assert recs.squeezer[i].out_items[1u64].chance_bps == 7500u32
+            found_iron = true
+        }
+        i += 1u64
+    }
+    assert found_iron
+    let k: u64 = 0u64
+    while k < recs.mech_squeezer.len() {
+        let j: u64 = 0u64
+        while j < recs.mech_squeezer[k].out_items.len() {
+            assert !recs.mech_squeezer[k].out_items[j].id.contains("object")
+            j += 1u64
+        }
+        k += 1u64
+    }
+    // Closest-face picking when SOUTH (3) and WEST (4) parts both sit on the same cable.
+    let cn: CableNode = CableNode.new(coord(0i32, 0i32, 64i32, 0i32), true)
+    cn.parts.push((3u8, PartSlot.new(1u32, PART_DISPLAY_PANEL, 1i32)))
+    cn.parts.push((4u8, PartSlot.new(2u32, PART_INVENTORY_READER, 1i32)))
+    assert cable_pick_part_face(cn, 0.09f32, 0.5f32, 0.8125f32, 3u8) == .Some(4u8)
+    assert cable_pick_part_face(cn, 0.5f32, 0.5f32, 0.99f32, 3u8) == .Some(3u8)
+    // Energy MCP1 patch encodes cleanly and decodes back.
+    let .Some(raw) = encode_energy_mcp1(4_000_000i64, 16_000_000i64) else { assert false; return }
+    assert component.decode_patch(raw.view_of()).is_some()
+    // Binary NBT root compound (NbtIo.write format: 0x0A, 0x00, 0x00, TAG_Int "x"=7, TAG_End).
+    let bin: [u8; 12] = [10u8, 0u8, 0u8, 3u8, 0u8, 1u8, 120u8, 0u8, 0u8, 0u8, 7u8, 0u8]
+    let .Some(tag) = nbt_decode_any_bin(bin) else { assert false; return }
+    assert nbt_get(tag, "x") is .Some(.Int { v: 7i32 })
+}

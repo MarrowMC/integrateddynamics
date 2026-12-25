@@ -1,0 +1,674 @@
+namespace integrateddynamics
+
+// Live 3D Renderpearl/MRHI world renderer (zero OpenGL, zero `gpu` pkg dep):
+// 1. Cable `Facade` sync via `Gpu.set_block_mimic` (chunk-baked, AO preserved).
+// 2. Attached 6-face cable parts (all 21 kinds x 3 statuses) rendered as
+//    world-lit 3D stepped `Vertex32` meshes (`marrow.pack_mesh_light` 0..240)
+//    textured with exact upstream `textures/block/part/*.png`.
+// 3. `Display Panel` live 3D in-world value rendering (text, booleans, numbers,
+//    errors, items, blocks, fluids, multi-line lists, recipes).
+// 4. `Squeezer` & `Drying Basin` 3D item + textured fluid surface.
+// 5. `Energy Battery` 3D glowing cyan fill-level bar on all 4 horizontal faces.
+// 6. `Mono-Directional Connector` link line (when holding Wrench) and `Wrench`
+//    offset-target wireframe outline.
+
+priv const RND_MAX_PNG: u64 = 262_144u64
+priv const RND_PART_SLOTS: u64 = 63u64 // 21 part kinds * 3 statuses
+priv const RND_SQRT2_2: f32 = 0.70710678f32
+priv const RND_MAX_DIST_SQ: f64 = 2304.0f64 // 48 blocks
+
+/// Reusable 24-byte `RibbonVertex` batch for `Gpu.vfx_draw` (fluids & battery bars).
+pub struct IdVfxBatch {
+    /// Packed `pos:f32x3, uv:f32x2, rgba:u8x4` vertices.
+    pub verts: std.bytes.Bytes
+    /// Triangle indices.
+    pub indices: Vec<u32>
+    /// Vertex count.
+    pub vcount: u32
+}
+
+/// Creates an empty `IdVfxBatch`.
+pub fn IdVfxBatch.new() -> IdVfxBatch {
+    IdVfxBatch { verts: std.bytes.Bytes.new(), indices: Vec.new<u32>(), vcount: 0u32 }
+}
+
+/// Clears `b` without releasing capacity.
+pub fn IdVfxBatch.clear(mut b: IdVfxBatch) {
+    b.verts.clear()
+    b.indices.clear()
+    b.vcount = 0u32
+}
+
+priv fn vfx_v(mut b: IdVfxBatch, p: [f64; 3], cam: marrow.CameraPose, u: f32, v: f32, r: u8, g: u8, bl: u8, a: u8) {
+    let tmp: [u8; 20] = [0u8; 20]
+    wire.put_f32_le(mut tmp, 0u64, (p[0u64] - cam.x).to_f32())
+    wire.put_f32_le(mut tmp, 4u64, (p[1u64] - cam.y).to_f32())
+    wire.put_f32_le(mut tmp, 8u64, (p[2u64] - cam.z).to_f32())
+    wire.put_f32_le(mut tmp, 12u64, u)
+    wire.put_f32_le(mut tmp, 16u64, v)
+    b.verts.push_bytes(tmp)
+    b.verts.push_byte(r)
+    b.verts.push_byte(g)
+    b.verts.push_byte(bl)
+    b.verts.push_byte(a)
+    b.vcount += 1u32
+}
+
+priv fn vfx_quad(
+    mut b: IdVfxBatch, cam: marrow.CameraPose,
+    p0: [f64; 3], p1: [f64; 3], p2: [f64; 3], p3: [f64; 3],
+    u0: f32, v0: f32, u1: f32, v1: f32,
+    r: u8, g: u8, bl: u8, a: u8,
+) {
+    if b.vcount > 12_000u32 { return }
+    let base: u32 = b.vcount
+    vfx_v(mut b, p0, cam, u0, v0, r, g, bl, a)
+    vfx_v(mut b, p1, cam, u0, v1, r, g, bl, a)
+    vfx_v(mut b, p2, cam, u1, v1, r, g, bl, a)
+    vfx_v(mut b, p3, cam, u1, v0, r, g, bl, a)
+    b.indices.push(base)
+    b.indices.push(base + 1u32)
+    b.indices.push(base + 2u32)
+    b.indices.push(base)
+    b.indices.push(base + 2u32)
+    b.indices.push(base + 3u32)
+}
+
+/// Cached GPU handles and reusable per-frame scratch buffers.
+pub struct IdRenderCache {
+    /// Cached front-textured mesh handle per `kind * 3 + status`.
+    pub part_meshes: [u32; 63]
+    /// Cached texture handle per `kind * 3 + status`.
+    pub part_texs: [u32; 63]
+    /// Attempted flag per `kind * 3 + status`.
+    pub part_tried: [bool; 63]
+    /// Per-slot instance scratch vectors.
+    pub part_insts: Vec<Vec<marrow.MeshInstance>>
+    /// Menril resin still texture handle.
+    pub tex_resin: u32
+    /// Liquid chorus still texture handle.
+    pub tex_chorus: u32
+    /// Solid 1x1 white texture handle (for battery fill bar & generic fluids).
+    pub tex_white: u32
+    /// True once fluid/white textures were initialized.
+    pub aux_tried: bool
+    /// Monotonic mesh-hash salt.
+    pub mesh_gen: u64
+    /// Last `world.facade_rev` synced to `Gpu.set_block_mimic`.
+    pub last_facade_rev: u64
+    /// Scratch VFX batches.
+    pub vfx_resin: IdVfxBatch
+    /// Liquid chorus VFX batch.
+    pub vfx_chorus: IdVfxBatch
+    /// Tinted white VFX batch (water, lava, battery fill bar, panel status LED).
+    pub vfx_white: IdVfxBatch
+    /// Scratch 3D item batch.
+    pub world_items: Vec<marrow.WorldItemInstance>
+    /// Scratch 3D text builder.
+    pub world_text: marrow.WorldTextBuilder
+    /// Scratch 3D wireframe lines.
+    pub lines: Vec<marrow.BeamSegment>
+}
+
+/// Creates an empty `IdRenderCache`.
+pub fn IdRenderCache.new() -> IdRenderCache {
+    let insts: Vec<Vec<marrow.MeshInstance>> = Vec.with_capacity<Vec<marrow.MeshInstance>>(RND_PART_SLOTS)
+    let i: u64 = 0u64
+    while i < RND_PART_SLOTS { insts.push(Vec.new<marrow.MeshInstance>()); i += 1u64 }
+    IdRenderCache {
+        part_meshes: [0u32; 63],
+        part_texs: [0u32; 63],
+        part_tried: [false; 63],
+        part_insts: move insts,
+        tex_resin: 0u32,
+        tex_chorus: 0u32,
+        tex_white: 0u32,
+        aux_tried: false,
+        mesh_gen: 1u64,
+        last_facade_rev: std.u64.MAX,
+        vfx_resin: IdVfxBatch.new(),
+        vfx_chorus: IdVfxBatch.new(),
+        vfx_white: IdVfxBatch.new(),
+        world_items: Vec.new<marrow.WorldItemInstance>(),
+        world_text: marrow.WorldTextBuilder.new(),
+        lines: Vec.new<marrow.BeamSegment>(),
+    }
+}
+
+/// Releases all uploaded GPU textures, meshes, and block mimics.
+pub fn IdRenderCache.destroy(mut rc: IdRenderCache) needs { marrow.Gpu } {
+    let i: u64 = 0u64
+    while i < RND_PART_SLOTS {
+        if rc.part_meshes[i] != 0u32 { let _ = marrow.Gpu.mesh_unregister(rc.part_meshes[i]); rc.part_meshes[i] = 0u32 }
+        if rc.part_texs[i] != 0u32 { let _ = marrow.Gpu.tex_destroy(rc.part_texs[i]); rc.part_texs[i] = 0u32 }
+        rc.part_tried[i] = false
+        rc.part_insts[i].clear()
+        i += 1u64
+    }
+    if rc.tex_resin != 0u32 { let _ = marrow.Gpu.tex_destroy(rc.tex_resin); rc.tex_resin = 0u32 }
+    if rc.tex_chorus != 0u32 { let _ = marrow.Gpu.tex_destroy(rc.tex_chorus); rc.tex_chorus = 0u32 }
+    if rc.tex_white != 0u32 { let _ = marrow.Gpu.tex_destroy(rc.tex_white); rc.tex_white = 0u32 }
+    rc.aux_tried = false
+    rc.last_facade_rev = std.u64.MAX
+    let _ = marrow.Gpu.clear_block_mimics()
+}
+
+/// Returns the quaternion `(x, y, z, w)` rotating local `+Z` (south, `+Y` up) to `face` (`0..=5`).
+@budget(max_heap_allocs: 0)
+pub fn rnd_face_quat(face: u8) -> [f32; 4] {
+    match face {
+        0u8 => [RND_SQRT2_2, 0.0f32, 0.0f32, RND_SQRT2_2],         // DOWN (+90 X)
+        1u8 => [0.0f32 - RND_SQRT2_2, 0.0f32, 0.0f32, RND_SQRT2_2], // UP (-90 X)
+        2u8 => [0.0f32, 1.0f32, 0.0f32, 0.0f32],                    // NORTH (180 Y)
+        3u8 => [0.0f32, 0.0f32, 0.0f32, 1.0f32],                    // SOUTH (identity)
+        4u8 => [0.0f32, 0.0f32 - RND_SQRT2_2, 0.0f32, RND_SQRT2_2], // WEST (-90 Y)
+        5u8 => [0.0f32, RND_SQRT2_2, 0.0f32, RND_SQRT2_2],          // EAST (+90 Y)
+        _ => [0.0f32, 0.0f32, 0.0f32, 1.0f32],
+    }
+}
+
+/// Returns `(right, up, normal)` orthonormal basis for `face` (`0..=5`), matching `rnd_face_quat`.
+@budget(max_heap_allocs: 0)
+priv fn rnd_face_basis(face: u8) -> ([f64; 3], [f64; 3], [f64; 3]) {
+    match face {
+        0u8 => ([1.0f64, 0.0f64, 0.0f64], [0.0f64, 0.0f64, 1.0f64], [0.0f64, -1.0f64, 0.0f64]),
+        1u8 => ([1.0f64, 0.0f64, 0.0f64], [0.0f64, 0.0f64, -1.0f64], [0.0f64, 1.0f64, 0.0f64]),
+        2u8 => ([-1.0f64, 0.0f64, 0.0f64], [0.0f64, 1.0f64, 0.0f64], [0.0f64, 0.0f64, -1.0f64]),
+        3u8 => ([1.0f64, 0.0f64, 0.0f64], [0.0f64, 1.0f64, 0.0f64], [0.0f64, 0.0f64, 1.0f64]),
+        4u8 => ([0.0f64, 0.0f64, 1.0f64], [0.0f64, 1.0f64, 0.0f64], [-1.0f64, 0.0f64, 0.0f64]),
+        _ => ([0.0f64, 0.0f64, -1.0f64], [0.0f64, 1.0f64, 0.0f64], [1.0f64, 0.0f64, 0.0f64]),
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn rnd_face_pt(pos: BlockCoord, r: [f64; 3], u: [f64; 3], n: [f64; 3], lx: f64, ly: f64, lz: f64) -> [f64; 3] {
+    [
+        pos.x.to_f64() + 0.5f64 + r[0u64] * lx + u[0u64] * ly + n[0u64] * lz,
+        pos.y.to_f64() + 0.5f64 + r[1u64] * lx + u[1u64] * ly + n[1u64] * lz,
+        pos.z.to_f64() + 0.5f64 + r[2u64] * lx + u[2u64] * ly + n[2u64] * lz,
+    ]
+}
+
+priv fn rnd_read_asset(path: str) -> Option<Vec<u8>> needs { marrow.Assets } {
+    let ph: u64 = content.id_hash_full(path)
+    let empty: [u8; 0] = []
+    let total: i64 = marrow.Assets.read_asset(ph, mut empty)
+    if total <= 0i64 || total.to_u64() > RND_MAX_PNG { return .None }
+    let n: u64 = total.to_u64()
+    let buf: Vec<u8> = Vec.with_capacity<u8>(n)
+    let k: u64 = 0u64
+    while k < n { buf.push(0u8); k += 1u64 }
+    if marrow.Assets.read_asset(ph, mut buf.view_of_mut()) != total { return .None }
+    .Some(buf)
+}
+
+priv fn rnd_upload_png_frame0(path: str) -> u32 needs { marrow.Assets, marrow.Gpu } {
+    let .Some(raw) = rnd_read_asset(path) else { return 0u32 }
+    let img = try { image.decode_png_rgba8(raw.view_of())? } catch { std.Malformed { .. } => return 0u32 }
+    if img.width == 0u32 || img.height == 0u32 || img.width > 512u32 || img.height > 2048u32 { return 0u32 }
+    let up_h: u32 = if img.height > img.width && (img.height % img.width) == 0u32 { img.width } else { img.height }
+    let blen: u64 = img.width.to_u64() * up_h.to_u64() * 4u64
+    if img.pixels.len() < blen { return 0u32 }
+    marrow.Gpu.texture_upload_rgba8(img.width, up_h, img.pixels.view_of()[0u64..blen], marrow.TEX_FLAG_NEAREST)
+}
+
+priv fn rnd_part_tex_path(kind: u8, status: u8) -> str {
+    let suf: str = if status == PART_STATUS_ACTIVE { "active" } else if status == PART_STATUS_ERROR { "error" } else { "inactive" }
+    let base: str = if part_is_reader(kind) {
+        "${part_short_name(kind)}_front"
+    } else if part_is_writer(kind) {
+        "${part_short_name(kind)}_front_${suf}"
+    } else if kind == PART_DISPLAY_PANEL {
+        "panel_front_dark"
+    } else if kind == PART_STATIC_LIGHT_PANEL || kind == PART_DYNAMIC_LIGHT_PANEL {
+        if status == PART_STATUS_ACTIVE { "panel_front_light" } else { "panel_front_dark" }
+    } else if kind == PART_CONNECTOR_MONO {
+        if status == PART_STATUS_ACTIVE { "part_connector_mono_directional_front" } else { "part_connector_mono_directional_front_inactive" }
+    } else {
+        if status == PART_STATUS_ACTIVE { "part_connector_omni_directional_front" } else { "part_connector_omni_directional_front_inactive" }
+    }
+    "assets/integrateddynamics/textures/block/part/${base}.png"
+}
+
+// Emits an axis-aligned box in pixel coords [0..16] shifted to block-center [-0.5..0.5].
+priv fn rnd_emit_box_centered(
+    mut vb: mesh.Vertex32Builder,
+    x0p: f32, y0p: f32, z0p: f32,
+    x1p: f32, y1p: f32, z1p: f32,
+    uv_front: mesh.SpriteUv,
+    uv_side: mesh.SpriteUv,
+) {
+    let x0: f32 = x0p / 16.0f32 - 0.5f32
+    let y0: f32 = y0p / 16.0f32 - 0.5f32
+    let z0: f32 = z0p / 16.0f32 - 0.5f32
+    let x1: f32 = x1p / 16.0f32 - 0.5f32
+    let y1: f32 = y1p / 16.0f32 - 0.5f32
+    let z1: f32 = z1p / 16.0f32 - 0.5f32
+    // +Z (south / front)
+    let _ = vb.emit_quad([x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [0.0f32, 0.0f32, 1.0f32], uv_front, 0u8, 0u8)
+    // -Z (north / back)
+    let _ = vb.emit_quad([x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [0.0f32, 0.0f32, -1.0f32], uv_side, 0u8, 0u8)
+    // +X (east)
+    let _ = vb.emit_quad([x1, y1, z1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [1.0f32, 0.0f32, 0.0f32], uv_side, 0u8, 0u8)
+    // -X (west)
+    let _ = vb.emit_quad([x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [-1.0f32, 0.0f32, 0.0f32], uv_side, 0u8, 0u8)
+    // +Y (up)
+    let _ = vb.emit_quad([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [0.0f32, 1.0f32, 0.0f32], uv_side, 0u8, 0u8)
+    // -Y (down)
+    let _ = vb.emit_quad([x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [0.0f32, -1.0f32, 0.0f32], uv_side, 0u8, 0u8)
+}
+
+priv fn rnd_ensure_part_mesh(mut rc: IdRenderCache, kind: u8, status: u8) -> u32 needs { marrow.Assets, marrow.Gpu } {
+    let st: u8 = if status > 2u8 { 0u8 } else { status }
+    let slot: u64 = kind.to_u64() * 3u64 + st.to_u64()
+    if slot >= RND_PART_SLOTS { return 0u32 }
+    if rc.part_tried[slot] { return rc.part_meshes[slot] }
+    rc.part_tried[slot] = true
+    let tid: u32 = rnd_upload_png_frame0(rnd_part_tex_path(kind, st))
+    if tid == 0u32 { return 0u32 }
+
+    let vb: mesh.Vertex32Builder = mesh.Vertex32Builder.with_capacity(144u64, 216u64)
+    let full: mesh.SpriteUv = mesh.SpriteUv.full()
+    if part_is_panel(kind) {
+        // Authentic recessed Display/Light Panel: back plate [4..12, 4..12, 14..15] + 4 bezel strips [3..13, 14..16] + collar [6..10, 13..14]
+        let uv_scr: mesh.SpriteUv = mesh.SpriteUv.sub_px(full, 4.0f32, 4.0f32, 12.0f32, 12.0f32)
+        let uv_rim: mesh.SpriteUv = mesh.SpriteUv.sub_px(full, 2.0f32, 2.0f32, 4.0f32, 12.0f32)
+        rnd_emit_box_centered(mut vb, 6.0f32, 6.0f32, 12.5f32, 10.0f32, 10.0f32, 14.0f32, uv_rim, uv_rim)
+        rnd_emit_box_centered(mut vb, 3.0f32, 3.0f32, 14.0f32, 13.0f32, 13.0f32, 15.0f32, uv_scr, uv_rim)
+        rnd_emit_box_centered(mut vb, 3.0f32, 3.0f32, 15.0f32, 4.0f32, 13.0f32, 16.0f32, uv_rim, uv_rim)
+        rnd_emit_box_centered(mut vb, 12.0f32, 3.0f32, 15.0f32, 13.0f32, 13.0f32, 16.0f32, uv_rim, uv_rim)
+        rnd_emit_box_centered(mut vb, 4.0f32, 12.0f32, 15.0f32, 12.0f32, 13.0f32, 16.0f32, uv_rim, uv_rim)
+        rnd_emit_box_centered(mut vb, 4.0f32, 3.0f32, 15.0f32, 12.0f32, 4.0f32, 16.0f32, uv_rim, uv_rim)
+    } else if part_is_connector(kind) {
+        let uv_f: mesh.SpriteUv = mesh.SpriteUv.sub_px(full, 0.0f32, 2.0f32, 8.0f32, 10.0f32)
+        let uv_s: mesh.SpriteUv = mesh.SpriteUv.sub_px(full, 0.0f32, 0.0f32, 8.0f32, 2.0f32)
+        rnd_emit_box_centered(mut vb, 4.0f32, 4.0f32, 14.5f32, 12.0f32, 12.0f32, 16.0f32, uv_f, uv_s)
+        rnd_emit_box_centered(mut vb, 5.5f32, 5.5f32, 12.5f32, 10.5f32, 10.5f32, 14.5f32, uv_s, uv_s)
+    } else if part_is_writer(kind) {
+        let uv_f: mesh.SpriteUv = mesh.SpriteUv.sub_px(full, 2.0f32, 2.0f32, 12.0f32, 12.0f32)
+        let uv_s: mesh.SpriteUv = mesh.SpriteUv.sub_px(full, 0.0f32, 2.0f32, 2.0f32, 12.0f32)
+        rnd_emit_box_centered(mut vb, 3.0f32, 3.0f32, 12.0f32, 13.0f32, 13.0f32, 13.5f32, uv_f, uv_s)
+        rnd_emit_box_centered(mut vb, 4.5f32, 4.5f32, 13.5f32, 11.5f32, 11.5f32, 14.8f32, uv_f, uv_s)
+        rnd_emit_box_centered(mut vb, 5.5f32, 5.5f32, 14.8f32, 10.5f32, 10.5f32, 16.0f32, uv_f, uv_s)
+    } else {
+        // Reader: stepped flare [6..10] -> [5..11] -> [4..12] -> [3..13]
+        let uv_f: mesh.SpriteUv = mesh.SpriteUv.sub_px(full, 2.0f32, 2.0f32, 12.0f32, 12.0f32)
+        let uv_s: mesh.SpriteUv = mesh.SpriteUv.sub_px(full, 0.0f32, 2.0f32, 2.0f32, 12.0f32)
+        rnd_emit_box_centered(mut vb, 3.0f32, 3.0f32, 14.0f32, 13.0f32, 13.0f32, 16.0f32, uv_f, uv_s)
+        rnd_emit_box_centered(mut vb, 4.0f32, 4.0f32, 13.0f32, 12.0f32, 12.0f32, 14.0f32, uv_s, uv_s)
+        rnd_emit_box_centered(mut vb, 5.0f32, 5.0f32, 12.0f32, 11.0f32, 11.0f32, 13.0f32, uv_s, uv_s)
+    }
+
+    let g: u64 = rc.mesh_gen
+    rc.mesh_gen += 1u64
+    let mh: u64 = marrow.channel_hash("integrateddynamics:part_${slot}_${g}")
+    let fl: u32 = (marrow.MESH_FLAG_CUTOUT | marrow.MESH_FLAG_WORLD_LIT).to_u32()
+    let mid: u32 = marrow.Gpu.mesh_upload_v32(mh, vb.verts.view_of(), vb.indices.view_of(), fl)
+    if mid == 0u32 {
+        let _ = marrow.Gpu.tex_destroy(tid)
+        return 0u32
+    }
+    if !marrow.Gpu.mesh_set_texture(mid, tid) {
+        let _ = marrow.Gpu.mesh_unregister(mid)
+        let _ = marrow.Gpu.tex_destroy(tid)
+        return 0u32
+    }
+    rc.part_texs[slot] = tid
+    rc.part_meshes[slot] = mid
+    mid
+}
+
+priv fn rnd_ensure_aux(mut rc: IdRenderCache) needs { marrow.Assets, marrow.Gpu } {
+    if rc.aux_tried { return }
+    rc.aux_tried = true
+    rc.tex_resin = rnd_upload_png_frame0("assets/integrateddynamics/textures/block/menril_resin_still.png")
+    rc.tex_chorus = rnd_upload_png_frame0("assets/integrateddynamics/textures/block/liquid_chorus_still.png")
+    let px: [u8; 16] = [255u8; 16]
+    rc.tex_white = marrow.Gpu.texture_upload_rgba8(2u32, 2u32, px, marrow.TEX_FLAG_NEAREST)
+}
+
+priv fn rnd_push_line(mut out: Vec<marrow.BeamSegment>, cam: marrow.CameraPose, a: [f64; 3], b: [f64; 3], rgba: u32, w: f32, xray: bool) {
+    let cle: u32 = marrow.pack_rgba_le(rgba)
+    let fl: u16 = if xray { marrow.BEAM_PIXEL_WIDTH | marrow.BEAM_NO_DEPTH } else { marrow.BEAM_PIXEL_WIDTH }
+    out.push(marrow.BeamSegment {
+        rel_start: [(a[0u64] - cam.x).to_f32(), (a[1u64] - cam.y).to_f32(), (a[2u64] - cam.z).to_f32()],
+        width: w,
+        rel_end: [(b[0u64] - cam.x).to_f32(), (b[1u64] - cam.y).to_f32(), (b[2u64] - cam.z).to_f32()],
+        glow_or_dash: 0.0f32,
+        rgba_start: cle,
+        rgba_end: cle,
+        uv_flags: [fl, 0u16, 0u16, 0u16],
+    })
+}
+
+priv fn rnd_push_box(mut out: Vec<marrow.BeamSegment>, cam: marrow.CameraPose, p: BlockCoord, rgba: u32) {
+    let x0: f64 = p.x.to_f64() - 0.005f64
+    let y0: f64 = p.y.to_f64() - 0.005f64
+    let z0: f64 = p.z.to_f64() - 0.005f64
+    let x1: f64 = p.x.to_f64() + 1.005f64
+    let y1: f64 = p.y.to_f64() + 1.005f64
+    let z1: f64 = p.z.to_f64() + 1.005f64
+    rnd_push_line(mut out, cam, [x0,y0,z0], [x1,y0,z0], rgba, 2.0f32, true)
+    rnd_push_line(mut out, cam, [x1,y0,z0], [x1,y0,z1], rgba, 2.0f32, true)
+    rnd_push_line(mut out, cam, [x1,y0,z1], [x0,y0,z1], rgba, 2.0f32, true)
+    rnd_push_line(mut out, cam, [x0,y0,z1], [x0,y0,z0], rgba, 2.0f32, true)
+    rnd_push_line(mut out, cam, [x0,y1,z0], [x1,y1,z0], rgba, 2.0f32, true)
+    rnd_push_line(mut out, cam, [x1,y1,z0], [x1,y1,z1], rgba, 2.0f32, true)
+    rnd_push_line(mut out, cam, [x1,y1,z1], [x0,y1,z1], rgba, 2.0f32, true)
+    rnd_push_line(mut out, cam, [x0,y1,z1], [x0,y1,z0], rgba, 2.0f32, true)
+    rnd_push_line(mut out, cam, [x0,y0,z0], [x0,y1,z0], rgba, 2.0f32, true)
+    rnd_push_line(mut out, cam, [x1,y0,z0], [x1,y1,z0], rgba, 2.0f32, true)
+    rnd_push_line(mut out, cam, [x1,y0,z1], [x1,y1,z1], rgba, 2.0f32, true)
+    rnd_push_line(mut out, cam, [x0,y0,z1], [x0,y1,z1], rgba, 2.0f32, true)
+}
+
+priv fn rnd_push_fluid_quad(
+    mut rc: IdRenderCache, cam: marrow.CameraPose, ids: IdCatalog, fh: u64,
+    p0: [f64; 3], p1: [f64; 3], p2: [f64; 3], p3: [f64; 3],
+) {
+    if fh == ids.f_menril_resin && rc.tex_resin != 0u32 {
+        vfx_quad(mut rc.vfx_resin, cam, p0, p1, p2, p3, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 255u8, 255u8, 255u8, 230u8)
+    } else if fh == ids.f_liquid_chorus && rc.tex_chorus != 0u32 {
+        vfx_quad(mut rc.vfx_chorus, cam, p0, p1, p2, p3, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 255u8, 255u8, 255u8, 230u8)
+    } else {
+        let c: u32 = ids.fluid_rgba(fh)
+        let r: u8 = ((c >> 24u32) & 255u32).to_u8()
+        let g: u8 = ((c >> 16u32) & 255u32).to_u8()
+        let b: u8 = ((c >> 8u32) & 255u32).to_u8()
+        vfx_quad(mut rc.vfx_white, cam, p0, p1, p2, p3, 0.0f32, 0.0f32, 1.0f32, 1.0f32, r, g, b, 215u8)
+    }
+}
+
+priv fn rnd_draw_display_panel(
+    mut rc: IdRenderCache, cam: marrow.CameraPose, ids: IdCatalog,
+    pos: BlockCoord, face: u8, snap: DisplaySnap,
+) {
+    if snap.kind == DISP_NONE { return }
+    let (r, u, n): ([f64; 3], [f64; 3], [f64; 3]) = rnd_face_basis(face)
+    let fc: [f64; 3] = rnd_face_pt(pos, r, u, n, 0.0f64, 0.0f64, 0.45f64)
+    let dot: f64 = (cam.x - fc[0u64]) * n[0u64] + (cam.y - fc[1u64]) * n[1u64] + (cam.z - fc[2u64]) * n[2u64]
+    if dot < -0.05f64 { return }
+    let quat: [f32; 4] = rnd_face_quat(face)
+    // Recessed screen front sits at z = 15/16 -> +0.4375 from center; place overlay at +0.448 (inside 1px bezel).
+    let z_scr: f64 = 0.448f64
+    let tflags: u16 = marrow.WORLD_TEXT_ALIGN_CENTER | marrow.WORLD_TEXT_FLAG_VCENTER | marrow.WORLD_TEXT_FLAG_POLYGON_OFFSET
+    let col: u32 = if snap.is_error { 0xFF55_55FFu32 } else { vt_rgba(snap.vt) }
+
+    if snap.kind == DISP_TEXT {
+        let len: u64 = snap.text.len()
+        let sc: f32 = if len <= 4u64 { 0.016f32 }
+            else if len <= 8u64 { 0.010f32 }
+            else if len <= 14u64 { 0.0065f32 }
+            else { 0.0045f32 }
+        let tp: [f64; 3] = rnd_face_pt(pos, r, u, n, 0.0f64, 0.0f64, z_scr)
+        let _ = rc.world_text.push(snap.text, tp, quat, sc, col, tflags, 15u8, 15u8)
+    } else if snap.kind == DISP_ITEM {
+        if snap.item_hash != 0u64 && rc.world_items.len() < marrow.WORLD_ITEM_MAX_PER_FRAME.to_u64() {
+            let ip: [f64; 3] = rnd_face_pt(pos, r, u, n, 0.0f64, if snap.text.is_empty() { 0.0f64 } else { 0.03f64 }, z_scr)
+            rc.world_items.push(marrow.WorldItemInstance {
+                item_hash: snap.item_hash,
+                meta_id: snap.item_meta,
+                display_ctx: marrow.ITEM_DISPLAY_GUI,
+                space: marrow.WORLD_ITEM_SPACE_WORLD,
+                block_light: 15u8,
+                sky_light: 15u8,
+                pos: ip,
+                quat: quat,
+                scale: [0.36f32, 0.36f32, 0.004f32],
+                flags: marrow.WORLD_ITEM_FLAG_FLAT_LIGHT | marrow.WORLD_ITEM_FLAG_DEPTH_BIAS,
+                pad: 0u16,
+            })
+        }
+        if !snap.text.is_empty() {
+            let tp: [f64; 3] = rnd_face_pt(pos, r, u, n, 0.0f64, -0.16f64, z_scr + 0.008f64)
+            let _ = rc.world_text.push(snap.text, tp, quat, 0.0085f32, 0xFFFF_FFFFu32, tflags | marrow.WORLD_TEXT_FLAG_SHADOW, 15u8, 15u8)
+        }
+    } else if snap.kind == DISP_FLUID {
+        let p0: [f64; 3] = rnd_face_pt(pos, r, u, n, -0.20f64, 0.20f64, z_scr)
+        let p1: [f64; 3] = rnd_face_pt(pos, r, u, n, -0.20f64, -0.20f64, z_scr)
+        let p2: [f64; 3] = rnd_face_pt(pos, r, u, n, 0.20f64, -0.20f64, z_scr)
+        let p3: [f64; 3] = rnd_face_pt(pos, r, u, n, 0.20f64, 0.20f64, z_scr)
+        rnd_push_fluid_quad(mut rc, cam, ids, snap.fluid_hash, p0, p1, p2, p3)
+        let tp: [f64; 3] = rnd_face_pt(pos, r, u, n, 0.0f64, -0.14f64, z_scr + 0.008f64)
+        let _ = rc.world_text.push(snap.text, tp, quat, 0.0075f32, 0xFFFF_FFFFu32, tflags | marrow.WORLD_TEXT_FLAG_SHADOW, 15u8, 15u8)
+    } else if snap.kind == DISP_LIST {
+        let cnt: u64 = snap.lines.len()
+        let i: u64 = 0u64
+        while i < cnt && i < 4u64 {
+            let ly: f64 = 0.14f64 - i.to_f64() * 0.095f64
+            let tp: [f64; 3] = rnd_face_pt(pos, r, u, n, 0.0f64, ly, z_scr)
+            let _ = rc.world_text.push(snap.lines[i], tp, quat, 0.0062f32, 0xF0F0_F0FFu32, tflags, 15u8, 15u8)
+            i += 1u64
+        }
+    } else if snap.kind == DISP_RECIPE {
+        if snap.item_hash != 0u64 && rc.world_items.len() < marrow.WORLD_ITEM_MAX_PER_FRAME.to_u64() {
+            rc.world_items.push(marrow.WorldItemInstance {
+                item_hash: snap.item_hash, meta_id: 0u32, display_ctx: marrow.ITEM_DISPLAY_GUI,
+                space: marrow.WORLD_ITEM_SPACE_WORLD, block_light: 15u8, sky_light: 15u8,
+                pos: rnd_face_pt(pos, r, u, n, -0.13f64, 0.0f64, z_scr), quat: quat,
+                scale: [0.18f32, 0.18f32, 0.004f32],
+                flags: marrow.WORLD_ITEM_FLAG_FLAT_LIGHT | marrow.WORLD_ITEM_FLAG_DEPTH_BIAS, pad: 0u16,
+            })
+        }
+        if snap.item2_hash != 0u64 && rc.world_items.len() < marrow.WORLD_ITEM_MAX_PER_FRAME.to_u64() {
+            rc.world_items.push(marrow.WorldItemInstance {
+                item_hash: snap.item2_hash, meta_id: 0u32, display_ctx: marrow.ITEM_DISPLAY_GUI,
+                space: marrow.WORLD_ITEM_SPACE_WORLD, block_light: 15u8, sky_light: 15u8,
+                pos: rnd_face_pt(pos, r, u, n, 0.13f64, 0.0f64, z_scr), quat: quat,
+                scale: [0.18f32, 0.18f32, 0.004f32],
+                flags: marrow.WORLD_ITEM_FLAG_FLAT_LIGHT | marrow.WORLD_ITEM_FLAG_DEPTH_BIAS, pad: 0u16,
+            })
+        }
+        let tp: [f64; 3] = rnd_face_pt(pos, r, u, n, 0.0f64, 0.0f64, z_scr + 0.005f64)
+        let _ = rc.world_text.push("->", tp, quat, 0.007f32, 0xFFFF_FFFFu32, tflags, 15u8, 15u8)
+    }
+}
+
+/// Submits all 3D world rendering for the current frame.
+pub fn submit_id_world_render(
+    mut rc: IdRenderCache,
+    w: IdWorld,
+    ids: IdCatalog,
+    cfg: IdConfig,
+    meta: IdMetaStore,
+    held_main: IdStack,
+) needs { marrow.Gpu, marrow.Assets, marrow.WorldRead } {
+    // 1. Sync cable facade mimics whenever `facade_rev` changes.
+    if rc.last_facade_rev != w.facade_rev {
+        rc.last_facade_rev = w.facade_rev
+        let _ = marrow.Gpu.clear_block_mimics()
+        let i: u64 = 0u64
+        while i < w.cables.len() {
+            if !w.cables[i].facade_state.is_empty() {
+                let p: BlockCoord = w.cables[i].pos
+                if marrow.WorldRead.block_state_id(w.cables[i].facade_state) is .Some(msid) {
+                    let _ = marrow.Gpu.set_block_mimic(p.dim, p.x, p.y, p.z, msid)
+                }
+            }
+            i += 1u64
+        }
+    }
+
+    rnd_ensure_aux(mut rc)
+    let cam: marrow.CameraPose = marrow.Gpu.camera_pose()
+    let si: u64 = 0u64
+    while si < RND_PART_SLOTS { rc.part_insts[si].clear(); si += 1u64 }
+    rc.vfx_resin.clear()
+    rc.vfx_chorus.clear()
+    rc.vfx_white.clear()
+    rc.world_items.clear()
+    rc.world_text.clear()
+    rc.lines.clear()
+
+    let holding_wrench: bool = held_main.item_hash == ids.i_wrench
+    let disp_dist_sq: f64 = cfg.part_overlay_render_dist.to_f64() * cfg.part_overlay_render_dist.to_f64()
+
+    // 2. Cable parts + Display Panel 3D overlays + Mono connector link lines.
+    let ci: u64 = 0u64
+    while ci < w.cables.len() {
+        let p: BlockCoord = w.cables[ci].pos
+        if p.dim == cam.dim && !w.cables[ci].parts.is_empty() {
+            let dx: f64 = p.x.to_f64() + 0.5f64 - cam.x
+            let dy: f64 = p.y.to_f64() + 0.5f64 - cam.y
+            let dz: f64 = p.z.to_f64() + 0.5f64 - cam.z
+            let d2: f64 = dx * dx + dy * dy + dz * dz
+            if d2 <= RND_MAX_DIST_SQ {
+                let (bl, sl): (u8, u8) = marrow.WorldRead.light_at(p.dim, p.x, p.y, p.z)
+                let pi: u64 = 0u64
+                while pi < w.cables[ci].parts.len() {
+                    let face: u8 = w.cables[ci].parts[pi].0
+                    let kind: u8 = w.cables[ci].parts[pi].1.kind
+                    let status: u8 = w.cables[ci].parts[pi].1.status
+                    let st_c: u8 = if status > 2u8 { 0u8 } else { status }
+                    let slot: u64 = kind.to_u64() * 3u64 + st_c.to_u64()
+                    let np: BlockCoord = coord_step(p, face, 1i32)
+                    let (nbl, nsl): (u8, u8) = marrow.WorldRead.light_at(np.dim, np.x, np.y, np.z)
+                    let ubl: u8 = if nbl > bl { nbl } else { bl }
+                    let usl: u8 = if nsl > sl { nsl } else { sl }
+                    let inst: marrow.MeshInstance = marrow.MeshInstance {
+                        rel_pos_sx: [dx.to_f32(), dy.to_f32(), dz.to_f32(), 1.0f32],
+                        quat: rnd_face_quat(face),
+                        scale_yz: [1.0f32, 1.0f32],
+                        uv_rect: [0u16, 0u16, 65535u16, 65535u16],
+                        rgba_le: 0xFFFF_FFFFu32,
+                        light_mat: [marrow.pack_mesh_light(ubl), marrow.pack_mesh_light(usl), 0u8, 255u8],
+                        meta: [0u16, 0u16, marrow.MESH_FLAG_CUTOUT | marrow.MESH_FLAG_WORLD_LIT, 0u16],
+                    }
+                    rc.part_insts[slot].push(inst)
+
+                    if kind == PART_DISPLAY_PANEL && d2 <= disp_dist_sq {
+                        rnd_draw_display_panel(mut rc, cam, ids, p, face, w.cables[ci].parts[pi].1.display)
+                    }
+                    if holding_wrench && kind == PART_CONNECTOR_MONO && w.cables[ci].parts[pi].1.mono_linked {
+                        let peer: BlockCoord = w.cables[ci].parts[pi].1.mono_peer
+                        rnd_push_line(mut rc.lines, cam,
+                            [p.x.to_f64() + 0.5f64, p.y.to_f64() + 0.5f64, p.z.to_f64() + 0.5f64],
+                            [peer.x.to_f64() + 0.5f64, peer.y.to_f64() + 0.5f64, peer.z.to_f64() + 0.5f64],
+                            0x26C6_DAFFu32, 2.0f32, false)
+                    }
+                    pi += 1u64
+                }
+            }
+        }
+        ci += 1u64
+    }
+
+    // 3. Machines: Squeezer & Drying Basin 3D item/fluid, Energy Battery 3D fill bar.
+    let mi: u64 = 0u64
+    while mi < w.machines.len() {
+        let p: BlockCoord = w.machines[mi].pos
+        let kind: MachineKind = w.machines[mi].kind
+        if p.dim == cam.dim && (kind == .Squeezer || kind == .DryingBasin || kind == .EnergyBattery) {
+            let x: f64 = p.x.to_f64()
+            let y: f64 = p.y.to_f64()
+            let z: f64 = p.z.to_f64()
+            let dx: f64 = x + 0.5f64 - cam.x
+            let dy: f64 = y + 0.5f64 - cam.y
+            let dz: f64 = z + 0.5f64 - cam.z
+            if dx * dx + dy * dy + dz * dz <= RND_MAX_DIST_SQ {
+                let (bl, sl): (u8, u8) = marrow.WorldRead.light_at(p.dim, p.x, p.y + 1i32, p.z)
+                if kind == .Squeezer {
+                    let st: IdStack = w.machines[mi].slots[0u64]
+                    if !st.is_empty() && rc.world_items.len() < marrow.WORLD_ITEM_MAX_PER_FRAME.to_u64() {
+                        let h: f64 = w.machines[mi].sq_item_height.to_f64()
+                        let iy: f64 = y + 0.14f64 + (7.0f64 - h) * 0.05f64
+                        let sy: f32 = (0.52f64 - (h - 1.0f64) * 0.06f64).to_f32()
+                        rc.world_items.push(marrow.WorldItemInstance {
+                            item_hash: st.item_hash, meta_id: st.meta_id,
+                            display_ctx: marrow.ITEM_DISPLAY_FIXED,
+                            space: marrow.WORLD_ITEM_SPACE_WORLD,
+                            block_light: bl, sky_light: sl,
+                            pos: [x + 0.5f64, iy, z + 0.5f64],
+                            quat: [0.0f32, 0.0f32, 0.0f32, 1.0f32],
+                            scale: [0.55f32, sy, 0.55f32],
+                            flags: 0u16, pad: 0u16,
+                        })
+                    }
+                    let fl: FluidStack = w.machines[mi].tank_in
+                    if !fl.is_empty() {
+                        let fy: f64 = y + 0.14f64 + (fl.amount.to_f64() / w.machines[mi].tank_in_cap.to_f64()) * 0.12f64
+                        rnd_push_fluid_quad(mut rc, cam, ids, fl.fluid_hash,
+                            [x + 0.125f64, fy, z + 0.125f64], [x + 0.125f64, fy, z + 0.875f64],
+                            [x + 0.875f64, fy, z + 0.875f64], [x + 0.875f64, fy, z + 0.125f64])
+                    }
+                } else if kind == .DryingBasin {
+                    let st: IdStack = w.machines[mi].slots[0u64]
+                    if !st.is_empty() && rc.world_items.len() < marrow.WORLD_ITEM_MAX_PER_FRAME.to_u64() {
+                        rc.world_items.push(marrow.WorldItemInstance {
+                            item_hash: st.item_hash, meta_id: st.meta_id,
+                            display_ctx: marrow.ITEM_DISPLAY_FIXED,
+                            space: marrow.WORLD_ITEM_SPACE_WORLD,
+                            block_light: bl, sky_light: sl,
+                            pos: [x + 0.5f64, y + 0.36f64, z + 0.5f64],
+                            quat: [0.0f32, 0.0f32, 0.0f32, 1.0f32],
+                            scale: [0.65f32, 0.65f32, 0.65f32],
+                            flags: 0u16, pad: 0u16,
+                        })
+                    }
+                    let fl: FluidStack = w.machines[mi].tank_in
+                    if !fl.is_empty() {
+                        let frac: f64 = fl.amount.to_f64() / w.machines[mi].tank_in_cap.to_f64()
+                        let fy: f64 = y + 0.14f64 + (if frac > 1.0f64 { 1.0f64 } else { frac }) * 0.54f64
+                        rnd_push_fluid_quad(mut rc, cam, ids, fl.fluid_hash,
+                            [x + 0.125f64, fy, z + 0.125f64], [x + 0.125f64, fy, z + 0.875f64],
+                            [x + 0.875f64, fy, z + 0.875f64], [x + 0.875f64, fy, z + 0.125f64])
+                    }
+                } else if kind == .EnergyBattery && w.machines[mi].energy > 0i64 && w.machines[mi].energy_cap > 0i64 {
+                    let frac: f64 = w.machines[mi].energy.to_f64() / w.machines[mi].energy_cap.to_f64()
+                    let fc: f64 = if frac > 1.0f64 { 1.0f64 } else if frac < 0.04f64 { 0.04f64 } else { frac }
+                    let y0: f64 = y + 0.1875f64
+                    let y1: f64 = y0 + fc * 0.625f64
+                    let eps: f64 = 0.004f64
+                    // 4 horizontal side vertical cyan gauge bars [5/16..11/16]
+                    let a0: f64 = 0.3125f64
+                    let a1: f64 = 0.6875f64
+                    vfx_quad(mut rc.vfx_white, cam, [x+a0,y1,z+1.0f64+eps],[x+a0,y0,z+1.0f64+eps],[x+a1,y0,z+1.0f64+eps],[x+a1,y1,z+1.0f64+eps], 0.0f32,0.0f32,1.0f32,1.0f32, 38u8, 214u8, 232u8, 235u8)
+                    vfx_quad(mut rc.vfx_white, cam, [x+a1,y1,z-eps],[x+a1,y0,z-eps],[x+a0,y0,z-eps],[x+a0,y1,z-eps], 0.0f32,0.0f32,1.0f32,1.0f32, 38u8, 214u8, 232u8, 235u8)
+                    vfx_quad(mut rc.vfx_white, cam, [x+1.0f64+eps,y1,z+a1],[x+1.0f64+eps,y0,z+a1],[x+1.0f64+eps,y0,z+a0],[x+1.0f64+eps,y1,z+a0], 0.0f32,0.0f32,1.0f32,1.0f32, 38u8, 214u8, 232u8, 235u8)
+                    vfx_quad(mut rc.vfx_white, cam, [x-eps,y1,z+a0],[x-eps,y0,z+a0],[x-eps,y0,z+a1],[x-eps,y1,z+a1], 0.0f32,0.0f32,1.0f32,1.0f32, 38u8, 214u8, 232u8, 235u8)
+                }
+            }
+        }
+        mi += 1u64
+    }
+
+    // 4. Wrench target highlight.
+    if holding_wrench {
+        let wd: WrenchData = meta.read_wrench(held_main.meta_id)
+        if wd.has_target && wd.target.dim == cam.dim {
+            rnd_push_box(mut rc.lines, cam, wd.target, 0x26C6_DAFFu32)
+        }
+    }
+
+    // 5. Flush all batches.
+    let k: u64 = 0u64
+    while k < RND_PART_SLOTS {
+        if !rc.part_insts[k].is_empty() {
+            let kind: u8 = (k / 3u64).to_u8()
+            let st: u8 = (k % 3u64).to_u8()
+            let mid: u32 = rnd_ensure_part_mesh(mut rc, kind, st)
+            if mid != 0u32 {
+                marrow.Gpu.mesh_draw_instanced(mid, rc.part_insts[k].view_of())
+            }
+        }
+        k += 1u64
+    }
+    if !rc.vfx_resin.indices.is_empty() && rc.tex_resin != 0u32 {
+        let _ = marrow.Gpu.vfx_draw(marrow.GPU_MAT_VFX_ALPHA, rc.tex_resin, rc.vfx_resin.verts.view_of(), rc.vfx_resin.indices.view_of())
+    }
+    if !rc.vfx_chorus.indices.is_empty() && rc.tex_chorus != 0u32 {
+        let _ = marrow.Gpu.vfx_draw(marrow.GPU_MAT_VFX_ALPHA, rc.tex_chorus, rc.vfx_chorus.verts.view_of(), rc.vfx_chorus.indices.view_of())
+    }
+    if !rc.vfx_white.indices.is_empty() && rc.tex_white != 0u32 {
+        let _ = marrow.Gpu.vfx_draw(marrow.GPU_MAT_VFX_ALPHA, rc.tex_white, rc.vfx_white.verts.view_of(), rc.vfx_white.indices.view_of())
+    }
+    if !rc.world_items.is_empty() {
+        let _ = marrow.Gpu.world_item_draw(rc.world_items.view_of())
+    }
+    if !rc.world_text.cmds.is_empty() {
+        let _ = marrow.Gpu.world_text_draw(rc.world_text.cmds.view_of(), rc.world_text.pool.view_of())
+    }
+    if !rc.lines.is_empty() {
+        marrow.Gpu.line_draw(rc.lines.view_of(), false)
+    }
+}

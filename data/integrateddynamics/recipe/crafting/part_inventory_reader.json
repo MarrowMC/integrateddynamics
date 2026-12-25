@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " X ",
+    "XVX"
+  ],
+  "key": {
+    "V": "integrateddynamics:variable_transformer_input",
+    "X": "#c:chests/wooden"
+  },
+  "result": {
+    "id": "integrateddynamics:part_inventory_reader"
+  }
+}

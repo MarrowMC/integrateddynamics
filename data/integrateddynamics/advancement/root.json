@@ -1,0 +1,26 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:cable"
+    },
+    "title": {
+      "translate": "itemGroup.integrateddynamics"
+    },
+    "description": {
+      "translate": "general.integrateddynamics.description"
+    },
+    "background": "integrateddynamics:gui/advancements/backgrounds/dynamics",
+    "show_toast": false,
+    "announce_to_chat": false
+  },
+  "rewards": {
+    "recipes": [
+      "integrateddynamics:crafting/on_the_dynamics_of_integration"
+    ]
+  },
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

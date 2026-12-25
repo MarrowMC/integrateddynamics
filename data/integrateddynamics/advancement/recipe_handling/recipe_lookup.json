@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.recipe_lookup"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.recipe_lookup.desc"
+    }
+  },
+  "parent": "integrateddynamics:recipe_handling/recipe_creation",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

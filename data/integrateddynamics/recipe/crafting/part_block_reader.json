@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "CDC",
+    "DVD",
+    "CDC"
+  ],
+  "key": {
+    "V": "integrateddynamics:variable_transformer_input",
+    "C": "#c:cobblestones",
+    "D": "minecraft:dirt"
+  },
+  "result": {
+    "id": "integrateddynamics:part_block_reader"
+  }
+}

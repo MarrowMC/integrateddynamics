@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " R ",
+    "RPR",
+    " R "
+  ],
+  "key": {
+    "P": "integrateddynamics:part_static_light_panel",
+    "R": "#c:dusts/redstone"
+  },
+  "result": {
+    "id": "integrateddynamics:part_dynamic_light_panel"
+  }
+}

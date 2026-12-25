@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.redstone_observement"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.redstone_observement.desc"
+    }
+  },
+  "parent": "integrateddynamics:aspects/redstone_capturing",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cross",
+  "textures": {
+    "cross": "integrateddynamics:block/menril_sapling"
+  }
+}

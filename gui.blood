@@ -1,0 +1,1189 @@
+namespace integrateddynamics
+
+// Native Minecraft-style in-game UI for all Integrated Dynamics screens:
+// - Classic `#C6C6C6` beveled stone panels (1px `#000000` outer border with
+//   stepped 1px notched corners, 2px `#FFFFFF` top-left / `#555555` bottom-right
+//   bevels, 0px radius, snapped to integer `gui_scale` via `kit_vanilla.snap_px`).
+// - Single recessed inset wells (`#373737` top-left / `#FFFFFF` bottom-right)
+//   for scrollable lists, slots, energy gauges, and fluid tanks.
+// - Tooltips rendered via `Ui.item_tooltip_lines` in `UiLayer.Tooltip`
+//   (never `Ui.tooltip_show_item` which draws behind `MarrowScreen`).
+// - Session-only `ScreenSession` (never persisted; zero ghost screens).
+
+/// Active screen discriminant.
+@derive(Copy, Eq)
+pub enum ScreenKind {
+    /// No screen open.
+    None
+    /// Logic Programmer (block or portable).
+    LogicProgrammer
+    /// Reader part GUI (10 reader kinds).
+    PartReader
+    /// Writer part GUI (6 writer kinds).
+    PartWriter
+    /// Display Panel or Dynamic Light Panel GUI.
+    PartPanel
+    /// Part Settings sub-screen.
+    PartSettings
+    /// Part Offset sub-screen.
+    PartOffset
+    /// Aspect Settings sub-screen.
+    AspectSettings
+    /// Variable Store (9x5 = 45 slots).
+    VariableStore
+    /// Materializer / Proxy / Delay (3 slots).
+    VarMachine
+    /// Mechanical Squeezer.
+    MechSqueezer
+    /// Mechanical Drying Basin.
+    MechDryingBasin
+    /// Coal Generator.
+    CoalGenerator
+    /// Energy Battery / Creative Energy Battery.
+    EnergyBattery
+    /// Labeller item GUI.
+    Labeller
+    /// Wrench Config item GUI.
+    WrenchConfig
+    /// "On the Dynamics of Integration" guidebook.
+    Guidebook
+    /// `/integrateddynamics networkdiagnostics` in-game viewer.
+    Diagnostics
+    /// Mod Config screen (`OPEN_CONFIG` / `/integrateddynamics config`).
+    Config
+}
+
+/// Session-only state for the currently open GUI (never saved to disk).
+pub struct ScreenSession {
+    /// Active screen kind.
+    pub kind: ScreenKind
+    /// Parent screen to return to from PartSettings/PartOffset/AspectSettings.
+    pub return_kind: ScreenKind
+    /// Monotonic session ID (validated on every C2S packet).
+    pub session_id: u32
+    /// Owning player entity ID.
+    pub player_id: u32
+    /// Backing block coordinate (unused for portable/item/local screens).
+    pub pos: BlockCoord
+    /// Backing part face (`0..=5`) for part screens.
+    pub face: u8
+    /// True for portable/item-backed screens (no block reach check).
+    pub portable: bool
+    /// Player-carried cursor stack (refunded on close/break/shutdown).
+    pub carried: IdStack
+    /// Logic Programmer transient slots: `0..3` = operator inputs, `4` = write slot.
+    pub lp_slots: [IdStack; 5]
+    /// Labeller transient variable-card slot.
+    pub labeller_slot: IdStack
+    /// Logic Programmer search text.
+    pub lp_search: str
+    /// Logic Programmer selected element kind (`0`=ValueType, `1`=Operator, `2`=Decode).
+    pub lp_kind: u8
+    /// Logic Programmer selected element ID (`VT_*` or `OP_*`).
+    pub lp_id: u16
+    /// Logic Programmer value/input text box.
+    pub lp_text: str
+    /// Logic Programmer boolean toggle state.
+    pub lp_bool: bool
+    /// Logic Programmer last status/error message.
+    pub lp_status: str
+    /// True if `lp_status` is an error.
+    pub lp_is_err: bool
+    /// Scroll offset (row index) for scrollable lists.
+    pub scroll: i32
+    /// Selected aspect ID for `AspectSettings`.
+    pub sel_aspect: u16
+    /// Labeller text box.
+    pub label_text: str
+    /// Guidebook current section index.
+    pub book_sec: u64
+    /// Guidebook page offset within current section.
+    pub book_page: u64
+    /// Draft `IdConfig` edited on the Config screen.
+    pub cfg_draft: IdConfig
+    /// True when the Config screen clicked Save.
+    pub cfg_save_req: bool
+    /// True when a text field had focus last frame (two-step Escape).
+    pub text_focused: bool
+    /// True when Escape requested closing the screen.
+    pub close_requested: bool
+    /// True when Escape should blur focus instead of closing.
+    pub blur_requested: bool
+    /// Cached live reader aspect preview strings `(aspect_id, text)` refreshed on server tick.
+    pub reader_previews: Vec<(u16, str)>
+}
+
+/// Returns a closed `ScreenSession`.
+pub fn ScreenSession.closed() -> ScreenSession {
+    ScreenSession {
+        kind: .None,
+        return_kind: .None,
+        session_id: 0u32,
+        player_id: 0u32,
+        pos: coord(0i32, 0i32, 0i32, 0i32),
+        face: 0u8,
+        portable: false,
+        carried: IdStack.empty(),
+        lp_slots: [IdStack.empty(); 5],
+        labeller_slot: IdStack.empty(),
+        lp_search: "",
+        lp_kind: 0u8,
+        lp_id: VT_INTEGER.to_u16(),
+        lp_text: "0",
+        lp_bool: false,
+        lp_status: "",
+        lp_is_err: false,
+        scroll: 0i32,
+        sel_aspect: 0u16,
+        label_text: "",
+        book_sec: 1u64,
+        book_page: 0u64,
+        cfg_draft: IdConfig.defaults(),
+        cfg_save_req: false,
+        text_focused: false,
+        close_requested: false,
+        blur_requested: false,
+        reader_previews: Vec.new<(u16, str)>(),
+    }
+}
+
+/// Maps `marrow.SlotAction` to `(CLICK_*, arg)`.
+@budget(max_heap_allocs: 0)
+pub fn gui_map_slot_action(act: marrow.SlotAction) -> Option<(u8, u8)> {
+    match act {
+        .None => .None,
+        .PickupAll => .Some((CLICK_LEFT, 0u8)),
+        .PlaceAll => .Some((CLICK_LEFT, 0u8)),
+        .PickupHalf => .Some((CLICK_RIGHT, 0u8)),
+        .PlaceOne => .Some((CLICK_RIGHT, 0u8)),
+        .QuickMove => .Some((CLICK_SHIFT, 0u8)),
+        .HotbarSwap { bar_slot } => if bar_slot <= 8u8 { .Some((CLICK_HOTBAR, bar_slot)) } else { .None },
+        .Drop { full_stack } => .Some((CLICK_DROP, if full_stack { 1u8 } else { 0u8 })),
+        _ => .None,
+    }
+}
+
+// --- Native Minecraft pixel-art drawing primitives ---
+
+priv fn g_fill(r: marrow.Rect, rgba: u32) needs { marrow.Ui } {
+    marrow.Ui.surface(r, marrow.SurfaceStyle {
+        mode: marrow.SURF_SOLID_RECT,
+        rgba0: rgba, rgba1: rgba,
+        radius_px: 0u8, border_half_px: 0u8,
+        uv: (0u16, 0u16, 0u16, 0u16),
+        aux: (0u8, 0u8, 0u8, 0u8),
+        flags: 0u8,
+    })
+}
+
+/// Classic `#C6C6C6` Minecraft 9-slice beveled stone panel with 1px stepped notched corners.
+priv fn g_panel(r: marrow.Rect) needs { marrow.Ui } {
+    let x: f32 = r.x
+    let y: f32 = r.y
+    let w: f32 = r.w
+    let h: f32 = r.h
+    // Outer 1px black outline (notched corners)
+    g_fill(marrow.rect(x + 2.0f32, y, w - 4.0f32, h), 0x0000_00FFu32)
+    g_fill(marrow.rect(x, y + 2.0f32, w, h - 4.0f32), 0x0000_00FFu32)
+    g_fill(marrow.rect(x + 1.0f32, y + 1.0f32, w - 2.0f32, h - 2.0f32), 0x0000_00FFu32)
+    // Top-left white highlight (2px)
+    g_fill(marrow.rect(x + 2.0f32, y + 1.0f32, w - 4.0f32, 2.0f32), 0xFFFF_FFFFu32)
+    g_fill(marrow.rect(x + 1.0f32, y + 2.0f32, 2.0f32, h - 4.0f32), 0xFFFF_FFFFu32)
+    // Bottom-right dark bevel (2px)
+    g_fill(marrow.rect(x + 2.0f32, y + h - 3.0f32, w - 4.0f32, 2.0f32), 0x5555_55FFu32)
+    g_fill(marrow.rect(x + w - 3.0f32, y + 2.0f32, 2.0f32, h - 4.0f32), 0x5555_55FFu32)
+    // Corner bevel bridge pixels
+    g_fill(marrow.rect(x + w - 3.0f32, y + 2.0f32, 1.0f32, 1.0f32), 0xC6C6_C6FFu32)
+    g_fill(marrow.rect(x + 2.0f32, y + h - 3.0f32, 1.0f32, 1.0f32), 0xC6C6_C6FFu32)
+    // Main `#C6C6C6` stone fill
+    g_fill(marrow.rect(x + 3.0f32, y + 3.0f32, w - 6.0f32, h - 6.0f32), 0xC6C6_C6FFu32)
+}
+
+/// Recessed inset well (`#373737` top-left, `#FFFFFF` bottom-right).
+priv fn g_well(r: marrow.Rect, bg: u32) needs { marrow.Ui } {
+    g_fill(r, bg)
+    g_fill(marrow.rect(r.x, r.y, r.w, 1.0f32), 0x3737_37FFu32)
+    g_fill(marrow.rect(r.x, r.y, 1.0f32, r.h), 0x3737_37FFu32)
+    g_fill(marrow.rect(r.x, r.y + r.h - 1.0f32, r.w, 1.0f32), 0xFFFF_FFFFu32)
+    g_fill(marrow.rect(r.x + r.w - 1.0f32, r.y, 1.0f32, r.h), 0xFFFF_FFFFu32)
+}
+
+/// Chunky beveled Minecraft button (returns true on click).
+priv fn g_btn(id: str, label: str, r: marrow.Rect, enabled: bool) -> bool needs { marrow.Ui } {
+    let it: marrow.Interaction = marrow.Ui.sense_ex(id, marrow.UiRole.Button, label, 0.0f32, false, enabled, r)
+    let spr: u32 = if !enabled { theme.SPR_BTN_DISABLED } else if it.hovered || it.held { theme.SPR_BTN_HOVER } else { theme.SPR_BTN_IDLE }
+    marrow.Ui.nine_slice(spr, r, 1.0f32, false, 0xFFFF_FFFFu32)
+    let tw: f32 = marrow.Ui.measure_text(label, 0u8, 1.0f32, 0u8)
+    let tx: f32 = kit_vanilla.snap_px(r.x + (r.w - tw) * 0.5f32)
+    let ty: f32 = kit_vanilla.snap_px(r.y + (r.h - 8.0f32) * 0.5f32)
+    let col: u32 = if !enabled { 0xA0A0_A0FFu32 } else if it.hovered { 0xFFFF_A0FFu32 } else { 0xFFFF_FFFFu32 }
+    marrow.Ui.glyph_run("${id}.l", label, tx, ty, 0u8, 1.0f32, col, 1u8)
+    enabled && it.clicked
+}
+
+priv fn g_txt(id: str, s: str, x: f32, y: f32, rgba: u32, shadow: bool) needs { marrow.Ui } {
+    marrow.Ui.glyph_run(id, s, kit_vanilla.snap_px(x), kit_vanilla.snap_px(y), 0u8, 1.0f32, rgba, if shadow { 1u8 } else { 0u8 })
+}
+
+priv fn g_txt_s(id: str, s: str, x: f32, y: f32, scale: f32, rgba: u32, shadow: bool) needs { marrow.Ui } {
+    marrow.Ui.glyph_run(id, s, kit_vanilla.snap_px(x), kit_vanilla.snap_px(y), 0u8, scale, rgba, if shadow { 1u8 } else { 0u8 })
+}
+
+priv fn g_item_view(s: IdStack, reg: RegistryCache) -> marrow.ItemView {
+    if s.is_empty() { return marrow.item_view_empty() }
+    let id_s: str = reg.item_id(s.item_hash)
+    let cnt: u32 = if s.count > 2147483647i64 { 2147483647u32 } else { s.count.to_u32() }
+    marrow.ItemView {
+        id: move id_s,
+        nbt_hash: s.meta_id.to_u64(),
+        count: cnt,
+        max_damage: 0u32,
+        damage: 0u32,
+        cooldown01: 0.0f32,
+        glint: false,
+        is_fluid: false,
+        key: if s.meta_id == 0u32 { s.item_hash } else { resource.key_new(.Item, content.canonical_fold_id28(s.item_hash), s.meta_id).bits },
+        count_i64: s.count,
+    }
+}
+
+priv fn g_slot(
+    id: str, st: IdStack, x: f32, y: f32, zone: u8, slot: u16, sid: u32,
+    reg: RegistryCache, is_player: bool,
+    mut out_pkt: Option<IdC2sPacket>, mut hover: IdStack,
+) needs { marrow.Ui } {
+    let r: marrow.Rect = marrow.rect(kit_vanilla.snap_px(x), kit_vanilla.snap_px(y), 18.0f32, 18.0f32)
+    let fl: u8 = if is_player { marrow.SLOT_FLAG_PLAYER_INV } else { 0u8 }
+    let act: marrow.SlotAction = marrow.Ui.slot_ex(id, g_item_view(st, reg), r, fl)
+    if marrow.Ui.hit_test(r) && !st.is_empty() { hover = st }
+    if out_pkt.is_none() {
+        if gui_map_slot_action(act) is .Some((ca, carg)) {
+            out_pkt = .Some(.SlotClick { session_id: sid, zone: zone, slot: slot, action: ca, arg: carg })
+        }
+    }
+}
+
+priv fn g_player_inv(
+    x0: f32, y0: f32, inv: [IdStack; 36], sid: u32, reg: RegistryCache,
+    mut out_pkt: Option<IdC2sPacket>, mut hover: IdStack,
+) needs { marrow.Ui } {
+    let r: u64 = 0u64
+    while r < 3u64 {
+        let c: u64 = 0u64
+        while c < 9u64 {
+            let idx: u64 = 9u64 + r * 9u64 + c
+            g_slot("id.pi.${idx}", inv[idx], x0 + c.to_f32() * 18.0f32, y0 + r.to_f32() * 18.0f32,
+                ZONE_PLAYER, idx.to_u16(), sid, reg, true, mut out_pkt, mut hover)
+            c += 1u64
+        }
+        r += 1u64
+    }
+    let h: u64 = 0u64
+    while h < 9u64 {
+        g_slot("id.pi.${h}", inv[h], x0 + h.to_f32() * 18.0f32, y0 + 58.0f32,
+            ZONE_PLAYER, h.to_u16(), sid, reg, true, mut out_pkt, mut hover)
+        h += 1u64
+    }
+}
+
+priv fn g_gauge(r: marrow.Rect, val: i64, cap: i64, fill_rgba: u32) needs { marrow.Ui } {
+    g_well(r, 0x1E20_24FFu32)
+    if cap > 0i64 && val > 0i64 {
+        let ih: f32 = r.h - 2.0f32
+        let frac: f64 = val.to_f64() / cap.to_f64()
+        let fc: f32 = if frac > 1.0f64 { 1.0f32 } else { frac.to_f32() }
+        let fh: f32 = kit_vanilla.snap_px(ih * fc)
+        let fh2: f32 = if fh < 1.0f32 { 1.0f32 } else { fh }
+        g_fill(marrow.rect(r.x + 1.0f32, r.y + r.h - 1.0f32 - fh2, r.w - 2.0f32, fh2), fill_rgba)
+    }
+    // Crisp tick marks every 8px
+    let ty: f32 = r.y + 8.0f32
+    while ty < r.y + r.h - 2.0f32 {
+        g_fill(marrow.rect(r.x + 1.0f32, ty, 4.0f32, 1.0f32), 0x0000_0088u32)
+        ty += 8.0f32
+    }
+}
+
+priv fn g_scrollbar(r: marrow.Rect, scroll: i32, total: i32, visible: i32) needs { marrow.Ui } {
+    g_well(r, 0x8B8B_8BFFu32)
+    if total <= visible || visible <= 0i32 {
+        g_fill(marrow.rect(r.x + 1.0f32, r.y + 1.0f32, r.w - 2.0f32, r.h - 2.0f32), 0xC6C6_C6FFu32)
+        return
+    }
+    let track: f32 = r.h - 2.0f32
+    let th: f32 = kit_vanilla.snap_px(track * (visible.to_f32() / total.to_f32()))
+    let th2: f32 = if th < 8.0f32 { 8.0f32 } else { th }
+    let max_s: i32 = total - visible
+    let sc: i32 = if scroll < 0i32 { 0i32 } else if scroll > max_s { max_s } else { scroll }
+    let ty: f32 = kit_vanilla.snap_px(r.y + 1.0f32 + (track - th2) * (sc.to_f32() / max_s.to_f32()))
+    g_fill(marrow.rect(r.x + 1.0f32, ty, r.w - 2.0f32, th2), 0xC6C6_C6FFu32)
+    g_fill(marrow.rect(r.x + 1.0f32, ty, r.w - 2.0f32, 1.0f32), 0xFFFF_FFFFu32)
+    g_fill(marrow.rect(r.x + 1.0f32, ty + th2 - 1.0f32, r.w - 2.0f32, 1.0f32), 0x5555_55FFu32)
+}
+
+priv fn g_draw_tooltip_box(lines: Vec<(str, u32)>, vw: f32, vh: f32) needs { marrow.Ui, marrow.Input } {
+    if lines.is_empty() { return }
+    let mw: f32 = 0.0f32
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let w: f32 = marrow.Ui.measure_text(lines[i].0, 0u8, 1.0f32, 0u8)
+        if w > mw { mw = w }
+        i += 1u64
+    }
+    let gap0: f32 = if lines.len() > 1u64 { 2.0f32 } else { 0.0f32 }
+    let bw: f32 = kit_vanilla.snap_px(mw + 10.0f32)
+    let bh: f32 = kit_vanilla.snap_px(8.0f32 + lines.len().to_f32() * 10.0f32 + gap0)
+    let (mx, my): (f32, f32) = marrow.Input.mouse_pos()
+    let bx: f32 = kit_vanilla.snap_px(mx + 12.0f32)
+    let by: f32 = kit_vanilla.snap_px(my - 12.0f32)
+    if bx + bw > vw - 4.0f32 { bx = kit_vanilla.snap_px(mx - 12.0f32 - bw) }
+    if bx < 4.0f32 { bx = 4.0f32 }
+    if by + bh > vh - 4.0f32 { by = kit_vanilla.snap_px(vh - 4.0f32 - bh) }
+    if by < 4.0f32 { by = 4.0f32 }
+    marrow.Ui.push_layer(marrow.UiLayer.Tooltip)
+    g_fill(marrow.rect(bx, by, bw, bh), 0x1000_10F0u32)
+    g_fill(marrow.rect(bx + 1.0f32, by + 1.0f32, bw - 2.0f32, 1.0f32), 0x5000_FFFFu32)
+    g_fill(marrow.rect(bx + 1.0f32, by + bh - 2.0f32, bw - 2.0f32, 1.0f32), 0x2800_7FFFu32)
+    g_fill(marrow.rect(bx + 1.0f32, by + 1.0f32, 1.0f32, bh - 2.0f32), 0x5000_FFFFu32)
+    g_fill(marrow.rect(bx + bw - 2.0f32, by + 1.0f32, 1.0f32, bh - 2.0f32), 0x5000_FFFFu32)
+    let k: u64 = 0u64
+    let ly: f32 = by + 4.0f32
+    while k < lines.len() {
+        g_txt("id.tt.${k}", lines[k].0, bx + 5.0f32, ly, lines[k].1, true)
+        ly += if k == 0u64 { 12.0f32 } else { 10.0f32 }
+        k += 1u64
+    }
+    marrow.Ui.pop_layer()
+}
+
+priv fn g_wrap_words(body: str, max_chars: u64) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let words: Vec<str> = body.split(" ")
+    let cur: str = ""
+    let i: u64 = 0u64
+    while i < words.len() {
+        let wd: str = words[i].trim()
+        if !wd.is_empty() {
+            if cur.is_empty() {
+                cur = wd
+            } else if cur.len() + 1u64 + wd.len() <= max_chars {
+                cur = "${cur} ${wd}"
+            } else {
+                out.push(cur)
+                cur = wd
+            }
+        }
+        i += 1u64
+    }
+    if !cur.is_empty() { out.push(cur) }
+    out
+}
+
+priv fn g_item_tooltip(
+    st: IdStack, vw: f32, vh: f32,
+    ids: IdCatalog, cfg: IdConfig, w: IdWorld, meta: IdMetaStore,
+    ops: Vec<OpMeta>, aspects: Vec<AspectMeta>, reg: RegistryCache,
+) needs { marrow.Ui, marrow.Input } {
+    if st.is_empty() { return }
+    let lines: Vec<(str, u32)> = Vec.new<(str, u32)>()
+    let buf: [u8; 4096] = [0u8; 4096]
+    let got: i64 = marrow.Ui.item_tooltip_lines(st.item_hash, st.meta_id, mut buf)
+    if got > 4i64 {
+        let used: u64 = if got.to_u64() > 4096u64 { 4096u64 } else { got.to_u64() }
+        let src: [u8] = buf[0u64..used]
+        if marrow.decode_tooltip_lines_header(src) is .Some((cnt, _fl)) {
+            let off: u64 = marrow.TOOLTIP_LINES_HDR_BYTES
+            let i: u16 = 0u16
+            while i < cnt {
+                let .Some((sp, next_off)) = marrow.decode_tooltip_line_at(src, off) else { break }
+                off = next_off
+                if sp.text_off + sp.text_len <= src.len() {
+                    let lo: Option<str> = try { .Some(std.text.from_utf8_slice(src[sp.text_off..(sp.text_off + sp.text_len)])?) } catch { std.Malformed { .. } => .None }
+                    if lo is .Some(ls) {
+                        lines.push((move ls, if sp.rgba == 0u32 { 0xAAAA_AAFFu32 } else { sp.rgba }))
+                    }
+                }
+                i += 1u16
+            }
+        }
+    }
+    // Append mod tooltip lines directly if HOOK_ITEM_TOOLTIP skipped re-entry inside on_hud_2d.
+    let extra: Vec<(str, u32)> = collect_item_tooltip_lines(st.item_hash, st.meta_id, ids, cfg, w, meta, ops, aspects, reg)
+    if lines.len() <= 1u64 {
+        let ei: u64 = 0u64
+        while ei < extra.len() {
+            lines.push((extra[ei].0.clone(), extra[ei].1))
+            ei += 1u64
+        }
+    }
+    g_draw_tooltip_box(lines, vw, vh)
+}
+
+priv fn g_trunc(s: str, max_b: u64) -> str {
+    if s.len() <= max_b { return s.clone() }
+    if max_b <= 2u64 { return "" }
+    let c: u64 = s.floor_char_boundary(max_b - 2u64)
+    "${s[0u64..c].clone()}.."
+}
+
+/// Parses a Logic Programmer text input into an `IdValue` for concrete `vt` (used by GUI validation & server `LpWrite`).
+pub fn lp_parse_value(vt: u8, text: str, ops: Vec<OpMeta>, ids: IdCatalog) -> Result<IdValue, str> {
+    let t: str = text.trim()
+    if vt == VT_BOOLEAN {
+        let lo: str = ascii_lower(t)
+        if lo == "true" || lo == "1" { return .Ok(.Bool { v: true }) }
+        if lo == "false" || lo == "0" { return .Ok(.Bool { v: false }) }
+        return .Err("Enter true or false")
+    }
+    if vt == VT_INTEGER {
+        let v: i64 = try { std.num.parse_i64(t)? } catch { std.Malformed { .. } => return .Err("Invalid integer"), std.Overflow { .. } => return .Err("Integer overflow") }
+        if v < -2147483648i64 || v > 2147483647i64 { return .Err("Out of i32 range") }
+        return .Ok(.Int { v: v.to_i32() })
+    }
+    if vt == VT_LONG {
+        let v: i64 = try { std.num.parse_i64(t)? } catch { std.Malformed { .. } => return .Err("Invalid long"), std.Overflow { .. } => return .Err("Long overflow") }
+        return .Ok(.Long { v: v })
+    }
+    if vt == VT_DOUBLE {
+        let v: f64 = try { std.num.parse_f64(t)? } catch { std.Malformed { .. } => return .Err("Invalid double") }
+        if v != v { return .Err("Invalid double") }
+        return .Ok(.Double { v: v })
+    }
+    if vt == VT_STRING { return .Ok(.Str { v: text.clone() }) }
+    if vt == VT_NBT {
+        let .Some(tag) = nbt_parse_snbt(t) else { return .Err("Invalid SNBT") }
+        return .Ok(.Nbt { v: move tag })
+    }
+    if vt == VT_OPERATOR {
+        let .Some(oid) = find_op_by_name(ops, t) else { return .Err("Unknown operator (e.g. +, gt, map)") }
+        return .Ok(.Op { v: .Base { id: oid } })
+    }
+    if vt == VT_BLOCK {
+        if t.is_empty() || t == "minecraft:air" { return .Ok(.Block { state_name: "" }) }
+        return .Ok(.Block { state_name: if t.contains(":") { t } else { "minecraft:${t}" } })
+    }
+    if vt == VT_ITEM {
+        if t.is_empty() || t == "minecraft:air" { return .Ok(.Item { stack: IdStack.empty() }) }
+        // Supports "ns:path" or "ns:path*count"
+        let parts: Vec<str> = t.split("*")
+        let nm: str = parts[0u64].trim()
+        let full: str = if nm.contains(":") { nm } else { "minecraft:${nm}" }
+        let cnt: i64 = if parts.len() >= 2u64 {
+            try { std.num.parse_i64(parts[1u64].trim())? } catch { std.Malformed { .. } => 1i64, std.Overflow { .. } => 1i64 }
+        } else { 1i64 }
+        let h: u64 = content.id_hash_full(full)
+        return .Ok(.Item { stack: IdStack.new(h, 0u32, ids.default_max_stack(h), if cnt < 1i64 { 1i64 } else { cnt }) })
+    }
+    if vt == VT_FLUID {
+        if t.is_empty() || t == "minecraft:empty" { return .Ok(.Fluid { stack: FluidStack.empty() }) }
+        let parts: Vec<str> = t.split("*")
+        let nm: str = parts[0u64].trim()
+        let full: str = if nm.contains(":") { nm } else { "minecraft:${nm}" }
+        let amt: i64 = if parts.len() >= 2u64 {
+            try { std.num.parse_i64(parts[1u64].trim())? } catch { std.Malformed { .. } => 1000i64, std.Overflow { .. } => 1000i64 }
+        } else { 1000i64 }
+        return .Ok(.Fluid { stack: FluidStack.new(content.id_hash_full(full), if amt < 0i64 { 0i64 } else { amt }) })
+    }
+    if vt == VT_LIST {
+        // Comma-separated integers/booleans/strings (e.g. "1, 2, 3" or "a, b")
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if !t.is_empty() {
+            let parts: Vec<str> = t.split(",")
+            let i: u64 = 0u64
+            while i < parts.len() && out.len() < 128u64 {
+                let p: str = parts[i].trim()
+                if p == "true" { out.push(.Bool { v: true }) }
+                else if p == "false" { out.push(.Bool { v: false }) }
+                else {
+                    let ri: Option<i64> = try { .Some(std.num.parse_i64(p)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+                    if ri is .Some(iv) {
+                        if iv >= -2147483648i64 && iv <= 2147483647i64 { out.push(.Int { v: iv.to_i32() }) }
+                        else { out.push(.Long { v: iv }) }
+                    } else {
+                        out.push(.Str { v: p })
+                    }
+                }
+                i += 1u64
+            }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_ANY, items: move out } })
+    }
+    if vt == VT_ENTITY { return .Ok(.Entity { entity_id: 0u64, label: "" }) }
+    if vt == VT_INGREDIENTS { return .Ok(.Ingredients { v: IngredientsVal.empty() }) }
+    if vt == VT_RECIPE { return .Ok(.Recipe { v: RecipeVal.empty() }) }
+    .Err("Unsupported type")
+}
+
+/// Renders the currently active `ScreenSession` and returns at most one C2S packet to send.
+pub fn render_id_screen(
+    mut ss: ScreenSession,
+    w: IdWorld,
+    inv: [IdStack; 36],
+    cfg: IdConfig,
+    ids: IdCatalog,
+    reg: RegistryCache,
+    meta: IdMetaStore,
+    ops: Vec<OpMeta>,
+    aspects: Vec<AspectMeta>,
+    book: Vec<BookSection>,
+) -> Option<IdC2sPacket> needs { marrow.Ui, marrow.Input } {
+    if ss.kind == .None { return .None }
+    let (vw, vh) = marrow.Ui.viewport()
+    if vw <= 0.0f32 || vh <= 0.0f32 { return .None }
+
+    if ss.blur_requested {
+        marrow.Ui.set_focus(0u64)
+        ss.blur_requested = false
+        ss.text_focused = false
+    }
+
+    marrow.Ui.capture_mouse()
+    // Flat Minecraft modal dim (no blur)
+    g_fill(marrow.rect(0.0f32, 0.0f32, vw, vh), 0x0000_00B0u32)
+
+    let sy: f32 = marrow.Input.scroll_delta()
+    let scroll_step: i32 = if sy > 0.1f32 { -1i32 } else if sy < -0.1f32 { 1i32 } else { 0i32 }
+    let out_pkt: Option<IdC2sPacket> = .None
+    let hover: IdStack = IdStack.empty()
+    let hover_tip: Vec<(str, u32)> = Vec.new<(str, u32)>()
+    let focused_any: bool = false
+    let sid: u32 = ss.session_id
+
+    if ss.kind == .LogicProgrammer {
+        let pw: f32 = 276.0f32
+        let ph: f32 = 216.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        g_txt("id.lp.t", if ss.portable { "Portable Logic Programmer" } else { "Logic Programmer" }, gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+
+        // Left: search box + scrollable list of 14 ValueTypes + Decode + 293 Operators
+        let sr: marrow.Rect = marrow.rect(gx + 7.0f32, gy + 18.0f32, 96.0f32, 14.0f32)
+        let ir: marrow.InputResult = marrow.Ui.text_edit("id.lp.search", ss.lp_search, "Search...", 48u32, sr, 0u8)
+        if ir.changed { ss.lp_search = ir.value; ss.scroll = 0i32 }
+        if ir.focused { focused_any = true }
+
+        let q: str = ascii_lower(ss.lp_search.trim())
+        let elems: Vec<(u8, u16, str, u32)> = Vec.new<(u8, u16, str, u32)>()
+        let vt: u8 = 0u8
+        while vt < VT_CONCRETE_COUNT {
+            let nm: str = vt_name(vt)
+            if q.is_empty() || ascii_lower(nm).contains(q) {
+                elems.push((0u8, vt.to_u16(), nm, vt_rgba(vt)))
+            }
+            vt += 1u8
+        }
+        if q.is_empty() || "decode".contains(q) {
+            elems.push((2u8, 0u16, "Decode Value", 0x55FF_FFFFu32))
+        }
+        let oi: u64 = 0u64
+        while oi < ops.len() {
+            let hit: bool = q.is_empty()
+                || ascii_lower(ops[oi].display).contains(q)
+                || ascii_lower(ops[oi].symbol).contains(q)
+                || ascii_lower(ops[oi].interact).contains(q)
+                || ascii_lower(ops[oi].kind).contains(q)
+            if hit {
+                let lbl: str = "${ops[oi].symbol} ${ops[oi].display}"
+                elems.push((1u8, ops[oi].id, move lbl, vt_rgba(ops[oi].output)))
+            }
+            oi += 1u64
+        }
+
+        let list_r: marrow.Rect = marrow.rect(gx + 7.0f32, gy + 35.0f32, 86.0f32, 172.0f32)
+        g_well(list_r, 0x2B2D_32FFu32)
+        let vis: i32 = 14i32
+        let tot: i32 = elems.len().to_i32()
+        let max_s: i32 = if tot > vis { tot - vis } else { 0i32 }
+        if marrow.Ui.hit_test(list_r) && scroll_step != 0i32 { ss.scroll += scroll_step * 3i32 }
+        if ss.scroll < 0i32 { ss.scroll = 0i32 }
+        if ss.scroll > max_s { ss.scroll = max_s }
+        g_scrollbar(marrow.rect(gx + 95.0f32, gy + 35.0f32, 8.0f32, 172.0f32), ss.scroll, tot, vis)
+
+        let row: i32 = 0i32
+        while row < vis {
+            let ei: i32 = ss.scroll + row
+            if ei >= tot { break }
+            let (ek, eid, elbl, ecol): (u8, u16, str, u32) = (elems[ei.to_u64()].0, elems[ei.to_u64()].1, elems[ei.to_u64()].2.clone(), elems[ei.to_u64()].3)
+            let rr: marrow.Rect = marrow.rect(list_r.x + 1.0f32, list_r.y + 1.0f32 + row.to_f32() * 12.0f32, list_r.w - 2.0f32, 12.0f32)
+            let it: marrow.Interaction = marrow.Ui.sense_ex("id.lp.e.${row}", marrow.UiRole.Button, elbl, 0.0f32, false, true, rr)
+            let sel: bool = ss.lp_kind == ek && ss.lp_id == eid
+            if sel { g_fill(rr, 0x4E6B_8AFFu32) }
+            else if it.hovered { g_fill(rr, 0x3C40_48FFu32) }
+            // 3px ValueType color swatch
+            g_fill(marrow.rect(rr.x + 1.0f32, rr.y + 2.0f32, 3.0f32, 8.0f32), ecol)
+            g_txt_s("id.lp.el.${row}", g_trunc(elbl, 16u64), rr.x + 6.0f32, rr.y + 3.0f32, 0.75f32, 0xF2F2_EFFFu32, true)
+            if it.clicked {
+                ss.lp_kind = ek
+                ss.lp_id = eid
+                ss.lp_status = ""
+                ss.lp_is_err = false
+                if ek == 0u8 {
+                    ss.lp_text = if eid == VT_INTEGER.to_u16() || eid == VT_LONG.to_u16() { "0" }
+                        else if eid == VT_DOUBLE.to_u16() { "0.0" }
+                        else if eid == VT_BOOLEAN.to_u16() { "true" }
+                        else if eid == VT_OPERATOR.to_u16() { "+" }
+                        else if eid == VT_ITEM.to_u16() { "minecraft:diamond" }
+                        else if eid == VT_BLOCK.to_u16() { "minecraft:stone" }
+                        else if eid == VT_FLUID.to_u16() { "integrateddynamics:menril_resin*1000" }
+                        else if eid == VT_NBT.to_u16() { "{}" }
+                        else { "" }
+                }
+            }
+            row += 1i32
+        }
+
+        // Right top: editor recessed well
+        let ex: f32 = gx + 107.0f32
+        let ed_r: marrow.Rect = marrow.rect(ex, gy + 18.0f32, 162.0f32, 108.0f32)
+        g_well(ed_r, 0x8B8B_8BFFu32)
+
+        let live_err: str = ""
+        if ss.lp_kind == 0u8 {
+            let svt: u8 = ss.lp_id.to_u8()
+            g_fill(marrow.rect(ex + 4.0f32, gy + 22.0f32, 154.0f32, 13.0f32), 0x2B2D_32FFu32)
+            g_txt("id.lp.hd", "Value: ${vt_name(svt)}", ex + 8.0f32, gy + 25.0f32, vt_rgba(svt), true)
+            if svt == VT_BOOLEAN {
+                let b_lbl: str = if ss.lp_bool { "[TRUE]" } else { "[FALSE]" }
+                if g_btn("id.lp.bt", b_lbl, marrow.rect(ex + 40.0f32, gy + 50.0f32, 80.0f32, 20.0f32), true) {
+                    ss.lp_bool = !ss.lp_bool
+                    ss.lp_text = if ss.lp_bool { "true" } else { "false" }
+                }
+            } else {
+                let vr: marrow.InputResult = marrow.Ui.text_edit("id.lp.val", ss.lp_text, "Enter value...", 256u32,
+                    marrow.rect(ex + 6.0f32, gy + 48.0f32, 150.0f32, 16.0f32), 0u8)
+                if vr.changed { ss.lp_text = vr.value }
+                if vr.focused { focused_any = true }
+                match lp_parse_value(svt, ss.lp_text, ops, ids) {
+                    .Ok(_) => {}
+                    .Err(em) => { live_err = em }
+                }
+            }
+        } else if ss.lp_kind == 2u8 {
+            g_fill(marrow.rect(ex + 4.0f32, gy + 22.0f32, 154.0f32, 13.0f32), 0x2B2D_32FFu32)
+            g_txt("id.lp.hd", "Decode Value", ex + 8.0f32, gy + 25.0f32, 0x55FF_FFFFu32, true)
+            let vr: marrow.InputResult = marrow.Ui.text_edit("id.lp.dec", ss.lp_text, "IDV1:... or IDZ1:...", 1024u32,
+                marrow.rect(ex + 6.0f32, gy + 48.0f32, 150.0f32, 16.0f32), 0u8)
+            if vr.changed { ss.lp_text = vr.value }
+            if vr.focused { focused_any = true }
+        } else if ss.lp_id.to_u64() < ops.len() {
+            let om_i: u64 = ss.lp_id.to_u64()
+            let ar: u8 = ops[om_i].arity
+            let ovt: u8 = ops[om_i].output
+            g_fill(marrow.rect(ex + 4.0f32, gy + 22.0f32, 154.0f32, 13.0f32), 0x2B2D_32FFu32)
+            g_txt_s("id.lp.hd", g_trunc("${ops[om_i].display} (${ops[om_i].symbol})", 28u64), ex + 7.0f32, gy + 25.0f32, 0.85f32, vt_rgba(ovt), true)
+            let total_w: f32 = ar.to_f32() * 34.0f32
+            let sx0: f32 = kit_vanilla.snap_px(ex + (162.0f32 - total_w) * 0.5f32 + 8.0f32)
+            let k: u64 = 0u64
+            while k < ar.to_u64() && k < 4u64 {
+                let want_vt: u8 = ops[om_i].inputs[k]
+                let sx: f32 = sx0 + k.to_f32() * 34.0f32
+                g_fill(marrow.rect(sx - 1.0f32, gy + 47.0f32, 20.0f32, 20.0f32), vt_rgba(want_vt))
+                g_slot("id.lp.in.${k}", ss.lp_slots[k], sx, gy + 48.0f32, ZONE_LP, k.to_u16(), sid, reg, false, mut out_pkt, mut hover)
+                g_txt_s("id.lp.it.${k}", g_trunc(vt_name(want_vt), 6u64), sx - 2.0f32, gy + 69.0f32, 0.65f32, 0x2020_20FFu32, false)
+                if ss.lp_slots[k].is_empty() {
+                    if live_err.is_empty() { live_err = "Insert ${vt_name(want_vt)} #${k + 1u64}" }
+                } else {
+                    let vf: VarFacade = meta.read_variable(ss.lp_slots[k].meta_id)
+                    if vf is .Empty { live_err = "Slot ${k + 1u64} is blank" }
+                    else if !vt_assignable(want_vt, facade_vt(vf)) {
+                        live_err = "Slot ${k + 1u64}: need ${vt_name(want_vt)}"
+                    }
+                }
+                k += 1u64
+            }
+            g_txt_s("id.lp.out", "-> ${vt_name(ovt)}", ex + 6.0f32, gy + 82.0f32, 0.75f32, 0x2020_20FFu32, false)
+            if !ops[om_i].blocked_gap.is_empty() {
+                live_err = "Blocked: ${ops[om_i].blocked_gap}"
+            }
+        }
+
+        // Write slot + Write button + status line
+        let status_txt: str = if !live_err.is_empty() { live_err } else if !ss.lp_status.is_empty() { ss.lp_status.clone() } else { "Ready" }
+        let status_col: u32 = if !live_err.is_empty() || ss.lp_is_err { 0xFF55_55FFu32 } else { 0x55FF_55FFu32 }
+        g_fill(marrow.rect(ex + 4.0f32, gy + 98.0f32, 86.0f32, 22.0f32), 0x2224_28FFu32)
+        g_txt_s("id.lp.st", g_trunc(status_txt, 17u64), ex + 7.0f32, gy + 106.0f32, 0.75f32, status_col, true)
+        let can_write: bool = !ss.lp_slots[4u64].is_empty() && ss.lp_slots[4u64].item_hash == ids.i_variable
+        if g_btn("id.lp.wr", "Write", marrow.rect(ex + 93.0f32, gy + 100.0f32, 42.0f32, 18.0f32), can_write) {
+            let txt: str = if ss.lp_kind == 0u8 && ss.lp_id == VT_BOOLEAN.to_u16() {
+                if ss.lp_bool { "true" } else { "false" }
+            } else { ss.lp_text.clone() }
+            out_pkt = .Some(.LpWrite { session_id: sid, elem_kind: ss.lp_kind, elem_id: ss.lp_id, text: move txt })
+        }
+        g_slot("id.lp.ws", ss.lp_slots[4u64], ex + 139.0f32, gy + 100.0f32, ZONE_LP, 4u16, sid, reg, false, mut out_pkt, mut hover)
+
+        g_player_inv(ex, gy + 132.0f32, inv, sid, reg, mut out_pkt, mut hover)
+    } else if ss.kind == .PartReader || ss.kind == .PartWriter {
+        let is_w: bool = ss.kind == .PartWriter
+        let pw: f32 = 196.0f32
+        let ph: f32 = 212.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        if w.find_cable(ss.pos) is .Some(ci) {
+            if w.cables[ci].find_part(ss.face) is .Some(pi) {
+                let pk: u8 = w.cables[ci].parts[pi].1.kind
+                g_txt("id.pr.t", g_trunc(part_display_name(pk), 20u64), gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+                if g_btn("id.pr.set", "S", marrow.rect(gx + pw - 36.0f32, gy + 4.0f32, 14.0f32, 13.0f32), true) {
+                    ss.return_kind = ss.kind; ss.kind = .PartSettings
+                }
+                if g_btn("id.pr.off", "O", marrow.rect(gx + pw - 20.0f32, gy + 4.0f32, 14.0f32, 13.0f32), part_supports_offset(pk)) {
+                    ss.return_kind = ss.kind; ss.kind = .PartOffset
+                }
+                let alist: Vec<u16> = aspects_for_part(aspects, pk)
+                let wr: marrow.Rect = marrow.rect(gx + 7.0f32, gy + 20.0f32, 170.0f32, 102.0f32)
+                g_well(wr, 0x2B2D_32FFu32)
+                let vis: i32 = 4i32
+                let tot: i32 = alist.len().to_i32()
+                let max_s: i32 = if tot > vis { tot - vis } else { 0i32 }
+                if marrow.Ui.hit_test(wr) && scroll_step != 0i32 { ss.scroll += scroll_step }
+                if ss.scroll < 0i32 { ss.scroll = 0i32 }
+                if ss.scroll > max_s { ss.scroll = max_s }
+                g_scrollbar(marrow.rect(gx + 180.0f32, gy + 20.0f32, 8.0f32, 102.0f32), ss.scroll, tot, vis)
+
+                if tot == 0i32 {
+                    g_txt_s("id.pr.emp", "No base aspects (addon hook)", gx + 20.0f32, gy + 64.0f32, 0.8f32, 0xAAAA_AAFFu32, true)
+                }
+                let row: i32 = 0i32
+                while row < vis {
+                    let idx: i32 = ss.scroll + row
+                    if idx >= tot { break }
+                    let aid: u16 = alist[idx.to_u64()]
+                    let ai: u64 = aid.to_u64()
+                    let ry: f32 = wr.y + 2.0f32 + row.to_f32() * 25.0f32
+                    if (row % 2i32) == 1i32 { g_fill(marrow.rect(wr.x + 1.0f32, ry, wr.w - 2.0f32, 24.0f32), 0x3336_3CFFu32) }
+                    g_fill(marrow.rect(wr.x + 3.0f32, ry + 3.0f32, 3.0f32, 18.0f32), vt_rgba(aspects[ai].vt))
+                    g_txt_s("id.pr.n.${row}", g_trunc(aspects[ai].name, 19u64), wr.x + 9.0f32, ry + 3.0f32, 0.85f32, 0xFFFF_FFFFu32, true)
+                    if is_w {
+                        let is_act: bool = w.cables[ci].parts[pi].1.active_aspect == aid && !w.cables[ci].parts[pi].1.card.is_empty()
+                        let sub: str = if is_act && !w.cables[ci].parts[pi].1.last_err.is_empty() {
+                            g_trunc(w.cables[ci].parts[pi].1.last_err, 22u64)
+                        } else if !aspects[ai].blocked_gap.is_empty() {
+                            "Blocked: ${aspects[ai].blocked_gap}"
+                        } else { vt_name(aspects[ai].vt) }
+                        let scol: u32 = if is_act && !w.cables[ci].parts[pi].1.last_err.is_empty() { 0xFF55_55FFu32 } else { vt_rgba(aspects[ai].vt) }
+                        g_txt_s("id.pr.v.${row}", sub, wr.x + 9.0f32, ry + 13.0f32, 0.7f32, scol, true)
+                        let cst: IdStack = if is_act { w.cables[ci].parts[pi].1.card } else { IdStack.empty() }
+                        g_slot("id.pr.s.${row}", cst, wr.x + 148.0f32, ry + 3.0f32, ZONE_PART, aid, sid, reg, false, mut out_pkt, mut hover)
+                    } else {
+                        let pv: str = ""
+                        let pvi: u64 = 0u64
+                        while pvi < ss.reader_previews.len() {
+                            if ss.reader_previews[pvi].0 == aid { pv = ss.reader_previews[pvi].1.clone(); break }
+                            pvi += 1u64
+                        }
+                        let sub: str = if !pv.is_empty() { g_trunc(pv, 22u64) } else { vt_name(aspects[ai].vt) }
+                        g_txt_s("id.pr.v.${row}", sub, wr.x + 9.0f32, ry + 13.0f32, 0.7f32, vt_rgba(aspects[ai].vt), true)
+                        // Reader bind slot: clicking with a variable card immediately binds it to (part_id, aid)!
+                        g_slot("id.pr.s.${row}", IdStack.empty(), wr.x + 148.0f32, ry + 3.0f32, ZONE_PART, aid, sid, reg, false, mut out_pkt, mut hover)
+                    }
+                    if aspects[ai].has_props {
+                        if g_btn("id.pr.p.${row}", "+", marrow.rect(wr.x + 131.0f32, ry + 5.0f32, 14.0f32, 14.0f32), true) {
+                            ss.sel_aspect = aid; ss.return_kind = ss.kind; ss.kind = .AspectSettings
+                        }
+                    }
+                    row += 1i32
+                }
+            }
+        }
+        g_player_inv(gx + 17.0f32, gy + 128.0f32, inv, sid, reg, mut out_pkt, mut hover)
+    } else if ss.kind == .PartPanel {
+        let pw: f32 = 176.0f32
+        let ph: f32 = 166.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        if w.find_cable(ss.pos) is .Some(ci) {
+            if w.cables[ci].find_part(ss.face) is .Some(pi) {
+                let pk: u8 = w.cables[ci].parts[pi].1.kind
+                g_txt("id.pp.t", part_display_name(pk), gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+                if g_btn("id.pp.set", "S", marrow.rect(gx + pw - 22.0f32, gy + 4.0f32, 14.0f32, 13.0f32), true) {
+                    ss.return_kind = .PartPanel; ss.kind = .PartSettings
+                }
+                g_slot("id.pp.s", w.cables[ci].parts[pi].1.card, gx + 79.0f32, gy + 28.0f32, ZONE_PART, 0u16, sid, reg, false, mut out_pkt, mut hover)
+                g_well(marrow.rect(gx + 12.0f32, gy + 52.0f32, 152.0f32, 22.0f32), 0x1E20_24FFu32)
+                let err: str = w.cables[ci].parts[pi].1.last_err.clone()
+                if !err.is_empty() {
+                    g_txt_s("id.pp.e", g_trunc(err, 28u64), gx + 16.0f32, gy + 59.0f32, 0.8f32, 0xFF55_55FFu32, true)
+                } else {
+                    let dt: str = w.cables[ci].parts[pi].1.display.text.clone()
+                    let show: str = if !dt.is_empty() { dt } else if w.cables[ci].parts[pi].1.card.is_empty() { "Insert variable card" } else { "Active" }
+                    g_txt_s("id.pp.v", g_trunc(show, 28u64), gx + 16.0f32, gy + 59.0f32, 0.8f32, 0x6BD5_86FFu32, true)
+                }
+            }
+        }
+        g_player_inv(gx + 7.0f32, gy + 84.0f32, inv, sid, reg, mut out_pkt, mut hover)
+    } else if ss.kind == .PartSettings || ss.kind == .PartOffset || ss.kind == .AspectSettings {
+        let pw: f32 = 210.0f32
+        let ph: f32 = 170.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        if w.find_cable(ss.pos) is .Some(ci) {
+            if w.cables[ci].find_part(ss.face) is .Some(pi) {
+                if ss.kind == .PartSettings {
+                    let s: PartSettings = w.cables[ci].parts[pi].1.settings
+                    let ch: bool = false
+                    g_txt("id.ps.t", "Part Settings", gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+                    g_txt("id.ps.c", "Channel: ${s.channel}", gx + 12.0f32, gy + 28.0f32, 0x2020_20FFu32, false)
+                    if g_btn("id.ps.cm", "-", marrow.rect(gx + 140.0f32, gy + 24.0f32, 20.0f32, 16.0f32), true) { s.channel -= 1i32; ch = true }
+                    if g_btn("id.ps.cp", "+", marrow.rect(gx + 164.0f32, gy + 24.0f32, 20.0f32, 16.0f32), true) { s.channel += 1i32; ch = true }
+                    g_txt("id.ps.i", "Interval: ${s.update_interval}t", gx + 12.0f32, gy + 50.0f32, 0x2020_20FFu32, false)
+                    if g_btn("id.ps.im", "-", marrow.rect(gx + 140.0f32, gy + 46.0f32, 20.0f32, 16.0f32), true) { if s.update_interval > 1i32 { s.update_interval -= 1i32; ch = true } }
+                    if g_btn("id.ps.ip", "+", marrow.rect(gx + 164.0f32, gy + 46.0f32, 20.0f32, 16.0f32), true) { s.update_interval += 1i32; ch = true }
+                    g_txt("id.ps.p", "Priority: ${s.priority}", gx + 12.0f32, gy + 72.0f32, 0x2020_20FFu32, false)
+                    if g_btn("id.ps.pm", "-", marrow.rect(gx + 140.0f32, gy + 68.0f32, 20.0f32, 16.0f32), true) { s.priority -= 1i32; ch = true }
+                    if g_btn("id.ps.pp", "+", marrow.rect(gx + 164.0f32, gy + 68.0f32, 20.0f32, 16.0f32), true) { s.priority += 1i32; ch = true }
+                    let sn: str = if s.target_side < 6u8 { face_name(s.target_side) } else { "default" }
+                    if g_btn("id.ps.ts", "Side: ${sn}", marrow.rect(gx + 12.0f32, gy + 92.0f32, 100.0f32, 18.0f32), true) {
+                        s.target_side = if s.target_side >= 5u8 && s.target_side != 255u8 { 255u8 } else if s.target_side == 255u8 { 0u8 } else { s.target_side + 1u8 }
+                        ch = true
+                    }
+                    if g_btn("id.ps.en", if s.enabled { "[ON]" } else { "[OFF]" }, marrow.rect(gx + 120.0f32, gy + 92.0f32, 64.0f32, 18.0f32), true) {
+                        s.enabled = !s.enabled; ch = true
+                    }
+                    if ch { out_pkt = .Some(.SetPartSettings { session_id: sid, settings: s }) }
+                } else if ss.kind == .PartOffset {
+                    let s: PartSettings = w.cables[ci].parts[pi].1.settings
+                    let ch: bool = false
+                    let lim: i32 = s.offset_enhancements.to_i32() * 4i32
+                    g_txt("id.po.t", "Part Offset (max ${lim})", gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+                    g_txt("id.po.x", "X: ${s.offset_x}", gx + 12.0f32, gy + 30.0f32, 0x2020_20FFu32, false)
+                    if g_btn("id.po.xm", "-", marrow.rect(gx + 100.0f32, gy + 26.0f32, 20.0f32, 16.0f32), true) { s.offset_x -= 1i32; ch = true }
+                    if g_btn("id.po.xp", "+", marrow.rect(gx + 124.0f32, gy + 26.0f32, 20.0f32, 16.0f32), true) { s.offset_x += 1i32; ch = true }
+                    g_txt("id.po.y", "Y: ${s.offset_y}", gx + 12.0f32, gy + 52.0f32, 0x2020_20FFu32, false)
+                    if g_btn("id.po.ym", "-", marrow.rect(gx + 100.0f32, gy + 48.0f32, 20.0f32, 16.0f32), true) { s.offset_y -= 1i32; ch = true }
+                    if g_btn("id.po.yp", "+", marrow.rect(gx + 124.0f32, gy + 48.0f32, 20.0f32, 16.0f32), true) { s.offset_y += 1i32; ch = true }
+                    g_txt("id.po.z", "Z: ${s.offset_z}", gx + 12.0f32, gy + 74.0f32, 0x2020_20FFu32, false)
+                    if g_btn("id.po.zm", "-", marrow.rect(gx + 100.0f32, gy + 70.0f32, 20.0f32, 16.0f32), true) { s.offset_z -= 1i32; ch = true }
+                    if g_btn("id.po.zp", "+", marrow.rect(gx + 124.0f32, gy + 70.0f32, 20.0f32, 16.0f32), true) { s.offset_z += 1i32; ch = true }
+                    g_txt_s("id.po.h", "Upgrades: ${s.offset_enhancements} (RMB part w/ Offset)", gx + 12.0f32, gy + 100.0f32, 0.75f32, 0x4040_40FFu32, false)
+                    if ch { out_pkt = .Some(.SetPartSettings { session_id: sid, settings: s }) }
+                } else {
+                    let pr: AspectProps = w.cables[ci].parts[pi].1.get_props(ss.sel_aspect)
+                    let ch: bool = false
+                    g_txt("id.as.t", "Aspect Settings", gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+                    g_txt("id.as.s", "Slot/Tank: ${pr.slot_or_tank}", gx + 12.0f32, gy + 28.0f32, 0x2020_20FFu32, false)
+                    if g_btn("id.as.sm", "-", marrow.rect(gx + 140.0f32, gy + 24.0f32, 20.0f32, 16.0f32), true) { if pr.slot_or_tank > 0i32 { pr.slot_or_tank -= 1i32; ch = true } }
+                    if g_btn("id.as.sp", "+", marrow.rect(gx + 164.0f32, gy + 24.0f32, 20.0f32, 16.0f32), true) { pr.slot_or_tank += 1i32; ch = true }
+                    g_txt("id.as.p", "Particles: ${pr.particles}", gx + 12.0f32, gy + 50.0f32, 0x2020_20FFu32, false)
+                    if g_btn("id.as.pm", "-", marrow.rect(gx + 140.0f32, gy + 46.0f32, 20.0f32, 16.0f32), true) { if pr.particles > 0i32 { pr.particles -= 1i32; ch = true } }
+                    if g_btn("id.as.pp", "+", marrow.rect(gx + 164.0f32, gy + 46.0f32, 20.0f32, 16.0f32), true) { if pr.particles < 64i32 { pr.particles += 1i32; ch = true } }
+                    g_txt("id.as.l", "Pulse/Clk: ${pr.pulse_length}/${pr.clock_length}", gx + 12.0f32, gy + 72.0f32, 0x2020_20FFu32, false)
+                    if g_btn("id.as.lm", "-", marrow.rect(gx + 140.0f32, gy + 68.0f32, 20.0f32, 16.0f32), true) { if pr.clock_length > 1i32 { pr.clock_length -= 1i32; ch = true } }
+                    if g_btn("id.as.lp", "+", marrow.rect(gx + 164.0f32, gy + 68.0f32, 20.0f32, 16.0f32), true) { pr.clock_length += 1i32; ch = true }
+                    if g_btn("id.as.st", if pr.strong_power { "Strong RS: [ON]" } else { "Strong RS: [OFF]" }, marrow.rect(gx + 12.0f32, gy + 94.0f32, 172.0f32, 18.0f32), true) {
+                        pr.strong_power = !pr.strong_power; ch = true
+                    }
+                    if ch { out_pkt = .Some(.SetAspectProps { session_id: sid, aspect_id: ss.sel_aspect, props: pr }) }
+                }
+            }
+        }
+        if g_btn("id.sub.bk", "Back", marrow.rect(gx + 65.0f32, gy + ph - 26.0f32, 80.0f32, 18.0f32), true) {
+            ss.kind = if ss.return_kind == .None { .PartReader } else { ss.return_kind }
+        }
+    } else if ss.kind == .VariableStore {
+        let pw: f32 = 176.0f32
+        let ph: f32 = 204.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        g_txt("id.vs.t", "Variable Store", gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+        if w.find_machine(ss.pos) is .Some(mi) {
+            let r: u64 = 0u64
+            while r < 5u64 {
+                let c: u64 = 0u64
+                while c < 9u64 {
+                    let idx: u64 = r * 9u64 + c
+                    if idx < w.machines[mi].slots.len() {
+                        g_slot("id.vs.${idx}", w.machines[mi].slots[idx], gx + 7.0f32 + c.to_f32() * 18.0f32, gy + 18.0f32 + r.to_f32() * 18.0f32,
+                            ZONE_MACHINE, idx.to_u16(), sid, reg, false, mut out_pkt, mut hover)
+                    }
+                    c += 1u64
+                }
+                r += 1u64
+            }
+        }
+        g_player_inv(gx + 7.0f32, gy + 120.0f32, inv, sid, reg, mut out_pkt, mut hover)
+    } else if ss.kind == .VarMachine {
+        let pw: f32 = 176.0f32
+        let ph: f32 = 176.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        if w.find_machine(ss.pos) is .Some(mi) {
+            let k: MachineKind = w.machines[mi].kind
+            let title: str = if k == .Proxy { "Proxy #${w.machines[mi].node_id}" } else if k == .Delay { "Delay #${w.machines[mi].node_id}" } else { "Materializer" }
+            g_txt("id.vm.t", title, gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+            g_txt_s("id.vm.l0", "Read", gx + 34.0f32, gy + 24.0f32, 0.75f32, 0x4040_40FFu32, false)
+            g_txt_s("id.vm.l1", "In", gx + 84.0f32, gy + 24.0f32, 0.75f32, 0x4040_40FFu32, false)
+            g_txt_s("id.vm.l2", "Out", gx + 124.0f32, gy + 24.0f32, 0.75f32, 0x4040_40FFu32, false)
+            g_slot("id.vm.0", w.machines[mi].slots[0u64], gx + 34.0f32, gy + 34.0f32, ZONE_MACHINE, 0u16, sid, reg, false, mut out_pkt, mut hover)
+            g_slot("id.vm.1", w.machines[mi].slots[1u64], gx + 80.0f32, gy + 34.0f32, ZONE_MACHINE, 1u16, sid, reg, false, mut out_pkt, mut hover)
+            g_txt("id.vm.ar", "->", gx + 104.0f32, gy + 39.0f32, 0x4040_40FFu32, false)
+            g_slot("id.vm.2", w.machines[mi].slots[2u64], gx + 124.0f32, gy + 34.0f32, ZONE_MACHINE, 2u16, sid, reg, false, mut out_pkt, mut hover)
+            if k == .Delay {
+                let dc: i32 = w.machines[mi].delay_cap
+                let di: i32 = w.machines[mi].delay_interval
+                g_txt_s("id.vm.dc", "Cap:${dc} Int:${di}t Len:${w.machines[mi].delay_history.len()}", gx + 10.0f32, gy + 62.0f32, 0.75f32, 0x2020_20FFu32, false)
+                if g_btn("id.vm.cm", "-", marrow.rect(gx + 114.0f32, gy + 58.0f32, 16.0f32, 14.0f32), true) {
+                    out_pkt = .Some(.SetDelayCfg { session_id: sid, capacity: dc - 1i32, interval: di })
+                }
+                if g_btn("id.vm.cp", "+", marrow.rect(gx + 132.0f32, gy + 58.0f32, 16.0f32, 14.0f32), true) {
+                    out_pkt = .Some(.SetDelayCfg { session_id: sid, capacity: dc + 1i32, interval: di })
+                }
+            }
+            if !w.machines[mi].last_err.is_empty() {
+                g_txt_s("id.vm.e", g_trunc(w.machines[mi].last_err, 28u64), gx + 10.0f32, gy + 78.0f32, 0.75f32, 0xAA00_00FFu32, false)
+            }
+        }
+        g_player_inv(gx + 7.0f32, gy + 92.0f32, inv, sid, reg, mut out_pkt, mut hover)
+    } else if ss.kind == .MechSqueezer || ss.kind == .MechDryingBasin {
+        let is_sq: bool = ss.kind == .MechSqueezer
+        let pw: f32 = 176.0f32
+        let ph: f32 = 174.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        g_txt("id.mm.t", if is_sq { "Mechanical Squeezer" } else { "Mech. Drying Basin" }, gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+        if w.find_machine(ss.pos) is .Some(mi) {
+            let er: marrow.Rect = marrow.rect(gx + 8.0f32, gy + 20.0f32, 14.0f32, 58.0f32)
+            g_gauge(er, w.machines[mi].energy, w.machines[mi].energy_cap, 0xE03E_3EFFu32)
+            if marrow.Ui.hit_test(er) {
+                hover_tip.push(("${format_compact_i64(w.machines[mi].energy)} / ${format_compact_i64(w.machines[mi].energy_cap)} FE", 0x55FF_FFFFu32))
+            }
+            if !is_sq {
+                let tr0: marrow.Rect = marrow.rect(gx + 26.0f32, gy + 20.0f32, 16.0f32, 58.0f32)
+                let ti: FluidStack = w.machines[mi].tank_in
+                g_gauge(tr0, ti.amount, w.machines[mi].tank_in_cap, ids.fluid_rgba(ti.fluid_hash))
+                let it0: marrow.Interaction = marrow.Ui.sense_ex("id.mm.t0", marrow.UiRole.Button, "In Tank", 0.0f32, false, true, tr0)
+                if it0.clicked { out_pkt = .Some(.TankClick { session_id: sid, tank_idx: 0u8 }) }
+                if it0.hovered { hover_tip.push(("${ids.fluid_name(ti.fluid_hash)}: ${ti.amount} / ${w.machines[mi].tank_in_cap} mB", 0x55FF_FFFFu32)) }
+            }
+            let ix: f32 = if is_sq { gx + 40.0f32 } else { gx + 50.0f32 }
+            g_slot("id.mm.in", w.machines[mi].slots[0u64], ix, gy + 40.0f32, ZONE_MACHINE, 0u16, sid, reg, false, mut out_pkt, mut hover)
+            // Progress bar
+            let pr: marrow.Rect = marrow.rect(ix + 24.0f32, gy + 45.0f32, 22.0f32, 8.0f32)
+            g_well(pr, 0x5555_55FFu32)
+            if w.machines[mi].max_progress > 0i32 && w.machines[mi].progress > 0i32 {
+                let fw: f32 = kit_vanilla.snap_px(20.0f32 * (w.machines[mi].progress.to_f32() / w.machines[mi].max_progress.to_f32()))
+                g_fill(marrow.rect(pr.x + 1.0f32, pr.y + 1.0f32, if fw > 20.0f32 { 20.0f32 } else { fw }, 6.0f32), 0x26C6_DAFFu32)
+            }
+            // 2x2 output slots
+            let ox: f32 = ix + 52.0f32
+            g_slot("id.mm.o1", w.machines[mi].slots[1u64], ox, gy + 31.0f32, ZONE_MACHINE, 1u16, sid, reg, false, mut out_pkt, mut hover)
+            g_slot("id.mm.o2", w.machines[mi].slots[2u64], ox + 18.0f32, gy + 31.0f32, ZONE_MACHINE, 2u16, sid, reg, false, mut out_pkt, mut hover)
+            g_slot("id.mm.o3", w.machines[mi].slots[3u64], ox, gy + 49.0f32, ZONE_MACHINE, 3u16, sid, reg, false, mut out_pkt, mut hover)
+            g_slot("id.mm.o4", w.machines[mi].slots[4u64], ox + 18.0f32, gy + 49.0f32, ZONE_MACHINE, 4u16, sid, reg, false, mut out_pkt, mut hover)
+            // Output fluid tank
+            let tr1: marrow.Rect = marrow.rect(gx + 150.0f32, gy + 20.0f32, 16.0f32, 58.0f32)
+            let to: FluidStack = if is_sq { w.machines[mi].tank_in } else { w.machines[mi].tank_out }
+            let toc: i64 = if is_sq { w.machines[mi].tank_in_cap } else { w.machines[mi].tank_out_cap }
+            g_gauge(tr1, to.amount, toc, ids.fluid_rgba(to.fluid_hash))
+            let it1: marrow.Interaction = marrow.Ui.sense_ex("id.mm.t1", marrow.UiRole.Button, "Out Tank", 0.0f32, false, true, tr1)
+            if it1.clicked { out_pkt = .Some(.TankClick { session_id: sid, tank_idx: if is_sq { 0u8 } else { 1u8 } }) }
+            if it1.hovered { hover_tip.push(("${ids.fluid_name(to.fluid_hash)}: ${to.amount} / ${toc} mB", 0x55FF_FFFFu32)) }
+            if is_sq {
+                if g_btn("id.mm.ae", if w.machines[mi].auto_eject { "Eject:ON" } else { "Eject:OFF" }, marrow.rect(gx + 28.0f32, gy + 64.0f32, 64.0f32, 14.0f32), true) {
+                    out_pkt = .Some(.ToggleAutoEject { session_id: sid })
+                }
+            }
+        }
+        g_player_inv(gx + 7.0f32, gy + 90.0f32, inv, sid, reg, mut out_pkt, mut hover)
+    } else if ss.kind == .CoalGenerator || ss.kind == .EnergyBattery {
+        let is_cg: bool = ss.kind == .CoalGenerator
+        let pw: f32 = 176.0f32
+        let ph: f32 = 166.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        g_txt("id.eg.t", if is_cg { "Coal Generator" } else { "Energy Battery" }, gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+        if w.find_machine(ss.pos) is .Some(mi) {
+            let er: marrow.Rect = marrow.rect(gx + 16.0f32, gy + 20.0f32, 18.0f32, 56.0f32)
+            g_gauge(er, w.machines[mi].energy, w.machines[mi].energy_cap, 0x26C6_DAFFu32)
+            g_txt_s("id.eg.e", "${format_compact_i64(w.machines[mi].energy)} / ${format_compact_i64(w.machines[mi].energy_cap)} FE", gx + 44.0f32, gy + 24.0f32, 0.85f32, 0x2020_20FFu32, false)
+            if is_cg {
+                g_slot("id.eg.f", w.machines[mi].slots[0u64], gx + 79.0f32, gy + 48.0f32, ZONE_MACHINE, 0u16, sid, reg, false, mut out_pkt, mut hover)
+                let st_s: str = if w.machines[mi].progress > 0i32 { "Burning (${cfg.coal_gen_fe_per_tick} FE/t)" } else { "Idle" }
+                g_txt_s("id.eg.s", st_s, gx + 44.0f32, gy + 36.0f32, 0.75f32, 0x4040_40FFu32, false)
+            } else {
+                let rt: i64 = battery_rate_for(cfg, w.machines[mi].energy_cap)
+                g_txt_s("id.eg.r", "Max rate: ${format_compact_i64(rt)} FE/t", gx + 44.0f32, gy + 40.0f32, 0.8f32, 0x4040_40FFu32, false)
+                g_txt_s("id.eg.h", "Craft batteries together to merge", gx + 44.0f32, gy + 56.0f32, 0.7f32, 0x5555_55FFu32, false)
+            }
+        }
+        g_player_inv(gx + 7.0f32, gy + 84.0f32, inv, sid, reg, mut out_pkt, mut hover)
+    } else if ss.kind == .Labeller {
+        let pw: f32 = 176.0f32
+        let ph: f32 = 150.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        g_txt("id.lb.t", "Labeller", gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+        g_slot("id.lb.s", ss.labeller_slot, gx + 10.0f32, gy + 26.0f32, ZONE_LABELLER, 0u16, sid, reg, false, mut out_pkt, mut hover)
+        let ir: marrow.InputResult = marrow.Ui.text_edit("id.lb.in", ss.label_text, "Label...", 48u32,
+            marrow.rect(gx + 34.0f32, gy + 27.0f32, 96.0f32, 16.0f32), 0u8)
+        if ir.changed { ss.label_text = ir.value }
+        if ir.focused { focused_any = true }
+        if g_btn("id.lb.ok", "Set", marrow.rect(gx + 134.0f32, gy + 26.0f32, 34.0f32, 18.0f32), !ss.labeller_slot.is_empty()) || ir.submitted {
+            out_pkt = .Some(.SetLabel { session_id: sid, label: ss.label_text.clone() })
+        }
+        g_player_inv(gx + 7.0f32, gy + 66.0f32, inv, sid, reg, mut out_pkt, mut hover)
+    } else if ss.kind == .WrenchConfig {
+        let pw: f32 = 180.0f32
+        let ph: f32 = 160.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        g_txt("id.wc.t", "Wrench Mode", gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+        let m: u8 = 0u8
+        while m <= 5u8 {
+            if g_btn("id.wc.${m}", wrench_mode_label(m), marrow.rect(gx + 12.0f32, gy + 22.0f32 + m.to_f32() * 21.0f32, 156.0f32, 18.0f32), true) {
+                out_pkt = .Some(.SetWrenchMode { session_id: sid, mode: m })
+            }
+            m += 1u8
+        }
+    } else if ss.kind == .Guidebook {
+        let pw: f32 = 300.0f32
+        let ph: f32 = 200.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        g_txt("id.bk.t", "On the Dynamics of Integration", gx + 10.0f32, gy + 6.0f32, 0x2B2B_2BFFu32, false)
+        // Left TOC
+        let tr: marrow.Rect = marrow.rect(gx + 8.0f32, gy + 20.0f32, 102.0f32, 152.0f32)
+        g_well(tr, 0xE8DF_C8FFu32)
+        let vis: i32 = 12i32
+        let tot: i32 = book.len().to_i32()
+        let max_s: i32 = if tot > vis { tot - vis } else { 0i32 }
+        if marrow.Ui.hit_test(tr) && scroll_step != 0i32 { ss.scroll += scroll_step * 2i32 }
+        if ss.scroll < 0i32 { ss.scroll = 0i32 }
+        if ss.scroll > max_s { ss.scroll = max_s }
+        let row: i32 = 0i32
+        while row < vis {
+            let bi: i32 = ss.scroll + row
+            if bi >= tot { break }
+            let rr: marrow.Rect = marrow.rect(tr.x + 1.0f32, tr.y + 2.0f32 + row.to_f32() * 12.0f32, tr.w - 2.0f32, 12.0f32)
+            let it: marrow.Interaction = marrow.Ui.sense_ex("id.bk.r.${row}", marrow.UiRole.Button, book[bi.to_u64()].title, 0.0f32, false, true, rr)
+            if bi.to_u64() == ss.book_sec { g_fill(rr, 0xC8B8_92FFu32) }
+            else if it.hovered { g_fill(rr, 0xD9CE_B2FFu32) }
+            let ind: f32 = book[bi.to_u64()].depth.to_f32() * 4.0f32
+            g_txt_s("id.bk.rl.${row}", g_trunc(book[bi.to_u64()].title, 18u64), rr.x + 3.0f32 + ind, rr.y + 3.0f32, 0.7f32, 0x221B_12FFu32, false)
+            if it.clicked {
+                ss.book_sec = bi.to_u64(); ss.book_page = 0u64
+                out_pkt = .Some(.BookFlip { multi: true })
+            }
+            row += 1i32
+        }
+        // Right parchment page
+        let pr: marrow.Rect = marrow.rect(gx + 114.0f32, gy + 20.0f32, 178.0f32, 152.0f32)
+        g_well(pr, 0xF3EC_DAFFu32)
+        if ss.book_sec < book.len() {
+            g_txt_s("id.bk.h", g_trunc(book[ss.book_sec].title, 28u64), pr.x + 6.0f32, pr.y + 5.0f32, 0.85f32, 0x1A14_0EFFu32, false)
+            let wlines: Vec<str> = g_wrap_words(book[ss.book_sec].body, 38u64)
+            let lines_per_page: u64 = 12u64
+            let total_pages: u64 = if wlines.is_empty() { 1u64 } else { (wlines.len() + lines_per_page - 1u64) / lines_per_page }
+            if ss.book_page >= total_pages { ss.book_page = total_pages - 1u64 }
+            let start_l: u64 = ss.book_page * lines_per_page
+            let li: u64 = 0u64
+            while li < lines_per_page && start_l + li < wlines.len() {
+                g_txt_s("id.bk.l.${li}", wlines[start_l + li], pr.x + 6.0f32, pr.y + 19.0f32 + li.to_f32() * 10.0f32, 0.72f32, 0x2B22_18FFu32, false)
+                li += 1u64
+            }
+            g_txt_s("id.bk.pg", "${ss.book_page + 1u64}/${total_pages}", gx + 192.0f32, gy + 180.0f32, 0.75f32, 0x4040_40FFu32, false)
+            let has_next: bool = ss.book_page + 1u64 < total_pages
+            if g_btn("id.bk.pv", "< Prev", marrow.rect(gx + 114.0f32, gy + 176.0f32, 56.0f32, 16.0f32), ss.book_page > 0u64 || ss.book_sec > 0u64) {
+                if ss.book_page > 0u64 { ss.book_page -= 1u64 } else { ss.book_sec -= 1u64 }
+                out_pkt = .Some(.BookFlip { multi: false })
+            }
+            if g_btn("id.bk.nx", "Next >", marrow.rect(gx + 236.0f32, gy + 176.0f32, 56.0f32, 16.0f32), has_next || ss.book_sec + 1u64 < book.len()) {
+                if has_next { ss.book_page += 1u64 } else { ss.book_sec += 1u64; ss.book_page = 0u64 }
+                out_pkt = .Some(.BookFlip { multi: false })
+            }
+        }
+        if g_btn("id.bk.cl", "Close", marrow.rect(gx + 8.0f32, gy + 176.0f32, 56.0f32, 16.0f32), true) {
+            ss.close_requested = true
+        }
+    } else if ss.kind == .Diagnostics {
+        let pw: f32 = 280.0f32
+        let ph: f32 = 186.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        g_txt("id.dg.t", "Network Diagnostics (${w.networks.len()} nets)", gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+        let wr: marrow.Rect = marrow.rect(gx + 8.0f32, gy + 20.0f32, 264.0f32, 138.0f32)
+        g_well(wr, 0x1E20_24FFu32)
+        g_txt_s("id.dg.h0", "Net", wr.x + 6.0f32, wr.y + 5.0f32, 0.75f32, 0xAAAA_AAFFu32, true)
+        g_txt_s("id.dg.h1", "Elems", wr.x + 36.0f32, wr.y + 5.0f32, 0.75f32, 0xAAAA_AAFFu32, true)
+        g_txt_s("id.dg.h2", "Parts", wr.x + 74.0f32, wr.y + 5.0f32, 0.75f32, 0xAAAA_AAFFu32, true)
+        g_txt_s("id.dg.h3", "Bat", wr.x + 112.0f32, wr.y + 5.0f32, 0.75f32, 0xAAAA_AAFFu32, true)
+        g_txt_s("id.dg.h4", "Energy", wr.x + 142.0f32, wr.y + 5.0f32, 0.75f32, 0xAAAA_AAFFu32, true)
+        g_txt_s("id.dg.h5", "FE/t", wr.x + 224.0f32, wr.y + 5.0f32, 0.75f32, 0xAAAA_AAFFu32, true)
+        g_fill(marrow.rect(wr.x + 4.0f32, wr.y + 14.0f32, wr.w - 8.0f32, 1.0f32), 0x4448_50FFu32)
+        let i: u64 = 0u64
+        while i < w.networks.len() && i < 10u64 {
+            let ns: NetSummary = w.networks[i]
+            let ry: f32 = wr.y + 18.0f32 + i.to_f32() * 11.0f32
+            let col: u32 = if ns.powered { 0x6BD5_86FFu32 } else { 0xFF55_55FFu32 }
+            g_txt_s("id.dg.c0.${i}", "#${ns.net_id}", wr.x + 6.0f32, ry, 0.75f32, col, true)
+            g_txt_s("id.dg.c1.${i}", "${ns.element_count}", wr.x + 36.0f32, ry, 0.75f32, col, true)
+            g_txt_s("id.dg.c2.${i}", "${ns.part_count}", wr.x + 74.0f32, ry, 0.75f32, col, true)
+            g_txt_s("id.dg.c3.${i}", "${ns.battery_count}", wr.x + 112.0f32, ry, 0.75f32, col, true)
+            g_txt_s("id.dg.c4.${i}", "${format_compact_i64(ns.energy_stored)}/${format_compact_i64(ns.energy_max)}", wr.x + 142.0f32, ry, 0.75f32, col, true)
+            g_txt_s("id.dg.c5.${i}", "${ns.consumption_rate}", wr.x + 224.0f32, ry, 0.75f32, col, true)
+            i += 1u64
+        }
+        if g_btn("id.dg.cl", "Close", marrow.rect(gx + 100.0f32, gy + 163.0f32, 80.0f32, 17.0f32), true) {
+            ss.close_requested = true
+        }
+    } else if ss.kind == .Config {
+        let pw: f32 = 240.0f32
+        let ph: f32 = 196.0f32
+        let gx: f32 = kit_vanilla.snap_px((vw - pw) * 0.5f32)
+        let gy: f32 = kit_vanilla.snap_px((vh - ph) * 0.5f32)
+        g_panel(marrow.rect(gx, gy, pw, ph))
+        g_txt("id.cf.t", "Integrated Dynamics Config", gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+        let d: IdConfig = ss.cfg_draft
+        g_txt_s("id.cf.1", "Default part freq: ${d.default_part_update_freq}t", gx + 10.0f32, gy + 26.0f32, 0.85f32, 0x2020_20FFu32, false)
+        if g_btn("id.cf.1m", "-", marrow.rect(gx + 180.0f32, gy + 22.0f32, 20.0f32, 16.0f32), true) { d.default_part_update_freq -= 1i32 }
+        if g_btn("id.cf.1p", "+", marrow.rect(gx + 204.0f32, gy + 22.0f32, 20.0f32, 16.0f32), true) { d.default_part_update_freq += 1i32 }
+        g_txt_s("id.cf.2", "Energy mult: ${d.energy_consumption_multiplier}x", gx + 10.0f32, gy + 46.0f32, 0.85f32, 0x2020_20FFu32, false)
+        if g_btn("id.cf.2m", "-", marrow.rect(gx + 180.0f32, gy + 42.0f32, 20.0f32, 16.0f32), true) { d.energy_consumption_multiplier -= 1i32 }
+        if g_btn("id.cf.2p", "+", marrow.rect(gx + 204.0f32, gy + 42.0f32, 20.0f32, 16.0f32), true) { d.energy_consumption_multiplier += 1i32 }
+        g_txt_s("id.cf.3", "Overlay dist: ${d.part_overlay_render_dist}m", gx + 10.0f32, gy + 66.0f32, 0.85f32, 0x2020_20FFu32, false)
+        if g_btn("id.cf.3m", "-", marrow.rect(gx + 180.0f32, gy + 62.0f32, 20.0f32, 16.0f32), true) { d.part_overlay_render_dist -= 5i32 }
+        if g_btn("id.cf.3p", "+", marrow.rect(gx + 204.0f32, gy + 62.0f32, 20.0f32, 16.0f32), true) { d.part_overlay_render_dist += 5i32 }
+        g_txt_s("id.cf.4", "Max eval steps: ${d.max_eval_steps}", gx + 10.0f32, gy + 86.0f32, 0.85f32, 0x2020_20FFu32, false)
+        if g_btn("id.cf.4m", "-", marrow.rect(gx + 180.0f32, gy + 82.0f32, 20.0f32, 16.0f32), true) { if d.max_eval_steps > 1024u32 { d.max_eval_steps -= 1024u32 } }
+        if g_btn("id.cf.4p", "+", marrow.rect(gx + 204.0f32, gy + 82.0f32, 20.0f32, 16.0f32), true) { d.max_eval_steps += 1024u32 }
+        if g_btn("id.cf.5", if d.value_decoding_enabled { "Value Decode: [ON]" } else { "Value Decode: [OFF]" }, marrow.rect(gx + 10.0f32, gy + 104.0f32, 214.0f32, 17.0f32), true) {
+            d.value_decoding_enabled = !d.value_decoding_enabled
+        }
+        if g_btn("id.cf.6", if d.generate_menril_trees { "Menril Worldgen: [ON]" } else { "Menril Worldgen: [OFF]" }, marrow.rect(gx + 10.0f32, gy + 124.0f32, 214.0f32, 17.0f32), true) {
+            d.generate_menril_trees = !d.generate_menril_trees
+        }
+        if g_btn("id.cf.7", if d.invisible_light_block { "Light Panel Block: [ON]" } else { "Light Panel Block: [OFF]" }, marrow.rect(gx + 10.0f32, gy + 144.0f32, 214.0f32, 17.0f32), true) {
+            d.invisible_light_block = !d.invisible_light_block
+        }
+        ss.cfg_draft = IdConfig.sanitize(d)
+        if g_btn("id.cf.rs", "Reset", marrow.rect(gx + 10.0f32, gy + 170.0f32, 66.0f32, 18.0f32), true) { ss.cfg_draft = IdConfig.defaults() }
+        if g_btn("id.cf.sv", "Save", marrow.rect(gx + 86.0f32, gy + 170.0f32, 66.0f32, 18.0f32), true) { ss.cfg_save_req = true; ss.close_requested = true }
+        if g_btn("id.cf.cn", "Cancel", marrow.rect(gx + 162.0f32, gy + 170.0f32, 66.0f32, 18.0f32), true) { ss.close_requested = true }
+    }
+
+    ss.text_focused = focused_any
+
+    // Carried cursor stack or hovered tooltip (in UiLayer.Tooltip so it renders ABOVE MarrowScreen!)
+    if !ss.carried.is_empty() {
+        let (mx, my): (f32, f32) = marrow.Input.mouse_pos()
+        marrow.Ui.push_layer(marrow.UiLayer.Tooltip)
+        marrow.Ui.item("id.cur", g_item_view(ss.carried, reg), marrow.rect(mx - 8.0f32, my - 8.0f32, 16.0f32, 16.0f32))
+        marrow.Ui.pop_layer()
+    } else if !hover.is_empty() {
+        g_item_tooltip(hover, vw, vh, ids, cfg, w, meta, ops, aspects, reg)
+    } else if !hover_tip.is_empty() {
+        g_draw_tooltip_box(hover_tip, vw, vh)
+    }
+
+    out_pkt
+}

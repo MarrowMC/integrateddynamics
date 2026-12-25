@@ -1,0 +1,1131 @@
+namespace integrateddynamics
+
+// Bounded-depth, bounded-node NBT value tree, SNBT parser/formatter,
+// binary NBT decoder (for MCP1 vanilla component payloads), and
+// step-bounded NbtPath parser/evaluator (match_first, match_all, test).
+
+/// Maximum allowed NBT nesting depth.
+pub const NBT_MAX_DEPTH: u32 = 32u32
+/// Maximum allowed NBT nodes parsed in one operation.
+pub const NBT_MAX_NODES: u32 = 4096u32
+/// Maximum NbtPath traversal steps per query.
+pub const NBT_PATH_MAX_STEPS: u32 = 4096u32
+
+/// NBT tag kind constants (matching Minecraft binary NBT IDs).
+pub const NBT_END: u8 = 0u8
+/// `TAG_Byte`.
+pub const NBT_BYTE: u8 = 1u8
+/// `TAG_Short`.
+pub const NBT_SHORT: u8 = 2u8
+/// `TAG_Int`.
+pub const NBT_INT: u8 = 3u8
+/// `TAG_Long`.
+pub const NBT_LONG: u8 = 4u8
+/// `TAG_Float`.
+pub const NBT_FLOAT: u8 = 5u8
+/// `TAG_Double`.
+pub const NBT_DOUBLE: u8 = 6u8
+/// `TAG_Byte_Array`.
+pub const NBT_BYTE_ARRAY: u8 = 7u8
+/// `TAG_String`.
+pub const NBT_STRING: u8 = 8u8
+/// `TAG_List`.
+pub const NBT_LIST: u8 = 9u8
+/// `TAG_Compound`.
+pub const NBT_COMPOUND: u8 = 10u8
+/// `TAG_Int_Array`.
+pub const NBT_INT_ARRAY: u8 = 11u8
+/// `TAG_Long_Array`.
+pub const NBT_LONG_ARRAY: u8 = 12u8
+
+/// One key-value entry in an `NbtTag.Compound`.
+pub struct NbtEntry {
+    /// Entry key.
+    pub key: str
+    /// Entry value.
+    pub val: NbtTag
+}
+
+/// Owned NBT tag tree (`End` represents an absent/empty `ValueNbt`).
+pub enum NbtTag {
+    /// Empty / null NBT tag.
+    End
+    /// Signed 8-bit integer (also used for booleans: 0/1).
+    Byte { pub v: i8 }
+    /// Signed 16-bit integer.
+    Short { pub v: i16 }
+    /// Signed 32-bit integer.
+    Int { pub v: i32 }
+    /// Signed 64-bit integer.
+    Long { pub v: i64 }
+    /// 32-bit float (stored as f64 for uniform math, printed with `f`).
+    Float { pub v: f32 }
+    /// 64-bit float.
+    Double { pub v: f64 }
+    /// Byte array.
+    ByteArray { pub items: Vec<i8> }
+    /// UTF-8 string.
+    Str { pub v: str }
+    /// Heterogeneous/typed tag list.
+    List { pub items: Vec<NbtTag> }
+    /// Key-value compound tag (insertion-ordered, unique keys).
+    Compound { pub entries: Vec<NbtEntry> }
+    /// Int array.
+    IntArray { pub items: Vec<i32> }
+    /// Long array.
+    LongArray { pub items: Vec<i64> }
+}
+
+/// Returns the numeric `NBT_*` tag ID for `t`.
+pub fn nbt_kind(t: NbtTag) -> u8 {
+    match t {
+        .End => NBT_END,
+        .Byte { .. } => NBT_BYTE,
+        .Short { .. } => NBT_SHORT,
+        .Int { .. } => NBT_INT,
+        .Long { .. } => NBT_LONG,
+        .Float { .. } => NBT_FLOAT,
+        .Double { .. } => NBT_DOUBLE,
+        .ByteArray { .. } => NBT_BYTE_ARRAY,
+        .Str { .. } => NBT_STRING,
+        .List { .. } => NBT_LIST,
+        .Compound { .. } => NBT_COMPOUND,
+        .IntArray { .. } => NBT_INT_ARRAY,
+        .LongArray { .. } => NBT_LONG_ARRAY,
+    }
+}
+
+/// Returns the upstream Integrated Dynamics NBT type name string for `NBT_COMPOUND_VALUE_TYPE`.
+pub fn nbt_type_name(t: NbtTag) -> str {
+    match t {
+        .End => "",
+        .Byte { .. } => "byte",
+        .Short { .. } => "short",
+        .Int { .. } => "int",
+        .Long { .. } => "long",
+        .Float { .. } => "float",
+        .Double { .. } => "double",
+        .ByteArray { .. } => "byte[]",
+        .Str { .. } => "string",
+        .List { .. } => "list",
+        .Compound { .. } => "compound",
+        .IntArray { .. } => "int[]",
+        .LongArray { .. } => "long[]",
+    }
+}
+
+/// Deep-clones an `NbtTag`.
+pub fn nbt_clone(t: NbtTag) -> NbtTag {
+    match t {
+        .End => .End,
+        .Byte { v } => .Byte { v: v },
+        .Short { v } => .Short { v: v },
+        .Int { v } => .Int { v: v },
+        .Long { v } => .Long { v: v },
+        .Float { v } => .Float { v: v },
+        .Double { v } => .Double { v: v },
+        .ByteArray { items } => {
+            let o: Vec<i8> = Vec.with_capacity<i8>(items.len())
+            let i: u64 = 0u64
+            while i < items.len() {
+                o.push(items[i])
+                i += 1u64
+            }
+            .ByteArray { items: move o }
+        }
+        .Str { v } => .Str { v: v.clone() },
+        .List { items } => {
+            let o: Vec<NbtTag> = Vec.with_capacity<NbtTag>(items.len())
+            let i: u64 = 0u64
+            while i < items.len() {
+                o.push(nbt_clone(items[i]))
+                i += 1u64
+            }
+            .List { items: move o }
+        }
+        .Compound { entries } => {
+            let o: Vec<NbtEntry> = Vec.with_capacity<NbtEntry>(entries.len())
+            let i: u64 = 0u64
+            while i < entries.len() {
+                o.push(NbtEntry { key: entries[i].key.clone(), val: nbt_clone(entries[i].val) })
+                i += 1u64
+            }
+            .Compound { entries: move o }
+        }
+        .IntArray { items } => {
+            let o: Vec<i32> = Vec.with_capacity<i32>(items.len())
+            let i: u64 = 0u64
+            while i < items.len() {
+                o.push(items[i])
+                i += 1u64
+            }
+            .IntArray { items: move o }
+        }
+        .LongArray { items } => {
+            let o: Vec<i64> = Vec.with_capacity<i64>(items.len())
+            let i: u64 = 0u64
+            while i < items.len() {
+                o.push(items[i])
+                i += 1u64
+            }
+            .LongArray { items: move o }
+        }
+    }
+}
+
+/// Structural equality between two `NbtTag`s (compound key order ignored).
+pub fn nbt_eq(a: NbtTag, b: NbtTag) -> bool {
+    match a {
+        .End => b is .End,
+        .Byte { v } => if b is .Byte { v: bv } { v == bv } else { false },
+        .Short { v } => if b is .Short { v: bv } { v == bv } else { false },
+        .Int { v } => if b is .Int { v: bv } { v == bv } else { false },
+        .Long { v } => if b is .Long { v: bv } { v == bv } else { false },
+        .Float { v } => if b is .Float { v: bv } { v == bv } else { false },
+        .Double { v } => if b is .Double { v: bv } { v == bv } else { false },
+        .Str { v } => if b is .Str { v: bv } { v == bv } else { false },
+        .ByteArray { items } => {
+            if b is .ByteArray { items: bi } {
+                if items.len() != bi.len() { return false }
+                let i: u64 = 0u64
+                while i < items.len() {
+                    if items[i] != bi[i] { return false }
+                    i += 1u64
+                }
+                true
+            } else { false }
+        }
+        .IntArray { items } => {
+            if b is .IntArray { items: bi } {
+                if items.len() != bi.len() { return false }
+                let i: u64 = 0u64
+                while i < items.len() {
+                    if items[i] != bi[i] { return false }
+                    i += 1u64
+                }
+                true
+            } else { false }
+        }
+        .LongArray { items } => {
+            if b is .LongArray { items: bi } {
+                if items.len() != bi.len() { return false }
+                let i: u64 = 0u64
+                while i < items.len() {
+                    if items[i] != bi[i] { return false }
+                    i += 1u64
+                }
+                true
+            } else { false }
+        }
+        .List { items } => {
+            if b is .List { items: bi } {
+                if items.len() != bi.len() { return false }
+                let i: u64 = 0u64
+                while i < items.len() {
+                    if !nbt_eq(items[i], bi[i]) { return false }
+                    i += 1u64
+                }
+                true
+            } else { false }
+        }
+        .Compound { entries } => {
+            if b is .Compound { entries: be } {
+                if entries.len() != be.len() { return false }
+                let i: u64 = 0u64
+                while i < entries.len() {
+                    let .Some(bv) = nbt_compound_get_entries(be, entries[i].key) else { return false }
+                    if !nbt_eq(entries[i].val, bv) { return false }
+                    i += 1u64
+                }
+                true
+            } else { false }
+        }
+    }
+}
+
+priv fn nbt_compound_get_entries(entries: Vec<NbtEntry>, key: str) -> Option<NbtTag> {
+    let i: u64 = 0u64
+    while i < entries.len() {
+        if entries[i].key == key { return .Some(nbt_clone(entries[i].val)) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Returns a cloned value for `key` inside a `Compound` tag, or `.None`.
+pub fn nbt_get(t: NbtTag, key: str) -> Option<NbtTag> {
+    if t is .Compound { entries } {
+        return nbt_compound_get_entries(entries, key)
+    }
+    .None
+}
+
+/// Returns a new `Compound` tag with `key` set to `val` (creates a compound if `t` is not one).
+pub fn nbt_with(t: NbtTag, key: str, move val: NbtTag) -> NbtTag {
+    let out: Vec<NbtEntry> = Vec.new<NbtEntry>()
+    let replaced: bool = false
+    if t is .Compound { entries } {
+        let i: u64 = 0u64
+        while i < entries.len() {
+            if entries[i].key == key {
+                if !replaced {
+                    out.push(NbtEntry { key: key.clone(), val: nbt_clone(val) })
+                    replaced = true
+                }
+            } else {
+                out.push(NbtEntry { key: entries[i].key.clone(), val: nbt_clone(entries[i].val) })
+            }
+            i += 1u64
+        }
+    }
+    if !replaced {
+        out.push(NbtEntry { key: key.clone(), val: move val })
+    }
+    .Compound { entries: move out }
+}
+
+/// Returns a new `Compound` tag without `key`.
+pub fn nbt_without(t: NbtTag, key: str) -> NbtTag {
+    if t is .Compound { entries } {
+        let out: Vec<NbtEntry> = Vec.with_capacity<NbtEntry>(entries.len())
+        let i: u64 = 0u64
+        while i < entries.len() {
+            if entries[i].key != key {
+                out.push(NbtEntry { key: entries[i].key.clone(), val: nbt_clone(entries[i].val) })
+            }
+            i += 1u64
+        }
+        return .Compound { entries: move out }
+    }
+    nbt_clone(t)
+}
+
+/// Returns true when `sub` is a recursive compound subset of `sup` (matching `NbtUtils.compareNbt`).
+pub fn nbt_is_subset(sub: NbtTag, sup: NbtTag) -> bool {
+    if sub is .End { return true }
+    if sub is .Compound { entries: se } {
+        if sup is .Compound { entries: pe } {
+            let i: u64 = 0u64
+            while i < se.len() {
+                let .Some(pv) = nbt_compound_get_entries(pe, se[i].key) else { return false }
+                if !nbt_is_subset(se[i].val, pv) { return false }
+                i += 1u64
+            }
+            return true
+        }
+        return false
+    }
+    nbt_eq(sub, sup)
+}
+
+/// Returns the union of two compound tags (`b` overrides `a` on key conflict).
+pub fn nbt_union(a: NbtTag, b: NbtTag) -> NbtTag {
+    let out: NbtTag = if a is .Compound { .. } { nbt_clone(a) } else { .Compound { entries: Vec.new<NbtEntry>() } }
+    if b is .Compound { entries } {
+        let i: u64 = 0u64
+        while i < entries.len() {
+            out = nbt_with(out, entries[i].key, nbt_clone(entries[i].val))
+            i += 1u64
+        }
+    }
+    out
+}
+
+/// Returns the intersection of two compound tags (keys present in both with equal values).
+pub fn nbt_intersection(a: NbtTag, b: NbtTag) -> NbtTag {
+    let out: Vec<NbtEntry> = Vec.new<NbtEntry>()
+    if a is .Compound { entries: ae } {
+        if b is .Compound { entries: be } {
+            let i: u64 = 0u64
+            while i < ae.len() {
+                if nbt_compound_get_entries(be, ae[i].key) is .Some(bv) {
+                    if nbt_eq(ae[i].val, bv) {
+                        out.push(NbtEntry { key: ae[i].key.clone(), val: bv })
+                    }
+                }
+                i += 1u64
+            }
+        }
+    }
+    .Compound { entries: move out }
+}
+
+/// Returns `a \ b` for two compound tags (removes keys present in `b` with equal value).
+pub fn nbt_minus(a: NbtTag, b: NbtTag) -> NbtTag {
+    let out: Vec<NbtEntry> = Vec.new<NbtEntry>()
+    if a is .Compound { entries: ae } {
+        let i: u64 = 0u64
+        while i < ae.len() {
+            let drop: bool = if nbt_get(b, ae[i].key) is .Some(bv) { nbt_eq(ae[i].val, bv) } else { false }
+            if !drop {
+                out.push(NbtEntry { key: ae[i].key.clone(), val: nbt_clone(ae[i].val) })
+            }
+            i += 1u64
+        }
+    }
+    .Compound { entries: move out }
+}
+
+priv fn nbt_is_simple_key(s: str) -> bool {
+    if s.is_empty() { return false }
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c: u8 = s.byte(i)
+        let ok: bool = (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8)
+            || c == 95u8 || c == 45u8 || c == 46u8 || c == 43u8
+        if !ok { return false }
+        i += 1u64
+    }
+    true
+}
+
+priv fn nbt_push_quoted(mut b: std.bytes.Bytes, s: str) {
+    b.push_byte(34u8)
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c: u8 = s.byte(i)
+        if c == 34u8 || c == 92u8 {
+            b.push_byte(92u8)
+            b.push_byte(c)
+        } else {
+            b.push_byte(c)
+        }
+        i += 1u64
+    }
+    b.push_byte(34u8)
+}
+
+priv fn nbt_fmt_into(t: NbtTag, mut b: std.bytes.Bytes, depth: u32) {
+    if depth > NBT_MAX_DEPTH || b.len() > 65536u64 {
+        b.push_str("...")
+        return
+    }
+    match t {
+        .End => {}
+        .Byte { v } => { b.push_i64(v.to_i64()); b.push_byte(98u8) }
+        .Short { v } => { b.push_i64(v.to_i64()); b.push_byte(115u8) }
+        .Int { v } => { b.push_i64(v.to_i64()) }
+        .Long { v } => { b.push_i64(v); b.push_byte(76u8) }
+        .Float { v } => { b.push_str("${v}f") }
+        .Double { v } => { b.push_str("${v}d") }
+        .Str { v } => { nbt_push_quoted(mut b, v) }
+        .ByteArray { items } => {
+            b.push_str("[B;")
+            let i: u64 = 0u64
+            while i < items.len() {
+                if i > 0u64 { b.push_byte(44u8) }
+                b.push_i64(items[i].to_i64())
+                b.push_byte(66u8)
+                i += 1u64
+            }
+            b.push_byte(93u8)
+        }
+        .IntArray { items } => {
+            b.push_str("[I;")
+            let i: u64 = 0u64
+            while i < items.len() {
+                if i > 0u64 { b.push_byte(44u8) }
+                b.push_i64(items[i].to_i64())
+                i += 1u64
+            }
+            b.push_byte(93u8)
+        }
+        .LongArray { items } => {
+            b.push_str("[L;")
+            let i: u64 = 0u64
+            while i < items.len() {
+                if i > 0u64 { b.push_byte(44u8) }
+                b.push_i64(items[i])
+                b.push_byte(76u8)
+                i += 1u64
+            }
+            b.push_byte(93u8)
+        }
+        .List { items } => {
+            b.push_byte(91u8)
+            let i: u64 = 0u64
+            while i < items.len() {
+                if i > 0u64 { b.push_byte(44u8) }
+                nbt_fmt_into(items[i], mut b, depth + 1u32)
+                i += 1u64
+            }
+            b.push_byte(93u8)
+        }
+        .Compound { entries } => {
+            b.push_byte(123u8)
+            let i: u64 = 0u64
+            while i < entries.len() {
+                if i > 0u64 { b.push_byte(44u8) }
+                if nbt_is_simple_key(entries[i].key) {
+                    b.push_str(entries[i].key)
+                } else {
+                    nbt_push_quoted(mut b, entries[i].key)
+                }
+                b.push_byte(58u8)
+                nbt_fmt_into(entries[i].val, mut b, depth + 1u32)
+                i += 1u64
+            }
+            b.push_byte(125u8)
+        }
+    }
+}
+
+/// Formats an `NbtTag` as canonical SNBT (`""` for `End`).
+pub fn nbt_to_snbt(t: NbtTag) -> str {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    nbt_fmt_into(t, mut b, 0u32)
+    try { b.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+// --- SNBT Parser (bounded depth & node count) ---
+
+priv struct SnbtCur {
+    pub src: str
+    pub pos: u64
+    pub nodes: u32
+}
+
+priv fn sc_ws(mut c: SnbtCur) {
+    while c.pos < c.src.len() {
+        let ch: u8 = c.src.byte(c.pos)
+        if ch == 32u8 || ch == 9u8 || ch == 10u8 || ch == 13u8 {
+            c.pos += 1u64
+        } else {
+            return
+        }
+    }
+}
+
+priv fn sc_quoted(mut c: SnbtCur) -> Option<str> {
+    if c.pos >= c.src.len() { return .None }
+    let q: u8 = c.src.byte(c.pos)
+    if q != 34u8 && q != 39u8 { return .None }
+    c.pos += 1u64
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    while c.pos < c.src.len() {
+        let ch: u8 = c.src.byte(c.pos)
+        c.pos += 1u64
+        if ch == q {
+            return try { .Some(out.to_str()?) } catch { std.Malformed { .. } => .None }
+        }
+        if ch == 92u8 {
+            if c.pos >= c.src.len() { return .None }
+            let nx: u8 = c.src.byte(c.pos)
+            c.pos += 1u64
+            if nx == 110u8 { out.push_byte(10u8) }
+            else if nx == 116u8 { out.push_byte(9u8) }
+            else if nx == 114u8 { out.push_byte(13u8) }
+            else { out.push_byte(nx) }
+        } else {
+            out.push_byte(ch)
+        }
+    }
+    .None
+}
+
+priv fn sc_unquoted(mut c: SnbtCur) -> str {
+    let start: u64 = c.pos
+    while c.pos < c.src.len() {
+        let ch: u8 = c.src.byte(c.pos)
+        let ok: bool = (ch >= 48u8 && ch <= 57u8) || (ch >= 65u8 && ch <= 90u8) || (ch >= 97u8 && ch <= 122u8)
+            || ch == 95u8 || ch == 45u8 || ch == 46u8 || ch == 43u8
+        if !ok { break }
+        c.pos += 1u64
+    }
+    c.src[start..c.pos].clone()
+}
+
+priv fn sc_scalar(tok: str) -> NbtTag {
+    if tok == "true" { return .Byte { v: 1i8 } }
+    if tok == "false" { return .Byte { v: 0i8 } }
+    let n: u64 = tok.len()
+    if n >= 2u64 {
+        let last: u8 = tok.byte(n - 1u64)
+        let body: str = tok[0u64..(n - 1u64)].clone()
+        if last == 98u8 || last == 66u8 {
+            let r: Option<i64> = try { .Some(std.num.parse_i64(body)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+            if r is .Some(v) { if v >= -128i64 && v <= 127i64 { return .Byte { v: v.to_i8() } } }
+        } else if last == 115u8 || last == 83u8 {
+            let r: Option<i64> = try { .Some(std.num.parse_i64(body)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+            if r is .Some(v) { if v >= -32768i64 && v <= 32767i64 { return .Short { v: v.to_i16() } } }
+        } else if last == 108u8 || last == 76u8 {
+            let r: Option<i64> = try { .Some(std.num.parse_i64(body)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+            if r is .Some(v) { return .Long { v: v } }
+        } else if last == 102u8 || last == 70u8 {
+            let r: Option<f64> = try { .Some(std.num.parse_f64(body)?) } catch { std.Malformed { .. } => .None }
+            if r is .Some(v) { return .Float { v: v.to_f32() } }
+        } else if last == 100u8 || last == 68u8 {
+            let r: Option<f64> = try { .Some(std.num.parse_f64(body)?) } catch { std.Malformed { .. } => .None }
+            if r is .Some(v) { return .Double { v: v } }
+        }
+    }
+    if !tok.contains(".") && !tok.contains("e") && !tok.contains("E") {
+        let ri: Option<i64> = try { .Some(std.num.parse_i64(tok)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+        if ri is .Some(v) {
+            if v >= -2147483648i64 && v <= 2147483647i64 { return .Int { v: v.to_i32() } }
+            return .Long { v: v }
+        }
+    }
+    let rf: Option<f64> = try { .Some(std.num.parse_f64(tok)?) } catch { std.Malformed { .. } => .None }
+    if rf is .Some(v) {
+        if tok.len() > 0u64 {
+            let c0: u8 = tok.byte(0u64)
+            if (c0 >= 48u8 && c0 <= 57u8) || c0 == 45u8 || c0 == 43u8 || c0 == 46u8 {
+                return .Double { v: v }
+            }
+        }
+    }
+    .Str { v: tok.clone() }
+}
+
+priv fn sc_parse(mut c: SnbtCur, depth: u32) -> Option<NbtTag> {
+    if depth > NBT_MAX_DEPTH { return .None }
+    c.nodes += 1u32
+    if c.nodes > NBT_MAX_NODES { return .None }
+    sc_ws(mut c)
+    if c.pos >= c.src.len() { return .None }
+    let ch: u8 = c.src.byte(c.pos)
+    if ch == 123u8 {
+        c.pos += 1u64
+        let out: NbtTag = .Compound { entries: Vec.new<NbtEntry>() }
+        sc_ws(mut c)
+        if c.pos < c.src.len() && c.src.byte(c.pos) == 125u8 {
+            c.pos += 1u64
+            return .Some(out)
+        }
+        while c.pos < c.src.len() {
+            sc_ws(mut c)
+            if c.pos >= c.src.len() { return .None }
+            let kc: u8 = c.src.byte(c.pos)
+            let key: str = if kc == 34u8 || kc == 39u8 {
+                let .Some(ks) = sc_quoted(mut c) else { return .None }
+                ks
+            } else {
+                let ks: str = sc_unquoted(mut c)
+                if ks.is_empty() { return .None }
+                ks
+            }
+            sc_ws(mut c)
+            if c.pos >= c.src.len() || c.src.byte(c.pos) != 58u8 { return .None }
+            c.pos += 1u64
+            let .Some(val) = sc_parse(mut c, depth + 1u32) else { return .None }
+            out = nbt_with(out, key, move val)
+            sc_ws(mut c)
+            if c.pos >= c.src.len() { return .None }
+            let sep: u8 = c.src.byte(c.pos)
+            if sep == 44u8 {
+                c.pos += 1u64
+                sc_ws(mut c)
+                if c.pos < c.src.len() && c.src.byte(c.pos) == 125u8 {
+                    c.pos += 1u64
+                    return .Some(out)
+                }
+            } else if sep == 125u8 {
+                c.pos += 1u64
+                return .Some(out)
+            } else {
+                return .None
+            }
+        }
+        return .None
+    }
+    if ch == 91u8 {
+        if c.pos + 2u64 < c.src.len() && c.src.byte(c.pos + 2u64) == 59u8 {
+            let tk: u8 = c.src.byte(c.pos + 1u64)
+            if tk == 66u8 || tk == 73u8 || tk == 76u8 {
+                c.pos += 3u64
+                let ba: Vec<i8> = Vec.new<i8>()
+                let ia: Vec<i32> = Vec.new<i32>()
+                let la: Vec<i64> = Vec.new<i64>()
+                sc_ws(mut c)
+                while c.pos < c.src.len() && c.src.byte(c.pos) != 93u8 {
+                    let .Some(el) = sc_parse(mut c, depth + 1u32) else { return .None }
+                    let iv: i64 = match el {
+                        .Byte { v } => v.to_i64(),
+                        .Short { v } => v.to_i64(),
+                        .Int { v } => v.to_i64(),
+                        .Long { v } => v,
+                        _ => return .None,
+                    }
+                    if tk == 66u8 {
+                        if iv < -128i64 || iv > 127i64 { return .None }
+                        ba.push(iv.to_i8())
+                    } else if tk == 73u8 {
+                        if iv < -2147483648i64 || iv > 2147483647i64 { return .None }
+                        ia.push(iv.to_i32())
+                    } else {
+                        la.push(iv)
+                    }
+                    sc_ws(mut c)
+                    if c.pos < c.src.len() && c.src.byte(c.pos) == 44u8 {
+                        c.pos += 1u64
+                        sc_ws(mut c)
+                    } else { break }
+                }
+                if c.pos >= c.src.len() || c.src.byte(c.pos) != 93u8 { return .None }
+                c.pos += 1u64
+                if tk == 66u8 { return .Some(.ByteArray { items: move ba }) }
+                if tk == 73u8 { return .Some(.IntArray { items: move ia }) }
+                return .Some(.LongArray { items: move la })
+            }
+        }
+        c.pos += 1u64
+        let items: Vec<NbtTag> = Vec.new<NbtTag>()
+        sc_ws(mut c)
+        while c.pos < c.src.len() && c.src.byte(c.pos) != 93u8 {
+            let .Some(el) = sc_parse(mut c, depth + 1u32) else { return .None }
+            items.push(move el)
+            sc_ws(mut c)
+            if c.pos < c.src.len() && c.src.byte(c.pos) == 44u8 {
+                c.pos += 1u64
+                sc_ws(mut c)
+            } else { break }
+        }
+        if c.pos >= c.src.len() || c.src.byte(c.pos) != 93u8 { return .None }
+        c.pos += 1u64
+        return .Some(.List { items: move items })
+    }
+    if ch == 34u8 || ch == 39u8 {
+        let .Some(s) = sc_quoted(mut c) else { return .None }
+        return .Some(.Str { v: move s })
+    }
+    let tok: str = sc_unquoted(mut c)
+    if tok.is_empty() { return .None }
+    .Some(sc_scalar(tok))
+}
+
+/// Parses an SNBT string into an `NbtTag` (empty/whitespace -> `.Some(.End)`).
+pub fn nbt_parse_snbt(src: str) -> Option<NbtTag> {
+    let t: str = src.trim()
+    if t.is_empty() { return .Some(.End) }
+    if t.len() > 65536u64 { return .None }
+    let c: SnbtCur = SnbtCur { src: move t, pos: 0u64, nodes: 0u32 }
+    let .Some(tag) = sc_parse(mut c, 0u32) else { return .None }
+    sc_ws(mut c)
+    if c.pos != c.src.len() { return .None }
+    .Some(tag)
+}
+
+// --- Binary NBT Decoder (big-endian, for MCP1 component payloads) ---
+
+priv fn bn_u16(src: [u8], mut off: u64) -> Option<u16> {
+    if off + 2u64 > src.len() { return .None }
+    let v: u16 = (src[off].to_u16() << 8u16) | src[off + 1u64].to_u16()
+    off += 2u64
+    .Some(v)
+}
+
+priv fn bn_u32(src: [u8], mut off: u64) -> Option<u32> {
+    if off + 4u64 > src.len() { return .None }
+    let v: u32 = (src[off].to_u32() << 24u32) | (src[off + 1u64].to_u32() << 16u32)
+        | (src[off + 2u64].to_u32() << 8u32) | src[off + 3u64].to_u32()
+    off += 4u64
+    .Some(v)
+}
+
+priv fn bn_u64(src: [u8], mut off: u64) -> Option<u64> {
+    let .Some(hi) = bn_u32(src, mut off) else { return .None }
+    let .Some(lo) = bn_u32(src, mut off) else { return .None }
+    .Some((hi.to_u64() << 32u64) | lo.to_u64())
+}
+
+priv fn bn_i8(u: u8) -> i8 {
+    if u >= 128u8 { (u.to_i32() - 256i32).to_i8() } else { u.to_i8() }
+}
+
+priv fn bn_i16(u: u16) -> i16 {
+    if u >= 32768u16 { (u.to_i32() - 65536i32).to_i16() } else { u.to_i16() }
+}
+
+priv fn bn_i32(u: u32) -> i32 {
+    if u >= 0x8000_0000u32 { (u.to_i64() - 4_294_967_296i64).to_i32() } else { u.to_i32() }
+}
+
+priv fn bn_i64(u: u64) -> i64 {
+    let tmp: [u8; 8] = [0u8; 8]
+    wire.put_u64_le(mut tmp, 0u64, u)
+    wire.get_i64_le(tmp, 0u64)
+}
+
+priv fn bn_str(src: [u8], mut off: u64) -> Option<str> {
+    let .Some(len) = bn_u16(src, mut off) else { return .None }
+    let n: u64 = len.to_u64()
+    if off + n > src.len() { return .None }
+    let s: Option<str> = try { .Some(std.text.from_utf8_slice(src[off..(off + n)])?) } catch { std.Malformed { .. } => .None }
+    off += n
+    s
+}
+
+priv fn bn_payload(src: [u8], mut off: u64, kind: u8, depth: u32, mut nodes: u32) -> Option<NbtTag> {
+    if depth > NBT_MAX_DEPTH { return .None }
+    nodes += 1u32
+    if nodes > NBT_MAX_NODES { return .None }
+    if kind == NBT_END { return .Some(.End) }
+    if kind == NBT_BYTE {
+        if off >= src.len() { return .None }
+        let b: u8 = src[off]
+        off += 1u64
+        return .Some(.Byte { v: bn_i8(b) })
+    }
+    if kind == NBT_SHORT {
+        let .Some(u) = bn_u16(src, mut off) else { return .None }
+        return .Some(.Short { v: bn_i16(u) })
+    }
+    if kind == NBT_INT {
+        let .Some(u) = bn_u32(src, mut off) else { return .None }
+        return .Some(.Int { v: bn_i32(u) })
+    }
+    if kind == NBT_LONG {
+        let .Some(u) = bn_u64(src, mut off) else { return .None }
+        return .Some(.Long { v: bn_i64(u) })
+    }
+    if kind == NBT_FLOAT {
+        let .Some(u) = bn_u32(src, mut off) else { return .None }
+        let tmp: [u8; 4] = [0u8; 4]
+        wire.put_u32_le(mut tmp, 0u64, u)
+        return .Some(.Float { v: wire.get_f32_le(tmp, 0u64) })
+    }
+    if kind == NBT_DOUBLE {
+        let .Some(u) = bn_u64(src, mut off) else { return .None }
+        let tmp: [u8; 8] = [0u8; 8]
+        wire.put_u64_le(mut tmp, 0u64, u)
+        return .Some(.Double { v: wire.get_f64_le(tmp, 0u64) })
+    }
+    if kind == NBT_STRING {
+        let .Some(s) = bn_str(src, mut off) else { return .None }
+        return .Some(.Str { v: move s })
+    }
+    if kind == NBT_BYTE_ARRAY {
+        let .Some(lu) = bn_u32(src, mut off) else { return .None }
+        let ln: i32 = bn_i32(lu)
+        if ln < 0i32 || ln > 4096i32 || off + ln.to_u64() > src.len() { return .None }
+        let out: Vec<i8> = Vec.with_capacity<i8>(ln.to_u64())
+        let i: u64 = 0u64
+        while i < ln.to_u64() { out.push(bn_i8(src[off + i])); i += 1u64 }
+        off += ln.to_u64()
+        return .Some(.ByteArray { items: move out })
+    }
+    if kind == NBT_INT_ARRAY {
+        let .Some(lu) = bn_u32(src, mut off) else { return .None }
+        let ln: i32 = bn_i32(lu)
+        if ln < 0i32 || ln > 4096i32 { return .None }
+        let out: Vec<i32> = Vec.with_capacity<i32>(ln.to_u64())
+        let i: i32 = 0i32
+        while i < ln {
+            let .Some(u) = bn_u32(src, mut off) else { return .None }
+            out.push(bn_i32(u))
+            i += 1i32
+        }
+        return .Some(.IntArray { items: move out })
+    }
+    if kind == NBT_LONG_ARRAY {
+        let .Some(lu) = bn_u32(src, mut off) else { return .None }
+        let ln: i32 = bn_i32(lu)
+        if ln < 0i32 || ln > 4096i32 { return .None }
+        let out: Vec<i64> = Vec.with_capacity<i64>(ln.to_u64())
+        let i: i32 = 0i32
+        while i < ln {
+            let .Some(u) = bn_u64(src, mut off) else { return .None }
+            out.push(bn_i64(u))
+            i += 1i32
+        }
+        return .Some(.LongArray { items: move out })
+    }
+    if kind == NBT_LIST {
+        if off >= src.len() { return .None }
+        let ek: u8 = src[off]
+        off += 1u64
+        let .Some(lu) = bn_u32(src, mut off) else { return .None }
+        let ln: i32 = bn_i32(lu)
+        if ln < 0i32 || ln > 2048i32 { return .None }
+        let out: Vec<NbtTag> = Vec.with_capacity<NbtTag>(ln.to_u64())
+        let i: i32 = 0i32
+        while i < ln {
+            let .Some(el) = bn_payload(src, mut off, ek, depth + 1u32, mut nodes) else { return .None }
+            out.push(move el)
+            i += 1i32
+        }
+        return .Some(.List { items: move out })
+    }
+    if kind == NBT_COMPOUND {
+        let entries: Vec<NbtEntry> = Vec.new<NbtEntry>()
+        while off < src.len() {
+            let ek: u8 = src[off]
+            off += 1u64
+            if ek == NBT_END { return .Some(.Compound { entries: move entries }) }
+            let .Some(k) = bn_str(src, mut off) else { return .None }
+            let .Some(v) = bn_payload(src, mut off, ek, depth + 1u32, mut nodes) else { return .None }
+            entries.push(NbtEntry { key: move k, val: move v })
+        }
+        return .None
+    }
+    .None
+}
+
+/// Decodes a canonical `MCP1` `encodeCanonicalAnyTag` binary NBT blob (with or without empty root name).
+pub fn nbt_decode_any_bin(src: [u8]) -> Option<NbtTag> {
+    if src.is_empty() { return .None }
+    let kind: u8 = src[0u64]
+    let off: u64 = 1u64
+    let nodes: u32 = 0u32
+    if kind == NBT_COMPOUND && src.len() >= 3u64 && src[1u64] == 0u8 && src[2u64] == 0u8 {
+        off = 3u64
+    }
+    bn_payload(src, mut off, kind, 0u32, mut nodes)
+}
+
+// --- Step-bounded NbtPath evaluator (JSONPath-like, matching CyclopsMC NbtPath) ---
+// Supports: `$`, `.key`, `."key"`, `.*`, `..key`, `..*`, `[i]`, `[*]`, `[a:b]`, `[a,b]`, `{snbt}` subset filter.
+
+priv fn np_collect_desc(t: NbtTag, key: str, wild: bool, mut out: Vec<NbtTag>, mut steps: u32, depth: u32) {
+    if steps >= NBT_PATH_MAX_STEPS || depth > NBT_MAX_DEPTH || out.len() >= 1024u64 { return }
+    steps += 1u32
+    match t {
+        .Compound { entries } => {
+            let i: u64 = 0u64
+            while i < entries.len() {
+                if wild || entries[i].key == key {
+                    if out.len() < 1024u64 { out.push(nbt_clone(entries[i].val)) }
+                }
+                np_collect_desc(entries[i].val, key, wild, mut out, mut steps, depth + 1u32)
+                i += 1u64
+            }
+        }
+        .List { items } => {
+            let i: u64 = 0u64
+            while i < items.len() {
+                if wild && out.len() < 1024u64 { out.push(nbt_clone(items[i])) }
+                np_collect_desc(items[i], key, wild, mut out, mut steps, depth + 1u32)
+                i += 1u64
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn np_push_children(t: NbtTag, mut out: Vec<NbtTag>) {
+    match t {
+        .Compound { entries } => {
+            let i: u64 = 0u64
+            while i < entries.len() && out.len() < 1024u64 {
+                out.push(nbt_clone(entries[i].val))
+                i += 1u64
+            }
+        }
+        .List { items } => {
+            let i: u64 = 0u64
+            while i < items.len() && out.len() < 1024u64 {
+                out.push(nbt_clone(items[i]))
+                i += 1u64
+            }
+        }
+        .ByteArray { items } => {
+            let i: u64 = 0u64
+            while i < items.len() && out.len() < 1024u64 {
+                out.push(.Byte { v: items[i] })
+                i += 1u64
+            }
+        }
+        .IntArray { items } => {
+            let i: u64 = 0u64
+            while i < items.len() && out.len() < 1024u64 {
+                out.push(.Int { v: items[i] })
+                i += 1u64
+            }
+        }
+        .LongArray { items } => {
+            let i: u64 = 0u64
+            while i < items.len() && out.len() < 1024u64 {
+                out.push(.Long { v: items[i] })
+                i += 1u64
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn np_list_at(t: NbtTag, idx: i64) -> Option<NbtTag> {
+    match t {
+        .List { items } => {
+            let n: i64 = items.len().to_i64()
+            let k: i64 = if idx < 0i64 { n + idx } else { idx }
+            if k >= 0i64 && k < n { .Some(nbt_clone(items[k.to_u64()])) } else { .None }
+        }
+        .ByteArray { items } => {
+            let n: i64 = items.len().to_i64()
+            let k: i64 = if idx < 0i64 { n + idx } else { idx }
+            if k >= 0i64 && k < n { .Some(.Byte { v: items[k.to_u64()] }) } else { .None }
+        }
+        .IntArray { items } => {
+            let n: i64 = items.len().to_i64()
+            let k: i64 = if idx < 0i64 { n + idx } else { idx }
+            if k >= 0i64 && k < n { .Some(.Int { v: items[k.to_u64()] }) } else { .None }
+        }
+        .LongArray { items } => {
+            let n: i64 = items.len().to_i64()
+            let k: i64 = if idx < 0i64 { n + idx } else { idx }
+            if k >= 0i64 && k < n { .Some(.Long { v: items[k.to_u64()] }) } else { .None }
+        }
+        _ => .None,
+    }
+}
+
+priv fn np_list_len(t: NbtTag) -> i64 {
+    match t {
+        .List { items } => items.len().to_i64(),
+        .ByteArray { items } => items.len().to_i64(),
+        .IntArray { items } => items.len().to_i64(),
+        .LongArray { items } => items.len().to_i64(),
+        _ => 0i64,
+    }
+}
+
+/// Evaluates an `NbtPath` expression against `root`, returning all matching tags (or `.None` on syntax error).
+pub fn nbt_path_match_all(path: str, root: NbtTag) -> Option<Vec<NbtTag>> {
+    let p: str = path.trim()
+    if p.is_empty() || p.len() > 512u64 { return .None }
+    let cur: Vec<NbtTag> = Vec.new<NbtTag>()
+    if !(root is .End) { cur.push(nbt_clone(root)) }
+    let pos: u64 = 0u64
+    if p.byte(0u64) == 36u8 { // '$'
+        pos = 1u64
+    }
+    let steps: u32 = 0u32
+    while pos < p.len() {
+        if steps >= NBT_PATH_MAX_STEPS { return .Some(cur) }
+        steps += 1u32
+        let ch: u8 = p.byte(pos)
+        let next: Vec<NbtTag> = Vec.new<NbtTag>()
+        if ch == 46u8 { // '.' or '..'
+            let deep: bool = pos + 1u64 < p.len() && p.byte(pos + 1u64) == 46u8
+            pos += if deep { 2u64 } else { 1u64 }
+            if pos >= p.len() { return .None }
+            if p.byte(pos) == 42u8 { // '*'
+                pos += 1u64
+                let i: u64 = 0u64
+                while i < cur.len() {
+                    if deep { np_collect_desc(cur[i], "", true, mut next, mut steps, 0u32) }
+                    else { np_push_children(cur[i], mut next) }
+                    i += 1u64
+                }
+            } else {
+                let key: str = if p.byte(pos) == 34u8 || p.byte(pos) == 39u8 {
+                    let sc: SnbtCur = SnbtCur { src: p.clone(), pos: pos, nodes: 0u32 }
+                    let .Some(ks) = sc_quoted(mut sc) else { return .None }
+                    pos = sc.pos
+                    ks
+                } else {
+                    let st: u64 = pos
+                    while pos < p.len() {
+                        let c2: u8 = p.byte(pos)
+                        if c2 == 46u8 || c2 == 91u8 || c2 == 123u8 { break }
+                        pos += 1u64
+                    }
+                    if pos == st { return .None }
+                    p[st..pos].clone()
+                }
+                let i: u64 = 0u64
+                while i < cur.len() {
+                    if deep {
+                        np_collect_desc(cur[i], key, false, mut next, mut steps, 0u32)
+                    } else if nbt_get(cur[i], key) is .Some(v) {
+                        if next.len() < 1024u64 { next.push(move v) }
+                    }
+                    i += 1u64
+                }
+            }
+        } else if ch == 91u8 { // '[...]'
+            pos += 1u64
+            let st: u64 = pos
+            while pos < p.len() && p.byte(pos) != 93u8 { pos += 1u64 }
+            if pos >= p.len() { return .None }
+            let inner: str = p[st..pos].clone().trim()
+            pos += 1u64
+            if inner == "*" {
+                let i: u64 = 0u64
+                while i < cur.len() {
+                    np_push_children(cur[i], mut next)
+                    i += 1u64
+                }
+            } else if inner.starts_with("\"") || inner.starts_with("'") {
+                let sc: SnbtCur = SnbtCur { src: inner.clone(), pos: 0u64, nodes: 0u32 }
+                let .Some(ks) = sc_quoted(mut sc) else { return .None }
+                let i: u64 = 0u64
+                while i < cur.len() {
+                    if nbt_get(cur[i], ks) is .Some(v) {
+                        if next.len() < 1024u64 { next.push(move v) }
+                    }
+                    i += 1u64
+                }
+            } else if inner.contains(":") {
+                let parts: Vec<str> = inner.split(":")
+                if parts.len() < 2u64 || parts.len() > 3u64 { return .None }
+                let a_s: str = parts[0u64].trim()
+                let b_s: str = parts[1u64].trim()
+                let st_v: i64 = if parts.len() == 3u64 && !parts[2u64].trim().is_empty() {
+                    try { std.num.parse_i64(parts[2u64].trim())? } catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+                } else { 1i64 }
+                if st_v <= 0i64 { return .None }
+                let i: u64 = 0u64
+                while i < cur.len() {
+                    let ln: i64 = np_list_len(cur[i])
+                    let lo: i64 = if a_s.is_empty() { 0i64 } else {
+                        try { std.num.parse_i64(a_s)? } catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+                    }
+                    let hi: i64 = if b_s.is_empty() { ln } else {
+                        try { std.num.parse_i64(b_s)? } catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+                    }
+                    let lo2: i64 = if lo < 0i64 { if ln + lo < 0i64 { 0i64 } else { ln + lo } } else { lo }
+                    let hi2: i64 = if hi < 0i64 { ln + hi } else if hi > ln { ln } else { hi }
+                    let k: i64 = lo2
+                    while k < hi2 && next.len() < 1024u64 && steps < NBT_PATH_MAX_STEPS {
+                        steps += 1u32
+                        if np_list_at(cur[i], k) is .Some(v) { next.push(move v) }
+                        k += st_v
+                    }
+                    i += 1u64
+                }
+            } else {
+                let parts: Vec<str> = inner.split(",")
+                let pi: u64 = 0u64
+                while pi < parts.len() {
+                    let idx: i64 = try { std.num.parse_i64(parts[pi].trim())? } catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+                    let i: u64 = 0u64
+                    while i < cur.len() {
+                        if np_list_at(cur[i], idx) is .Some(v) {
+                            if next.len() < 1024u64 { next.push(move v) }
+                        }
+                        i += 1u64
+                    }
+                    pi += 1u64
+                }
+            }
+        } else if ch == 123u8 { // '{...}' compound subset filter
+            let sc: SnbtCur = SnbtCur { src: p.clone(), pos: pos, nodes: 0u32 }
+            let .Some(flt) = sc_parse(mut sc, 0u32) else { return .None }
+            pos = sc.pos
+            let i: u64 = 0u64
+            while i < cur.len() {
+                if nbt_is_subset(flt, cur[i]) { next.push(nbt_clone(cur[i])) }
+                i += 1u64
+            }
+        } else {
+            // Bare leading key (e.g. "foo.bar")
+            let st: u64 = pos
+            while pos < p.len() {
+                let c2: u8 = p.byte(pos)
+                if c2 == 46u8 || c2 == 91u8 || c2 == 123u8 { break }
+                pos += 1u64
+            }
+            if pos == st { return .None }
+            let key: str = p[st..pos].clone()
+            let i: u64 = 0u64
+            while i < cur.len() {
+                if nbt_get(cur[i], key) is .Some(v) { next.push(move v) }
+                i += 1u64
+            }
+        }
+        cur = move next
+    }
+    .Some(cur)
+}

@@ -1,0 +1,2605 @@
+namespace integrateddynamics
+
+// Bounded-fuel, bounded-depth, cycle-detecting functional evaluator for all
+// 293 upstream Integrated Dynamics operators, lazy lists, curried/higher-order
+// operators, and network variable/proxy/delay/aspect graphs.
+//
+// Zero silent fallbacks: the 21 operators awaiting pending Marrow core
+// primitives return `EvalError.BlockedOnCore { gap, detail }`.
+
+/// Evaluation fuel, depth, list-size, and cycle-detection state for one pass.
+pub struct EvalBudget {
+    /// Steps consumed so far.
+    pub steps: u32
+    /// Hard step limit.
+    pub max_steps: u32
+    /// Current recursion depth.
+    pub depth: u32
+    /// Hard recursion depth limit.
+    pub max_depth: u32
+    /// Maximum materialized list length.
+    pub max_list: u32
+    /// Whether `GENERAL_DECODE` is allowed.
+    pub allow_decode: bool
+    /// Max encoded value byte length.
+    pub max_enc_len: u32
+    /// Max encoded value nesting depth.
+    pub max_enc_depth: u32
+    /// Active variable IDs on the call stack (cycle detection; bit 31 = proxy, bit 30 = delay).
+    pub visiting: Vec<u32>
+}
+
+/// Creates a fresh `EvalBudget` from `IdConfig`.
+pub fn EvalBudget.from_cfg(cfg: IdConfig) -> EvalBudget {
+    EvalBudget {
+        steps: 0u32,
+        max_steps: cfg.max_eval_steps,
+        depth: 0u32,
+        max_depth: cfg.max_eval_depth,
+        max_list: cfg.max_list_len,
+        allow_decode: cfg.value_decoding_enabled,
+        max_enc_len: cfg.value_encoding_max_len,
+        max_enc_depth: cfg.value_encoding_max_depth,
+        visiting: Vec.new<u32>(),
+    }
+}
+
+/// Consumes 1 fuel step, returning `false` when exhausted.
+@budget(max_heap_allocs: 0)
+pub fn EvalBudget.tick(mut b: EvalBudget) -> bool {
+    if b.steps >= b.max_steps { return false }
+    b.steps += 1u32
+    true
+}
+
+/// Zero-allocation fast-path evaluator for primitive binary integer/boolean ops (steady-state hot path).
+@budget(max_heap_allocs: 0)
+pub fn eval_fast_i32_cmp(op_id: u16, a: i32, b: i32) -> Option<bool> {
+    if op_id == OP_RELATIONAL_EQUALS { return .Some(a == b) }
+    if op_id == OP_RELATIONAL_NOTEQUALS { return .Some(a != b) }
+    if op_id == OP_RELATIONAL_GT { return .Some(a > b) }
+    if op_id == OP_RELATIONAL_LT { return .Some(a < b) }
+    if op_id == OP_RELATIONAL_GE { return .Some(a >= b) }
+    if op_id == OP_RELATIONAL_LE { return .Some(a <= b) }
+    .None
+}
+
+/// Zero-allocation fast-path evaluator for wrapping `i32` arithmetic.
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+pub fn eval_fast_i32_arith(op_id: u16, a: i32, b: i32) -> Option<i32> {
+    if op_id == OP_ARITHMETIC_ADDITION { return .Some(a + b) }
+    if op_id == OP_ARITHMETIC_SUBTRACTION { return .Some(a - b) }
+    if op_id == OP_ARITHMETIC_MULTIPLICATION { return .Some(a * b) }
+    if op_id == OP_ARITHMETIC_DIVISION {
+        if b == 0i32 { return .None }
+        if a == std.i32.MIN && b == -1i32 { return .Some(std.i32.MIN) }
+        return .Some(a / b)
+    }
+    if op_id == OP_ARITHMETIC_MODULUS {
+        if b == 0i32 { return .None }
+        if a == std.i32.MIN && b == -1i32 { return .Some(0i32) }
+        return .Some(a % b)
+    }
+    if op_id == OP_ARITHMETIC_MAXIMUM { return .Some(if a >= b { a } else { b }) }
+    if op_id == OP_ARITHMETIC_MINIMUM { return .Some(if a <= b { a } else { b }) }
+    .None
+}
+
+/// Pure evaluation environment (used by unit tests and pure operator dispatch).
+pub struct PureEnv {
+    /// Operator catalog (293 entries).
+    pub ops: Vec<OpMeta>
+    /// Variable ID -> `VarFacade` map.
+    pub vars: Map<u32, VarFacade>
+    /// Proxy ID -> inner `VarFacade` map.
+    pub proxies: Map<u32, VarFacade>
+    /// Delay ID -> history list.
+    pub delays: Map<u32, Vec<IdValue>>
+    /// Precomputed ID catalog.
+    pub ids: IdCatalog
+    /// Optional registry cache (may be empty in pure tests).
+    pub reg: RegistryCache
+}
+
+/// Creates a new `PureEnv`.
+pub fn PureEnv.new() -> PureEnv {
+    PureEnv {
+        ops: build_op_catalog(),
+        vars: Map.new<u32, VarFacade>(),
+        proxies: Map.new<u32, VarFacade>(),
+        delays: Map.new<u32, Vec<IdValue>>(),
+        ids: IdCatalog.new(),
+        reg: RegistryCache.new(),
+    }
+}
+
+// --- Math helpers (pure Blood, no libc/ffi) ---
+
+@budget(max_heap_allocs: 0)
+priv fn f64_abs(x: f64) -> f64 { if x < 0.0f64 { 0.0f64 - x } else { x } }
+
+@budget(max_heap_allocs: 0)
+priv fn f64_is_finite(x: f64) -> bool {
+    x == x && (x - x) == 0.0f64
+}
+
+@budget(max_heap_allocs: 0)
+priv fn f64_floor(x: f64) -> f64 {
+    if !f64_is_finite(x) || x >= 4_503_599_627_370_496.0f64 || x <= -4_503_599_627_370_496.0f64 { return x }
+    let t: i64 = x.to_i64()
+    let tf: f64 = t.to_f64()
+    if tf > x { tf - 1.0f64 } else { tf }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn f64_ceil(x: f64) -> f64 {
+    if !f64_is_finite(x) || x >= 4_503_599_627_370_496.0f64 || x <= -4_503_599_627_370_496.0f64 { return x }
+    let t: i64 = x.to_i64()
+    let tf: f64 = t.to_f64()
+    if tf < x { tf + 1.0f64 } else { tf }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn f64_round_i32(x: f64) -> i32 {
+    if x != x { return 0i32 }
+    let r: f64 = f64_floor(x + 0.5f64)
+    if r <= -2147483648.0f64 { std.i32.MIN }
+    else if r >= 2147483647.0f64 { std.i32.MAX }
+    else { r.to_i32() }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn f64_clamp_i32(x: f64) -> i32 {
+    if x != x { return 0i32 }
+    if x <= -2147483648.0f64 { std.i32.MIN }
+    else if x >= 2147483647.0f64 { std.i32.MAX }
+    else { x.to_i32() }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn f64_clamp_i64(x: f64) -> i64 {
+    if x != x { return 0i64 }
+    if x <= -9223372036854775808.0f64 { std.i64.MIN }
+    else if x >= 9223372036854774784.0f64 { std.i64.MAX }
+    else { x.to_i64() }
+}
+
+/// Pure Newton-Raphson square root for `f64` (returns `NaN` for `x < 0`).
+@budget(max_heap_allocs: 0)
+pub fn f64_sqrt(x: f64) -> f64 {
+    if x < 0.0f64 { return 0.0f64 / 0.0f64 }
+    if x == 0.0f64 || !f64_is_finite(x) { return x }
+    // Scale into [0.5, 2.0] for fast, accurate convergence.
+    let s: f64 = x
+    let scale: f64 = 1.0f64
+    let guard: u32 = 0u32
+    while s > 4.0f64 && guard < 600u32 { s = s * 0.25f64; scale = scale * 2.0f64; guard += 1u32 }
+    while s < 0.25f64 && guard < 600u32 { s = s * 4.0f64; scale = scale * 0.5f64; guard += 1u32 }
+    let g: f64 = 0.5f64 * (s + 1.0f64)
+    let i: u32 = 0u32
+    while i < 12u32 {
+        g = 0.5f64 * (g + s / g)
+        i += 1u32
+    }
+    g * scale
+}
+
+@budget(max_heap_allocs: 0)
+priv fn f64_ln(x: f64) -> f64 {
+    if x <= 0.0f64 { return 0.0f64 / 0.0f64 }
+    let m: f64 = x
+    let k: i32 = 0i32
+    while m >= 2.0f64 && k < 1024i32 { m = m * 0.5f64; k += 1i32 }
+    while m < 0.5f64 && k > -1024i32 { m = m * 2.0f64; k -= 1i32 }
+    let y: f64 = (m - 1.0f64) / (m + 1.0f64)
+    let y2: f64 = y * y
+    let term: f64 = y
+    let sum: f64 = 0.0f64
+    let n: i32 = 1i32
+    while n <= 39i32 {
+        sum = sum + term / n.to_f64()
+        term = term * y2
+        n += 2i32
+    }
+    2.0f64 * sum + k.to_f64() * 0.6931471805599453f64
+}
+
+@budget(max_heap_allocs: 0)
+priv fn f64_exp(x: f64) -> f64 {
+    if x > 709.0f64 { return 1.0f64 / 0.0f64 }
+    if x < -745.0f64 { return 0.0f64 }
+    let ln2: f64 = 0.6931471805599453f64
+    let k: i32 = f64_round_i32(x / ln2)
+    let r: f64 = x - k.to_f64() * ln2
+    let term: f64 = 1.0f64
+    let sum: f64 = 1.0f64
+    let n: i32 = 1i32
+    while n <= 24i32 {
+        term = term * r / n.to_f64()
+        sum = sum + term
+        n += 1i32
+    }
+    let ki: i32 = k
+    while ki > 0i32 { sum = sum * 2.0f64; ki -= 1i32 }
+    while ki < 0i32 { sum = sum * 0.5f64; ki += 1i32 }
+    sum
+}
+
+/// Pure `pow(base, exp)` with exact integer-exponent fast path.
+@budget(max_heap_allocs: 0)
+pub fn f64_pow(base: f64, exp: f64) -> f64 {
+    if exp == 0.0f64 { return 1.0f64 }
+    if base == 1.0f64 { return 1.0f64 }
+    if !f64_is_finite(base) || !f64_is_finite(exp) { return 0.0f64 / 0.0f64 }
+    let ef: f64 = f64_floor(exp)
+    if ef == exp && f64_abs(exp) <= 1_000_000.0f64 {
+        let neg: bool = exp < 0.0f64
+        let n: u64 = (if neg { 0.0f64 - exp } else { exp }).to_u64()
+        let res: f64 = 1.0f64
+        let b: f64 = base
+        while n > 0u64 {
+            if (n & 1u64) != 0u64 { res = res * b }
+            n = n >> 1u64
+            if n > 0u64 { b = b * b }
+        }
+        return if neg { 1.0f64 / res } else { res }
+    }
+    if base < 0.0f64 { return 0.0f64 / 0.0f64 }
+    if base == 0.0f64 { return if exp > 0.0f64 { 0.0f64 } else { 1.0f64 / 0.0f64 } }
+    f64_exp(exp * f64_ln(base))
+}
+
+@budget(max_heap_allocs: 0)
+priv fn i32_to_u32_bits(x: i32) -> u32 {
+    let tmp: [u8; 4] = [0u8; 4]
+    wire.put_i32_le(mut tmp, 0u64, x)
+    wire.get_u32_le(tmp, 0u64)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn u32_to_i32_bits(x: u32) -> i32 {
+    let tmp: [u8; 4] = [0u8; 4]
+    wire.put_u32_le(mut tmp, 0u64, x)
+    wire.get_i32_le(tmp, 0u64)
+}
+
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn i64_arith(op: u16, a: i64, b: i64) -> Option<i64> {
+    if op == OP_ARITHMETIC_ADDITION { return .Some(a + b) }
+    if op == OP_ARITHMETIC_SUBTRACTION { return .Some(a - b) }
+    if op == OP_ARITHMETIC_MULTIPLICATION { return .Some(a * b) }
+    if op == OP_ARITHMETIC_DIVISION {
+        if b == 0i64 { return .None }
+        if a == std.i64.MIN && b == -1i64 { return .Some(std.i64.MIN) }
+        return .Some(a / b)
+    }
+    if op == OP_ARITHMETIC_MODULUS {
+        if b == 0i64 { return .None }
+        if a == std.i64.MIN && b == -1i64 { return .Some(0i64) }
+        return .Some(a % b)
+    }
+    if op == OP_ARITHMETIC_MAXIMUM { return .Some(if a >= b { a } else { b }) }
+    if op == OP_ARITHMETIC_MINIMUM { return .Some(if a <= b { a } else { b }) }
+    .None
+}
+
+// --- Typed argument extractors ---
+
+priv fn as_bool(v: IdValue) -> Result<bool, EvalError> {
+    if v is .Bool { v: x } { .Ok(x) } else { .Err(.TypeError { msg: "expected Boolean" }) }
+}
+priv fn as_i32(v: IdValue) -> Result<i32, EvalError> {
+    if v is .Int { v: x } { .Ok(x) } else { .Err(.TypeError { msg: "expected Integer" }) }
+}
+priv fn as_i64(v: IdValue) -> Result<i64, EvalError> {
+    match v {
+        .Long { v: x } => .Ok(x),
+        .Int { v: x } => .Ok(x.to_i64()),
+        _ => .Err(.TypeError { msg: "expected Long" }),
+    }
+}
+priv fn as_f64(v: IdValue) -> Result<f64, EvalError> {
+    match v {
+        .Double { v: x } => .Ok(x),
+        .Int { v: x } => .Ok(x.to_f64()),
+        .Long { v: x } => .Ok(x.to_f64()),
+        _ => .Err(.TypeError { msg: "expected Number" }),
+    }
+}
+priv fn as_str(v: IdValue) -> Result<str, EvalError> {
+    if v is .Str { v: x } { .Ok(x.clone()) } else { .Err(.TypeError { msg: "expected String" }) }
+}
+priv fn as_nbt(v: IdValue) -> Result<NbtTag, EvalError> {
+    if v is .Nbt { v: x } { .Ok(nbt_clone(x)) } else { .Err(.TypeError { msg: "expected NBT" }) }
+}
+priv fn as_op(v: IdValue) -> Result<OpVal, EvalError> {
+    if v is .Op { v: x } { .Ok(op_clone(x)) } else { .Err(.TypeError { msg: "expected Operator" }) }
+}
+priv fn as_list(v: IdValue) -> Result<IdList, EvalError> {
+    if v is .List { v: x } { .Ok(list_clone(x)) } else { .Err(.TypeError { msg: "expected List" }) }
+}
+priv fn as_item(v: IdValue) -> Result<IdStack, EvalError> {
+    if v is .Item { stack } { .Ok(stack) } else { .Err(.TypeError { msg: "expected Item" }) }
+}
+priv fn as_fluid(v: IdValue) -> Result<FluidStack, EvalError> {
+    if v is .Fluid { stack } { .Ok(stack) } else { .Err(.TypeError { msg: "expected Fluid" }) }
+}
+priv fn as_block(v: IdValue) -> Result<str, EvalError> {
+    if v is .Block { state_name } { .Ok(state_name.clone()) } else { .Err(.TypeError { msg: "expected Block" }) }
+}
+priv fn as_entity(v: IdValue) -> Result<u64, EvalError> {
+    if v is .Entity { entity_id, .. } { .Ok(entity_id) } else { .Err(.TypeError { msg: "expected Entity" }) }
+}
+priv fn as_ing(v: IdValue) -> Result<IngredientsVal, EvalError> {
+    if v is .Ingredients { v: x } { .Ok(ing_clone(x)) } else { .Err(.TypeError { msg: "expected Ingredients" }) }
+}
+priv fn as_recipe(v: IdValue) -> Result<RecipeVal, EvalError> {
+    if v is .Recipe { v: x } { .Ok(recipe_clone(x)) } else { .Err(.TypeError { msg: "expected Recipe" }) }
+}
+
+priv fn block_base_id(state_name: str) -> str {
+    let p: Option<u64> = try { .Some(state_name.find("[")?) } catch { NotFound { .. } => .None }
+    match p {
+        .Some(i) => state_name[0u64..i].clone(),
+        .None => state_name.clone(),
+    }
+}
+
+priv fn block_props_to_nbt(state_name: str) -> NbtTag {
+    let out: NbtTag = .Compound { entries: Vec.new<NbtEntry>() }
+    let p0: Option<u64> = try { .Some(state_name.find("[")?) } catch { NotFound { .. } => .None }
+    let .Some(i0) = p0 else { return out }
+    if !state_name.ends_with("]") || state_name.len() <= i0 + 2u64 { return out }
+    let inner: str = state_name[(i0 + 1u64)..(state_name.len() - 1u64)].clone()
+    let pairs: Vec<str> = inner.split(",")
+    let i: u64 = 0u64
+    while i < pairs.len() {
+        let kv: Vec<str> = pairs[i].split("=")
+        if kv.len() == 2u64 {
+            out = nbt_with(out, kv[0u64].trim(), .Str { v: kv[1u64].trim() })
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn block_with_props(state_name: str, props: NbtTag) -> str {
+    if state_name.is_empty() { return "" }
+    let base: str = block_base_id(state_name)
+    let cur: NbtTag = block_props_to_nbt(state_name)
+    if props is .Compound { entries } {
+        let i: u64 = 0u64
+        while i < entries.len() {
+            let vs: str = match entries[i].val {
+                .Str { v } => v.clone(),
+                .Byte { v } => if v != 0i8 { "true" } else { "false" },
+                .Int { v } => "${v}",
+                .Short { v } => "${v}",
+                .Long { v } => "${v}",
+                _ => nbt_to_snbt(entries[i].val),
+            }
+            cur = nbt_with(cur, entries[i].key, .Str { v: move vs })
+            i += 1u64
+        }
+    }
+    if cur is .Compound { entries } {
+        if entries.is_empty() { return base }
+        let b: std.bytes.Bytes = std.bytes.Bytes.new()
+        b.push_str(base)
+        b.push_byte(91u8)
+        let i: u64 = 0u64
+        while i < entries.len() {
+            if i > 0u64 { b.push_byte(44u8) }
+            b.push_str(entries[i].key)
+            b.push_byte(61u8)
+            if entries[i].val is .Str { v } { b.push_str(v) }
+            i += 1u64
+        }
+        b.push_byte(93u8)
+        return try { b.to_str()? } catch { std.Malformed { .. } => base }
+    }
+    base
+}
+
+priv fn eval_num_bin(op: u16, a: IdValue, b: IdValue) -> Result<IdValue, EvalError> {
+    if a is .Int { v: ai } {
+        if b is .Int { v: bi } {
+            let .Some(r) = eval_fast_i32_arith(op, ai, bi) else { return .Err(.MathError { msg: "division by zero" }) }
+            return .Ok(.Int { v: r })
+        }
+    }
+    let is_dbl: bool = (a is .Double { .. }) || (b is .Double { .. })
+    if is_dbl {
+        let ad: f64 = match as_f64(a) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let bd: f64 = match as_f64(b) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let r: f64 = if op == OP_ARITHMETIC_ADDITION { ad + bd }
+            else if op == OP_ARITHMETIC_SUBTRACTION { ad - bd }
+            else if op == OP_ARITHMETIC_MULTIPLICATION { ad * bd }
+            else if op == OP_ARITHMETIC_DIVISION {
+                if bd == 0.0f64 { return .Err(.MathError { msg: "division by zero" }) }
+                ad / bd
+            }
+            else if op == OP_ARITHMETIC_MODULUS {
+                if bd == 0.0f64 { return .Err(.MathError { msg: "modulo by zero" }) }
+                ad - f64_floor(ad / bd) * bd
+            }
+            else if op == OP_ARITHMETIC_MAXIMUM { if ad >= bd { ad } else { bd } }
+            else { if ad <= bd { ad } else { bd } }
+        return .Ok(.Double { v: r })
+    }
+    let al: i64 = match as_i64(a) { .Ok(x) => x, .Err(e) => return .Err(e) }
+    let bl: i64 = match as_i64(b) { .Ok(x) => x, .Err(e) => return .Err(e) }
+    let .Some(r) = i64_arith(op, al, bl) else { return .Err(.MathError { msg: "division by zero" }) }
+    .Ok(.Long { v: r })
+}
+
+priv fn eval_num_cmp(a: IdValue, b: IdValue) -> Result<i32, EvalError> {
+    if (a is .Double { .. }) || (b is .Double { .. }) {
+        let ad: f64 = match as_f64(a) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let bd: f64 = match as_f64(b) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if ad < bd { return .Ok(-1i32) }
+        if ad > bd { return .Ok(1i32) }
+        return .Ok(0i32)
+    }
+    let al: i64 = match as_i64(a) { .Ok(x) => x, .Err(e) => return .Err(e) }
+    let bl: i64 = match as_i64(b) { .Ok(x) => x, .Err(e) => return .Err(e) }
+    if al < bl { .Ok(-1i32) } else if al > bl { .Ok(1i32) } else { .Ok(0i32) }
+}
+
+priv fn eval_nbt_op(op: u16, args: Vec<IdValue>, mut bud: EvalBudget) -> Result<IdValue, EvalError> {
+    if op == OP_NBT_COMPOUND_SIZE {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Int { v: if t is .Compound { entries } { entries.len().to_i32() } else { 0i32 } })
+    }
+    if op == OP_NBT_COMPOUND_KEYS {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if t is .Compound { entries } {
+            let i: u64 = 0u64
+            while i < entries.len() && out.len() < bud.max_list.to_u64() {
+                out.push(.Str { v: entries[i].key.clone() })
+                i += 1u64
+            }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: move out } })
+    }
+    if op == OP_NBT_COMPOUND_HASKEY {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Bool { v: nbt_get(t, k).is_some() })
+    }
+    if op == OP_NBT_COMPOUND_VALUE_TYPE {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let s: str = match nbt_get(t, k) { .Some(v) => nbt_type_name(v), .None => "" }
+        return .Ok(.Str { v: move s })
+    }
+    if op == OP_NBT_COMPOUND_VALUE_TAG || op == OP_NBT_COMPOUND_VALUE_COMPOUND {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let v: NbtTag = match nbt_get(t, k) { .Some(x) => x, .None => .End }
+        if op == OP_NBT_COMPOUND_VALUE_COMPOUND && !(v is .Compound { .. }) {
+            return .Ok(.Nbt { v: .Compound { entries: Vec.new<NbtEntry>() } })
+        }
+        return .Ok(.Nbt { v: move v })
+    }
+    if op == OP_NBT_COMPOUND_VALUE_BOOLEAN {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let b: bool = match nbt_get(t, k) { .Some(x) => if x is .Byte { v } { v != 0i8 } else { false }, .None => false }
+        return .Ok(.Bool { v: b })
+    }
+    if op == OP_NBT_COMPOUND_VALUE_INTEGER {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let r: i32 = match nbt_get(t, k) {
+            .Some(x) => match x { .Byte { v } => v.to_i32(), .Short { v } => v.to_i32(), .Int { v } => v, _ => 0i32 },
+            .None => 0i32,
+        }
+        return .Ok(.Int { v: r })
+    }
+    if op == OP_NBT_COMPOUND_VALUE_LONG {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let r: i64 = match nbt_get(t, k) {
+            .Some(x) => match x { .Byte { v } => v.to_i64(), .Short { v } => v.to_i64(), .Int { v } => v.to_i64(), .Long { v } => v, _ => 0i64 },
+            .None => 0i64,
+        }
+        return .Ok(.Long { v: r })
+    }
+    if op == OP_NBT_COMPOUND_VALUE_DOUBLE {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let r: f64 = match nbt_get(t, k) {
+            .Some(x) => match x { .Float { v } => v.to_f64(), .Double { v } => v, .Int { v } => v.to_f64(), .Long { v } => v.to_f64(), _ => 0.0f64 },
+            .None => 0.0f64,
+        }
+        return .Ok(.Double { v: r })
+    }
+    if op == OP_NBT_COMPOUND_VALUE_STRING {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let r: str = match nbt_get(t, k) { .Some(x) => if x is .Str { v } { v } else { "" }, .None => "" }
+        return .Ok(.Str { v: move r })
+    }
+    if op == OP_NBT_COMPOUND_VALUE_LIST_TAG || op == OP_NBT_AS_TAG_LIST {
+        let src: NbtTag = if op == OP_NBT_AS_TAG_LIST {
+            match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        } else {
+            let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            match nbt_get(t, k) { .Some(x) => x, .None => .End }
+        }
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if src is .List { items } {
+            let i: u64 = 0u64
+            while i < items.len() && out.len() < bud.max_list.to_u64() { out.push(.Nbt { v: nbt_clone(items[i]) }); i += 1u64 }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_NBT, items: move out } })
+    }
+    if op == OP_NBT_COMPOUND_VALUE_LIST_BYTE || op == OP_NBT_AS_BYTE_LIST {
+        let src: NbtTag = if op == OP_NBT_AS_BYTE_LIST {
+            match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        } else {
+            let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            match nbt_get(t, k) { .Some(x) => x, .None => .End }
+        }
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if src is .ByteArray { items } {
+            let i: u64 = 0u64
+            while i < items.len() && out.len() < bud.max_list.to_u64() { out.push(.Int { v: items[i].to_i32() }); i += 1u64 }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_INTEGER, items: move out } })
+    }
+    if op == OP_NBT_COMPOUND_VALUE_LIST_INT || op == OP_NBT_AS_INT_LIST {
+        let src: NbtTag = if op == OP_NBT_AS_INT_LIST {
+            match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        } else {
+            let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            match nbt_get(t, k) { .Some(x) => x, .None => .End }
+        }
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if src is .IntArray { items } {
+            let i: u64 = 0u64
+            while i < items.len() && out.len() < bud.max_list.to_u64() { out.push(.Int { v: items[i] }); i += 1u64 }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_INTEGER, items: move out } })
+    }
+    if op == OP_NBT_COMPOUND_VALUE_LIST_LONG || op == OP_NBT_AS_LONG_LIST {
+        let src: NbtTag = if op == OP_NBT_AS_LONG_LIST {
+            match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        } else {
+            let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            match nbt_get(t, k) { .Some(x) => x, .None => .End }
+        }
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if src is .LongArray { items } {
+            let i: u64 = 0u64
+            while i < items.len() && out.len() < bud.max_list.to_u64() { out.push(.Long { v: items[i] }); i += 1u64 }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_LONG, items: move out } })
+    }
+    if op == OP_NBT_COMPOUND_WITHOUT {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_without(t, k) })
+    }
+    if op == OP_NBT_COMPOUND_WITH_BOOLEAN {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let v: bool = match as_bool(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_with(t, k, .Byte { v: if v { 1i8 } else { 0i8 } }) })
+    }
+    if op == OP_NBT_COMPOUND_WITH_SHORT {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let v: i32 = match as_i32(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let sv: i16 = if v < -32768i32 { -32768i16 } else if v > 32767i32 { 32767i16 } else { v.to_i16() }
+        return .Ok(.Nbt { v: nbt_with(t, k, .Short { v: sv }) })
+    }
+    if op == OP_NBT_COMPOUND_WITH_INTEGER {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let v: i32 = match as_i32(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_with(t, k, .Int { v: v }) })
+    }
+    if op == OP_NBT_COMPOUND_WITH_LONG {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let v: i64 = match as_i64(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_with(t, k, .Long { v: v }) })
+    }
+    if op == OP_NBT_COMPOUND_WITH_DOUBLE {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let v: f64 = match as_f64(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_with(t, k, .Double { v: v }) })
+    }
+    if op == OP_NBT_COMPOUND_WITH_FLOAT {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let v: f64 = match as_f64(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_with(t, k, .Float { v: v.to_f32() }) })
+    }
+    if op == OP_NBT_COMPOUND_WITH_STRING {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let v: str = match as_str(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_with(t, k, .Str { v: move v }) })
+    }
+    if op == OP_NBT_COMPOUND_WITH_COMPOUND {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let v: NbtTag = match as_nbt(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_with(t, k, move v) })
+    }
+    if op == OP_NBT_COMPOUND_SUBSET {
+        let a: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let b: NbtTag = match as_nbt(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Bool { v: nbt_is_subset(a, b) })
+    }
+    if op == OP_NBT_COMPOUND_UNION {
+        let a: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let b: NbtTag = match as_nbt(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_union(a, b) })
+    }
+    if op == OP_NBT_COMPOUND_INTERSECTION {
+        let a: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let b: NbtTag = match as_nbt(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_intersection(a, b) })
+    }
+    if op == OP_NBT_COMPOUND_MINUS {
+        let a: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let b: NbtTag = match as_nbt(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_minus(a, b) })
+    }
+    if op == OP_NBT_AS_BOOLEAN {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Bool { v: if t is .Byte { v } { v != 0i8 } else { false } })
+    }
+    if op == OP_NBT_AS_BYTE || op == OP_NBT_AS_SHORT || op == OP_NBT_AS_INT {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let r: i32 = match t { .Byte { v } => v.to_i32(), .Short { v } => v.to_i32(), .Int { v } => v, _ => 0i32 }
+        return .Ok(.Int { v: r })
+    }
+    if op == OP_NBT_AS_LONG {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let r: i64 = match t { .Byte { v } => v.to_i64(), .Short { v } => v.to_i64(), .Int { v } => v.to_i64(), .Long { v } => v, _ => 0i64 }
+        return .Ok(.Long { v: r })
+    }
+    if op == OP_NBT_AS_DOUBLE || op == OP_NBT_AS_FLOAT {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let r: f64 = match t { .Float { v } => v.to_f64(), .Double { v } => v, .Int { v } => v.to_f64(), .Long { v } => v.to_f64(), _ => 0.0f64 }
+        return .Ok(.Double { v: r })
+    }
+    if op == OP_NBT_AS_STRING {
+        let t: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Str { v: if t is .Str { v } { v } else { "" } })
+    }
+    if op == OP_NBT_FROM_BOOLEAN {
+        let v: bool = match as_bool(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: .Byte { v: if v { 1i8 } else { 0i8 } } })
+    }
+    if op == OP_NBT_FROM_BYTE {
+        let v: i32 = match as_i32(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let bv: i8 = if v < -128i32 { -128i8 } else if v > 127i32 { 127i8 } else { v.to_i8() }
+        return .Ok(.Nbt { v: .Byte { v: bv } })
+    }
+    if op == OP_NBT_FROM_SHORT {
+        let v: i32 = match as_i32(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let sv: i16 = if v < -32768i32 { -32768i16 } else if v > 32767i32 { 32767i16 } else { v.to_i16() }
+        return .Ok(.Nbt { v: .Short { v: sv } })
+    }
+    if op == OP_NBT_FROM_INT {
+        let v: i32 = match as_i32(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: .Int { v: v } })
+    }
+    if op == OP_NBT_FROM_LONG {
+        let v: i64 = match as_i64(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: .Long { v: v } })
+    }
+    if op == OP_NBT_FROM_DOUBLE {
+        let v: f64 = match as_f64(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: .Double { v: v } })
+    }
+    if op == OP_NBT_FROM_FLOAT {
+        let v: f64 = match as_f64(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: .Float { v: v.to_f32() } })
+    }
+    if op == OP_NBT_FROM_STRING {
+        let v: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: .Str { v: move v } })
+    }
+    if op == OP_NBT_PATH_MATCH_FIRST || op == OP_NBT_PATH_MATCH_ALL || op == OP_NBT_PATH_TEST {
+        let path: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let root: NbtTag = match as_nbt(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let .Some(hits) = nbt_path_match_all(path, root) else {
+            return .Err(.ParseError { msg: "invalid NbtPath" })
+        }
+        if op == OP_NBT_PATH_TEST { return .Ok(.Bool { v: !hits.is_empty() }) }
+        if op == OP_NBT_PATH_MATCH_FIRST {
+            return .Ok(.Nbt { v: if hits.is_empty() { .End } else { nbt_clone(hits[0u64]) } })
+        }
+        let out: Vec<IdValue> = Vec.with_capacity<IdValue>(hits.len())
+        let i: u64 = 0u64
+        while i < hits.len() && out.len() < bud.max_list.to_u64() { out.push(.Nbt { v: nbt_clone(hits[i]) }); i += 1u64 }
+        return .Ok(.List { v: .Mat { elem_vt: VT_NBT, items: move out } })
+    }
+    .Err(.TypeError { msg: "unhandled NBT op" })
+}
+
+priv fn nbt_from_mat_list(op: u16, items: Vec<IdValue>) -> Result<NbtTag, EvalError> {
+    if op == OP_NBT_FROM_TAG_LIST || op == OP_NBT_COMPOUND_WITH_LIST_TAG {
+        let out: Vec<NbtTag> = Vec.with_capacity<NbtTag>(items.len())
+        let i: u64 = 0u64
+        while i < items.len() {
+            let t: NbtTag = match as_nbt(items[i]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            out.push(move t)
+            i += 1u64
+        }
+        return .Ok(.List { items: move out })
+    }
+    if op == OP_NBT_FROM_BYTE_LIST || op == OP_NBT_COMPOUND_WITH_LIST_BYTE {
+        let out: Vec<i8> = Vec.with_capacity<i8>(items.len())
+        let i: u64 = 0u64
+        while i < items.len() {
+            let v: i32 = match as_i32(items[i]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            let bv: i8 = if v < -128i32 { -128i8 } else if v > 127i32 { 127i8 } else { v.to_i8() }
+            out.push(bv)
+            i += 1u64
+        }
+        return .Ok(.ByteArray { items: move out })
+    }
+    if op == OP_NBT_FROM_INT_LIST || op == OP_NBT_COMPOUND_WITH_LIST_INT {
+        let out: Vec<i32> = Vec.with_capacity<i32>(items.len())
+        let i: u64 = 0u64
+        while i < items.len() {
+            let v: i32 = match as_i32(items[i]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            out.push(v)
+            i += 1u64
+        }
+        return .Ok(.IntArray { items: move out })
+    }
+    let out: Vec<i64> = Vec.with_capacity<i64>(items.len())
+    let i: u64 = 0u64
+    while i < items.len() {
+        let v: i64 = match as_i64(items[i]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        out.push(v)
+        i += 1u64
+    }
+    .Ok(.LongArray { items: move out })
+}
+
+priv fn eval_string_op(op: u16, args: Vec<IdValue>, mut bud: EvalBudget) -> Result<IdValue, EvalError> {
+    if op == OP_STRING_LENGTH {
+        let s: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Int { v: s.len().to_i32() })
+    }
+    if op == OP_STRING_CONCAT {
+        let a: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let b: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if a.len() + b.len() > 65536u64 { return .Err(.BudgetExceeded { msg: "string too long" }) }
+        return .Ok(.Str { v: "${a}${b}" })
+    }
+    if op == OP_STRING_CONTAINS {
+        let needle: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Bool { v: hay.contains(needle) })
+    }
+    if op == OP_STRING_CONTAINS_REGEX {
+        let pat: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let .Some(re) = regex_compile(pat) else { return .Err(.ParseError { msg: "invalid regex" }) }
+        return .Ok(.Bool { v: regex_find_from(re, hay, 0u64).is_some() })
+    }
+    if op == OP_STRING_MATCHES_REGEX {
+        let pat: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let .Some(ok) = regex_matches(pat, hay) else { return .Err(.ParseError { msg: "invalid regex" }) }
+        return .Ok(.Bool { v: ok })
+    }
+    if op == OP_STRING_INDEX_OF {
+        let needle: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let idx: i32 = try { hay.find(needle)?.to_i32() } catch { NotFound { .. } => -1i32 }
+        return .Ok(.Int { v: idx })
+    }
+    if op == OP_STRING_INDEX_OF_REGEX {
+        let pat: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let .Some(re) = regex_compile(pat) else { return .Err(.ParseError { msg: "invalid regex" }) }
+        let idx: i32 = match regex_find_from(re, hay, 0u64) { .Some(m) => m.starts[0u64], .None => -1i32 }
+        return .Ok(.Int { v: idx })
+    }
+    if op == OP_STRING_STARTS_WITH {
+        let pfx: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Bool { v: hay.starts_with(pfx) })
+    }
+    if op == OP_STRING_ENDS_WITH {
+        let suf: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Bool { v: hay.ends_with(suf) })
+    }
+    if op == OP_STRING_SPLIT_ON {
+        let sep: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if sep.is_empty() {
+            out.push(.Str { v: hay })
+        } else {
+            let parts: Vec<str> = hay.split(sep)
+            let i: u64 = 0u64
+            while i < parts.len() && out.len() < bud.max_list.to_u64() { out.push(.Str { v: parts[i].clone() }); i += 1u64 }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: move out } })
+    }
+    if op == OP_STRING_SPLIT_ON_REGEX {
+        let pat: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let .Some(parts) = regex_split(pat, hay, bud.max_list.to_u64()) else { return .Err(.ParseError { msg: "invalid regex" }) }
+        let out: Vec<IdValue> = Vec.with_capacity<IdValue>(parts.len())
+        let i: u64 = 0u64
+        while i < parts.len() { out.push(.Str { v: parts[i].clone() }); i += 1u64 }
+        return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: move out } })
+    }
+    if op == OP_STRING_SUBSTRING {
+        let from: i32 = match as_i32(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let to: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let s: str = match as_str(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let n: i32 = s.len().to_i32()
+        if from < 0i32 || to < from || to > n { return .Err(.IndexError { msg: "substring bounds" }) }
+        let a: u64 = s.floor_char_boundary(from.to_u64())
+        let b: u64 = s.floor_char_boundary(to.to_u64())
+        return .Ok(.Str { v: s[a..b].clone() })
+    }
+    if op == OP_STRING_REGEX_GROUP {
+        let pat: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let grp: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let .Some(re) = regex_compile(pat) else { return .Err(.ParseError { msg: "invalid regex" }) }
+        let r: str = match regex_find_from(re, hay, 0u64) { .Some(m) => regex_group_str(m, hay, grp), .None => "" }
+        return .Ok(.Str { v: move r })
+    }
+    if op == OP_STRING_REGEX_GROUPS {
+        let pat: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let .Some(re) = regex_compile(pat) else { return .Err(.ParseError { msg: "invalid regex" }) }
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if regex_find_from(re, hay, 0u64) is .Some(m) {
+            let g: i32 = 0i32
+            while g.to_u32() < m.num_groups { out.push(.Str { v: regex_group_str(m, hay, g) }); g += 1i32 }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: move out } })
+    }
+    if op == OP_STRING_REGEX_SCAN {
+        let pat: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let grp: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let .Some(re) = regex_compile(pat) else { return .Err(.ParseError { msg: "invalid regex" }) }
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let pos: u64 = 0u64
+        while pos <= hay.len() && out.len() < bud.max_list.to_u64() {
+            if !bud.tick() { return .Err(.BudgetExceeded { msg: "regex scan steps" }) }
+            let .Some(m) = regex_find_from(re, hay, pos) else { break }
+            out.push(.Str { v: regex_group_str(m, hay, grp) })
+            let s: u64 = m.starts[0u64].to_u64()
+            let e: u64 = m.ends[0u64].to_u64()
+            pos = if e > s { e } else { s + 1u64 }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: move out } })
+    }
+    if op == OP_STRING_REPLACE {
+        let search: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let repl: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if search.is_empty() { return .Ok(.Str { v: hay }) }
+        let r: str = hay.replace(search, repl)
+        if r.len() > 65536u64 { return .Err(.BudgetExceeded { msg: "string too long" }) }
+        return .Ok(.Str { v: move r })
+    }
+    if op == OP_STRING_REPLACE_REGEX {
+        let pat: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let repl: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let hay: str = match as_str(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let .Some(r) = regex_replace_all(pat, repl, hay, 65536u64) else { return .Err(.ParseError { msg: "invalid regex" }) }
+        return .Ok(.Str { v: move r })
+    }
+    if op == OP_STRING_ERROR {
+        let msg: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Err(.UserError { msg: move msg })
+    }
+    .Err(.TypeError { msg: "unhandled string op" })
+}
+
+priv fn eval_fluid_pure(op: u16, args: Vec<IdValue>, ids: IdCatalog, reg: RegistryCache) -> Option<Result<IdValue, EvalError>> {
+    if op == OP_OBJECT_FLUIDSTACK_AMOUNT {
+        return .Some(match as_fluid(args[0u64]) { .Ok(f) => .Ok(.Int { v: f.amount.to_i32() }), .Err(e) => .Err(e) })
+    }
+    if op == OP_OBJECT_FLUIDSTACK_WITH_AMOUNT {
+        let f: FluidStack = match as_fluid(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let amt: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Fluid { stack: FluidStack.new(f.fluid_hash, amt.to_i64()) }))
+    }
+    if op == OP_OBJECT_FLUIDSTACK_ISRAWFLUIDEQUAL {
+        let a: FluidStack = match as_fluid(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let b: FluidStack = match as_fluid(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Bool { v: a.fluid_hash == b.fluid_hash }))
+    }
+    if op == OP_OBJECT_FLUIDSTACK_BY_NAME {
+        let s: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        if s.is_empty() || s == "minecraft:empty" { return .Some(.Ok(.Fluid { stack: FluidStack.empty() })) }
+        let full: str = if s.contains(":") { s } else { "minecraft:${s}" }
+        return .Some(.Ok(.Fluid { stack: FluidStack.new(content.id_hash_full(full), 1000i64) }))
+    }
+    if op == OP_OBJECT_FLUIDSTACK_DATA {
+        return .Some(.Ok(.Nbt { v: .End }))
+    }
+    if op == OP_OBJECT_FLUIDSTACK_DATA_KEYS {
+        return .Some(.Ok(.List { v: .Mat { elem_vt: VT_STRING, items: Vec.new<IdValue>() } }))
+    }
+    if op == OP_OBJECT_FLUIDSTACK_DATA_VALUE {
+        return .Some(.Ok(.Nbt { v: .End }))
+    }
+    if op == OP_OBJECT_FLUIDSTACK_WITH_DATA {
+        return .Some(match as_fluid(args[0u64]) { .Ok(f) => .Ok(.Fluid { stack: f }), .Err(e) => .Err(e) })
+    }
+    if op == OP_OBJECT_FLUIDSTACK_BLOCK || op == OP_OBJECT_FLUIDSTACK_LIGHT_LEVEL
+        || op == OP_OBJECT_FLUIDSTACK_DENSITY || op == OP_OBJECT_FLUIDSTACK_TEMPERATURE
+        || op == OP_OBJECT_FLUIDSTACK_VISCOSITY || op == OP_OBJECT_FLUIDSTACK_IS_LIGHTER_THAN_AIR
+        || op == OP_OBJECT_FLUIDSTACK_RARITY || op == OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_EMPTY
+        || op == OP_OBJECT_FLUIDSTACK_SOUND_FLUID_VAPORIZE || op == OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_FILL
+        || op == OP_OBJECT_FLUIDSTACK_BUCKET
+    {
+        let f: FluidStack = match as_fluid(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let h: u64 = f.fluid_hash
+        let known: bool = h == 0u64 || h == ids.f_water || h == ids.f_lava || h == ids.f_menril_resin || h == ids.f_liquid_chorus
+        if !known {
+            return .Some(.Err(.BlockedOnCore { gap: "GAP-ID-09", detail: "third-party fluid metadata" }))
+        }
+        if op == OP_OBJECT_FLUIDSTACK_BLOCK {
+            let bn: str = if h == ids.f_water { "minecraft:water" }
+                else if h == ids.f_lava { "minecraft:lava" }
+                else if h == ids.f_menril_resin { "integrateddynamics:block_menril_resin" }
+                else if h == ids.f_liquid_chorus { "integrateddynamics:block_liquid_chorus" }
+                else { "" }
+            return .Some(.Ok(.Block { state_name: bn }))
+        }
+        if op == OP_OBJECT_FLUIDSTACK_LIGHT_LEVEL { return .Some(.Ok(.Int { v: if h == ids.f_lava { 15i32 } else { 0i32 } })) }
+        if op == OP_OBJECT_FLUIDSTACK_DENSITY {
+            let d: i32 = if h == 0u64 { 0i32 } else if h == ids.f_lava { 3000i32 } else if h == ids.f_water { 1000i32 } else { 1500i32 }
+            return .Some(.Ok(.Int { v: d }))
+        }
+        if op == OP_OBJECT_FLUIDSTACK_TEMPERATURE {
+            let t: i32 = if h == 0u64 { 0i32 } else if h == ids.f_lava { 1300i32 } else { 300i32 }
+            return .Some(.Ok(.Int { v: t }))
+        }
+        if op == OP_OBJECT_FLUIDSTACK_VISCOSITY {
+            let v: i32 = if h == 0u64 { 0i32 } else if h == ids.f_lava { 6000i32 } else if h == ids.f_water { 1000i32 } else { 3000i32 }
+            return .Some(.Ok(.Int { v: v }))
+        }
+        if op == OP_OBJECT_FLUIDSTACK_IS_LIGHTER_THAN_AIR { return .Some(.Ok(.Bool { v: false })) }
+        if op == OP_OBJECT_FLUIDSTACK_RARITY {
+            let r: str = if h == ids.f_menril_resin { "RARE" } else if h == ids.f_liquid_chorus { "EPIC" } else if h == 0u64 { "" } else { "COMMON" }
+            return .Some(.Ok(.Str { v: r }))
+        }
+        if op == OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_EMPTY {
+            return .Some(.Ok(.Str { v: if h == ids.f_lava { "minecraft:item.bucket.empty_lava" } else if h == 0u64 { "" } else { "minecraft:item.bucket.empty" } }))
+        }
+        if op == OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_FILL {
+            return .Some(.Ok(.Str { v: if h == ids.f_lava { "minecraft:item.bucket.fill_lava" } else if h == 0u64 { "" } else { "minecraft:item.bucket.fill" } }))
+        }
+        if op == OP_OBJECT_FLUIDSTACK_SOUND_FLUID_VAPORIZE {
+            return .Some(.Ok(.Str { v: if h == ids.f_water { "minecraft:block.fire.extinguish" } else { "" } }))
+        }
+        if op == OP_OBJECT_FLUIDSTACK_BUCKET {
+            let bh: u64 = match ids.fluid_to_bucket(h) { .Some(x) => x, .None => 0u64 }
+            return .Some(.Ok(.Item { stack: if bh == 0u64 { IdStack.empty() } else { IdStack.new(bh, 0u32, 1u16, 1i64) } }))
+        }
+    }
+    let _ = reg
+    .None
+}
+
+// Evaluates all non-higher-order, non-list-materializing, non-world operators.
+priv fn eval_scalar_pure(op: u16, args: Vec<IdValue>, ops: Vec<OpMeta>, ids: IdCatalog, reg: RegistryCache, mut bud: EvalBudget) -> Option<Result<IdValue, EvalError>> {
+    // Check explicit blocked-on-core table first.
+    if op.to_u64() < ops.len() && !ops[op.to_u64()].blocked_gap.is_empty() {
+        return .Some(.Err(.BlockedOnCore { gap: ops[op.to_u64()].blocked_gap.clone(), detail: ops[op.to_u64()].display.clone() }))
+    }
+    // Logical
+    if op == OP_LOGICAL_AND || op == OP_LOGICAL_OR || op == OP_LOGICAL_NAND || op == OP_LOGICAL_NOR {
+        let a: bool = match as_bool(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let b: bool = match as_bool(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let r: bool = if op == OP_LOGICAL_AND { a && b } else if op == OP_LOGICAL_OR { a || b } else if op == OP_LOGICAL_NAND { !(a && b) } else { !(a || b) }
+        return .Some(.Ok(.Bool { v: r }))
+    }
+    if op == OP_LOGICAL_NOT {
+        return .Some(match as_bool(args[0u64]) { .Ok(a) => .Ok(.Bool { v: !a }), .Err(e) => .Err(e) })
+    }
+    // Arithmetic
+    if op == OP_ARITHMETIC_ADDITION || op == OP_ARITHMETIC_SUBTRACTION || op == OP_ARITHMETIC_MULTIPLICATION
+        || op == OP_ARITHMETIC_DIVISION || op == OP_ARITHMETIC_MODULUS || op == OP_ARITHMETIC_MAXIMUM || op == OP_ARITHMETIC_MINIMUM
+    {
+        return .Some(eval_num_bin(op, args[0u64], args[1u64]))
+    }
+    if op == OP_ARITHMETIC_INCREMENT {
+        return .Some(eval_num_bin(OP_ARITHMETIC_ADDITION, args[0u64], .Int { v: 1i32 }))
+    }
+    if op == OP_ARITHMETIC_DECREMENT {
+        return .Some(eval_num_bin(OP_ARITHMETIC_SUBTRACTION, args[0u64], .Int { v: 1i32 }))
+    }
+    if op == OP_DOUBLE_SQRT {
+        return .Some(match as_f64(args[0u64]) { .Ok(x) => .Ok(.Double { v: f64_sqrt(x) }), .Err(e) => .Err(e) })
+    }
+    if op == OP_DOUBLE_POW {
+        let a: f64 = match as_f64(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let b: f64 = match as_f64(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Double { v: f64_pow(a, b) }))
+    }
+    // Relational
+    if op == OP_RELATIONAL_EQUALS { return .Some(.Ok(.Bool { v: val_eq(args[0u64], args[1u64]) })) }
+    if op == OP_RELATIONAL_NOTEQUALS { return .Some(.Ok(.Bool { v: !val_eq(args[0u64], args[1u64]) })) }
+    if op == OP_RELATIONAL_GT || op == OP_RELATIONAL_LT || op == OP_RELATIONAL_GE || op == OP_RELATIONAL_LE {
+        let c: i32 = match eval_num_cmp(args[0u64], args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let r: bool = if op == OP_RELATIONAL_GT { c > 0i32 } else if op == OP_RELATIONAL_LT { c < 0i32 } else if op == OP_RELATIONAL_GE { c >= 0i32 } else { c <= 0i32 }
+        return .Some(.Ok(.Bool { v: r }))
+    }
+    // Bitwise (Java 32-bit int semantics, shift masked by 31)
+    if op == OP_BINARY_COMPLEMENT {
+        let a: i32 = match as_i32(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Int { v: u32_to_i32_bits(i32_to_u32_bits(a) ^ 0xFFFF_FFFFu32) }))
+    }
+    if op == OP_BINARY_AND || op == OP_BINARY_OR || op == OP_BINARY_XOR || op == OP_BINARY_LSHIFT || op == OP_BINARY_RSHIFT || op == OP_BINARY_RZSHIFT {
+        let a: i32 = match as_i32(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let b: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let au: u32 = i32_to_u32_bits(a)
+        let bu: u32 = i32_to_u32_bits(b)
+        let sh: u32 = bu & 31u32
+        let ru: u32 = if op == OP_BINARY_AND { au & bu }
+            else if op == OP_BINARY_OR { au | bu }
+            else if op == OP_BINARY_XOR { au ^ bu }
+            else if op == OP_BINARY_LSHIFT { au << sh }
+            else if op == OP_BINARY_RZSHIFT { au >> sh }
+            else {
+                // Arithmetic right shift
+                if sh == 0u32 { au }
+                else if (au & 0x8000_0000u32) != 0u32 { (au >> sh) | (0xFFFF_FFFFu32 << (32u32 - sh)) }
+                else { au >> sh }
+            }
+        return .Some(.Ok(.Int { v: u32_to_i32_bits(ru) }))
+    }
+    // Strings (except STRING_JOIN which needs list materialization)
+    if (op >= OP_STRING_LENGTH && op <= OP_STRING_REPLACE_REGEX) || op == OP_STRING_ERROR {
+        return .Some(eval_string_op(op, args, mut bud))
+    }
+    // Number rounding / compact / casts
+    if op == OP_NUMBER_ROUND {
+        return .Some(match as_f64(args[0u64]) { .Ok(x) => .Ok(.Int { v: f64_round_i32(x) }), .Err(e) => .Err(e) })
+    }
+    if op == OP_NUMBER_CEIL {
+        return .Some(match as_f64(args[0u64]) { .Ok(x) => .Ok(.Int { v: f64_clamp_i32(f64_ceil(x)) }), .Err(e) => .Err(e) })
+    }
+    if op == OP_NUMBER_FLOOR {
+        return .Some(match as_f64(args[0u64]) { .Ok(x) => .Ok(.Int { v: f64_clamp_i32(f64_floor(x)) }), .Err(e) => .Err(e) })
+    }
+    if op == OP_NUMBER_COMPACT {
+        let v: i64 = match args[0u64] {
+            .Int { v: x } => x.to_i64(),
+            .Long { v: x } => x,
+            .Double { v: x } => f64_clamp_i64(x),
+            _ => return .Some(.Err(.TypeError { msg: "expected Number" })),
+        }
+        return .Some(.Ok(.Str { v: format_compact_i64(v) }))
+    }
+    if op == OP_NUMBER_CAST_DOUBLE {
+        return .Some(match as_f64(args[0u64]) { .Ok(x) => .Ok(.Double { v: x }), .Err(e) => .Err(e) })
+    }
+    if op == OP_NUMBER_CAST_LONG {
+        let r: i64 = match args[0u64] {
+            .Int { v } => v.to_i64(), .Long { v } => v, .Double { v } => f64_clamp_i64(v),
+            _ => return .Some(.Err(.TypeError { msg: "expected Number" })),
+        }
+        return .Some(.Ok(.Long { v: r }))
+    }
+    if op == OP_NUMBER_CAST_INTEGER {
+        let r: i32 = match args[0u64] {
+            .Int { v } => v,
+            .Long { v } => if v < -2147483648i64 { std.i32.MIN } else if v > 2147483647i64 { std.i32.MAX } else { v.to_i32() },
+            .Double { v } => f64_clamp_i32(v),
+            _ => return .Some(.Err(.TypeError { msg: "expected Number" })),
+        }
+        return .Some(.Ok(.Int { v: r }))
+    }
+    // Nullable
+    if op == OP_NULLABLE_ISNULL { return .Some(.Ok(.Bool { v: val_is_null(args[0u64]) })) }
+    if op == OP_NULLABLE_ISNOTNULL { return .Some(.Ok(.Bool { v: !val_is_null(args[0u64]) })) }
+    // Named / UniquelyNamed
+    if op == OP_NAMED_NAME {
+        return .Some(.Ok(.Str { v: val_to_compact_str(args[0u64], ops, reg, ids) }))
+    }
+    if op == OP_UNIQUELYNAMED_UNIQUENAME {
+        let s: str = match args[0u64] {
+            .Block { state_name } => block_base_id(state_name),
+            .Item { stack } => reg.item_id(stack.item_hash),
+            .Fluid { stack } => reg.fluid_id(stack.fluid_hash),
+            .Entity { entity_id, label } => if !label.is_empty() { label.clone() } else { "${entity_id}" },
+            .Op { v: o } => if o is .Base { id } { if id.to_u64() < ops.len() { ops[id.to_u64()].unique_name.clone() } else { "" } } else { op_to_str(o, ops) },
+            _ => val_to_compact_str(args[0u64], ops, reg, ids),
+        }
+        return .Some(.Ok(.Str { v: move s }))
+    }
+    // General
+    if op == OP_GENERAL_CHOICE {
+        let c: bool = match as_bool(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(val_clone(if c { args[1u64] } else { args[2u64] })))
+    }
+    if op == OP_GENERAL_IDENTITY { return .Some(.Ok(val_clone(args[0u64]))) }
+    if op == OP_GENERAL_CONSTANT { return .Some(.Ok(val_clone(args[0u64]))) }
+    if op == OP_GENERAL_ENCODE || op == OP_GENERAL_ENCODE_COMPRESSED {
+        let .Some(s) = val_encode_text(args[0u64], op == OP_GENERAL_ENCODE_COMPRESSED, bud.max_enc_len, bud.max_enc_depth) else {
+            return .Some(.Err(.BudgetExceeded { msg: "encoded value too large" }))
+        }
+        return .Some(.Ok(.Str { v: move s }))
+    }
+    if op == OP_GENERAL_DECODE {
+        if !bud.allow_decode { return .Some(.Err(.UserError { msg: "value decoding disabled" })) }
+        let s: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let .Some(v) = val_decode_text(s, bud.max_enc_len, bud.max_enc_depth) else {
+            return .Some(.Err(.ParseError { msg: "invalid encoded value" }))
+        }
+        return .Some(.Ok(v))
+    }
+    // Parse
+    if op == OP_PARSE_BOOLEAN {
+        let s: str = match as_str(args[0u64]) { .Ok(x) => ascii_lower(x.trim()), .Err(e) => return .Some(.Err(e)) }
+        if s == "true" || s == "1" { return .Some(.Ok(.Bool { v: true })) }
+        if s == "false" || s == "0" { return .Some(.Ok(.Bool { v: false })) }
+        return .Some(.Err(.ParseError { msg: "invalid boolean" }))
+    }
+    if op == OP_PARSE_INTEGER {
+        let s: str = match as_str(args[0u64]) { .Ok(x) => x.trim(), .Err(e) => return .Some(.Err(e)) }
+        let v: i64 = try { std.num.parse_i64(s)? } catch { std.Malformed { .. } => return .Some(.Err(.ParseError { msg: "invalid integer" })), std.Overflow { .. } => return .Some(.Err(.ParseError { msg: "integer overflow" })) }
+        if v < -2147483648i64 || v > 2147483647i64 { return .Some(.Err(.ParseError { msg: "integer overflow" })) }
+        return .Some(.Ok(.Int { v: v.to_i32() }))
+    }
+    if op == OP_PARSE_LONG {
+        let s: str = match as_str(args[0u64]) { .Ok(x) => x.trim(), .Err(e) => return .Some(.Err(e)) }
+        let v: i64 = try { std.num.parse_i64(s)? } catch { std.Malformed { .. } => return .Some(.Err(.ParseError { msg: "invalid long" })), std.Overflow { .. } => return .Some(.Err(.ParseError { msg: "long overflow" })) }
+        return .Some(.Ok(.Long { v: v }))
+    }
+    if op == OP_PARSE_DOUBLE {
+        let s: str = match as_str(args[0u64]) { .Ok(x) => x.trim(), .Err(e) => return .Some(.Err(e)) }
+        let v: f64 = try { std.num.parse_f64(s)? } catch { std.Malformed { .. } => return .Some(.Err(.ParseError { msg: "invalid double" })) }
+        return .Some(.Ok(.Double { v: v }))
+    }
+    if op == OP_PARSE_NBT {
+        let s: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let .Some(t) = nbt_parse_snbt(s) else { return .Some(.Err(.ParseError { msg: "invalid SNBT" })) }
+        return .Some(.Ok(.Nbt { v: move t }))
+    }
+    // Operator combinators (returning OpVal directly)
+    if op == OP_OPERATOR_CONJUNCTION || op == OP_OPERATOR_DISJUNCTION || op == OP_OPERATOR_PIPE {
+        let f: OpVal = match as_op(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let g: OpVal = match as_op(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let r: OpVal = if op == OP_OPERATOR_PIPE { .Pipe { f: op_box(move f), g: op_box(move g) } }
+            else if op == OP_OPERATOR_CONJUNCTION { .Conj { f: op_box(move f), g: op_box(move g) } }
+            else { .Disj { f: op_box(move f), g: op_box(move g) } }
+        return .Some(.Ok(.Op { v: move r }))
+    }
+    if op == OP_OPERATOR_PIPE2 {
+        let f: OpVal = match as_op(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let g: OpVal = match as_op(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let h: OpVal = match as_op(args[2u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Op { v: .Pipe2 { f: op_box(move f), g: op_box(move g), h: op_box(move h) } }))
+    }
+    if op == OP_OPERATOR_FLIP {
+        let f: OpVal = match as_op(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Op { v: .Flip { inner: op_box(move f) } }))
+    }
+    if op == OP_OPERATOR_NEGATION {
+        let f: OpVal = match as_op(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Op { v: .Neg { inner: op_box(move f) } }))
+    }
+    if op == OP_OPERATOR_BY_NAME {
+        let nm: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let .Some(id) = find_op_by_name(ops, nm) else { return .Some(.Err(.ParseError { msg: "unknown operator" })) }
+        return .Some(.Ok(.Op { v: .Base { id: id } }))
+    }
+    // Lazy list constructors
+    if op == OP_LIST_LAZYBUILT {
+        let f: OpVal = match as_op(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.List { v: .LazyBuilt { seed: val_box(val_clone(args[0u64])), op: op_box(move f) } }))
+    }
+    if op == OP_LIST_APPEND {
+        let l: IdList = match as_list(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        if l is .Mat { elem_vt, items } {
+            if items.len() >= bud.max_list.to_u64() { return .Some(.Err(.BudgetExceeded { msg: "list too long" })) }
+            let o: Vec<IdValue> = Vec.with_capacity<IdValue>(items.len() + 1u64)
+            let i: u64 = 0u64
+            while i < items.len() { o.push(val_clone(items[i])); i += 1u64 }
+            o.push(val_clone(args[1u64]))
+            return .Some(.Ok(.List { v: .Mat { elem_vt: elem_vt, items: move o } }))
+        }
+        return .Some(.Ok(.List { v: .Append { src: list_box(move l), val: val_box(val_clone(args[1u64])) } }))
+    }
+    if op == OP_LIST_CONCAT {
+        let a: IdList = match as_list(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let b: IdList = match as_list(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        if a is .Mat { elem_vt, items: ai } {
+            if b is .Mat { items: bi, .. } {
+                if ai.len() + bi.len() > bud.max_list.to_u64() { return .Some(.Err(.BudgetExceeded { msg: "list too long" })) }
+                let o: Vec<IdValue> = Vec.with_capacity<IdValue>(ai.len() + bi.len())
+                let i0: u64 = 0u64
+                while i0 < ai.len() { o.push(val_clone(ai[i0])); i0 += 1u64 }
+                let i: u64 = 0u64
+                while i < bi.len() { o.push(val_clone(bi[i])); i += 1u64 }
+                return .Some(.Ok(.List { v: .Mat { elem_vt: elem_vt, items: move o } }))
+            }
+            let ac: Vec<IdValue> = Vec.with_capacity<IdValue>(ai.len())
+            let i0: u64 = 0u64
+            while i0 < ai.len() { ac.push(val_clone(ai[i0])); i0 += 1u64 }
+            return .Some(.Ok(.List { v: .Concat { a: list_box(.Mat { elem_vt: elem_vt, items: move ac }), b: list_box(move b) } }))
+        }
+        return .Some(.Ok(.List { v: .Concat { a: list_box(move a), b: list_box(move b) } }))
+    }
+    if op == OP_LIST_TAIL {
+        let l: IdList = match as_list(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        if l is .Mat { elem_vt, items } {
+            let o: Vec<IdValue> = Vec.new<IdValue>()
+            let i: u64 = 1u64
+            while i < items.len() { o.push(val_clone(items[i])); i += 1u64 }
+            return .Some(.Ok(.List { v: .Mat { elem_vt: elem_vt, items: move o } }))
+        }
+        return .Some(.Ok(.List { v: .Tail { src: list_box(move l) } }))
+    }
+    // NBT (excluding list-consuming FROM_*_LIST and WITH_LIST_*)
+    if op >= OP_NBT_COMPOUND_SIZE && op <= OP_NBT_PATH_TEST {
+        if op != OP_NBT_COMPOUND_WITH_LIST_TAG && op != OP_NBT_COMPOUND_WITH_LIST_BYTE
+            && op != OP_NBT_COMPOUND_WITH_LIST_INT && op != OP_NBT_COMPOUND_WITH_LIST_LONG
+            && op != OP_NBT_FROM_TAG_LIST && op != OP_NBT_FROM_BYTE_LIST
+            && op != OP_NBT_FROM_INT_LIST && op != OP_NBT_FROM_LONG_LIST
+        {
+            return .Some(eval_nbt_op(op, args, mut bud))
+        }
+    }
+    // Ingredients (non-list-input) & Recipe
+    if op == OP_INGREDIENTS_ITEMS {
+        let ig: IngredientsVal = match as_ing(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let o: Vec<IdValue> = Vec.with_capacity<IdValue>(ig.items.len())
+        let i: u64 = 0u64
+        while i < ig.items.len() { o.push(.Item { stack: ig.items[i] }); i += 1u64 }
+        return .Some(.Ok(.List { v: .Mat { elem_vt: VT_ITEM, items: move o } }))
+    }
+    if op == OP_INGREDIENTS_FLUIDS {
+        let ig: IngredientsVal = match as_ing(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let o: Vec<IdValue> = Vec.with_capacity<IdValue>(ig.fluids.len())
+        let i: u64 = 0u64
+        while i < ig.fluids.len() { o.push(.Fluid { stack: ig.fluids[i] }); i += 1u64 }
+        return .Some(.Ok(.List { v: .Mat { elem_vt: VT_FLUID, items: move o } }))
+    }
+    if op == OP_INGREDIENTS_ENERGIES {
+        let ig: IngredientsVal = match as_ing(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let o: Vec<IdValue> = Vec.with_capacity<IdValue>(ig.energies.len())
+        let i: u64 = 0u64
+        while i < ig.energies.len() { o.push(.Long { v: ig.energies[i] }); i += 1u64 }
+        return .Some(.Ok(.List { v: .Mat { elem_vt: VT_LONG, items: move o } }))
+    }
+    if op == OP_INGREDIENTS_WITH_ITEM {
+        let ig: IngredientsVal = match as_ing(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let idx: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let st: IdStack = match as_item(args[2u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        if idx < 0i32 || idx >= 256i32 { return .Some(.Err(.IndexError { msg: "ingredient index" })) }
+        while ig.items.len() <= idx.to_u64() { ig.items.push(IdStack.empty()) }
+        ig.items[idx.to_u64()] = st
+        return .Some(.Ok(.Ingredients { v: move ig }))
+    }
+    if op == OP_INGREDIENTS_WITH_FLUID {
+        let ig: IngredientsVal = match as_ing(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let idx: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let fl: FluidStack = match as_fluid(args[2u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        if idx < 0i32 || idx >= 256i32 { return .Some(.Err(.IndexError { msg: "ingredient index" })) }
+        while ig.fluids.len() <= idx.to_u64() { ig.fluids.push(FluidStack.empty()) }
+        ig.fluids[idx.to_u64()] = fl
+        return .Some(.Ok(.Ingredients { v: move ig }))
+    }
+    if op == OP_INGREDIENTS_WITH_ENERGY {
+        let ig: IngredientsVal = match as_ing(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let idx: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let en: i64 = match as_i64(args[2u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        if idx < 0i32 || idx >= 256i32 { return .Some(.Err(.IndexError { msg: "ingredient index" })) }
+        while ig.energies.len() <= idx.to_u64() { ig.energies.push(0i64) }
+        ig.energies[idx.to_u64()] = en
+        return .Some(.Ok(.Ingredients { v: move ig }))
+    }
+    if op == OP_RECIPE_INPUT {
+        let r: RecipeVal = match as_recipe(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Ingredients { v: r.input }))
+    }
+    if op == OP_RECIPE_OUTPUT {
+        let r: RecipeVal = match as_recipe(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Ingredients { v: r.output }))
+    }
+    if op == OP_RECIPE_WITH_INPUT {
+        let r: RecipeVal = match as_recipe(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let ig: IngredientsVal = match as_ing(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Recipe { v: RecipeVal { present: true, input: move ig, output: r.output } }))
+    }
+    if op == OP_RECIPE_WITH_OUTPUT {
+        let r: RecipeVal = match as_recipe(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let ig: IngredientsVal = match as_ing(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Recipe { v: RecipeVal { present: true, input: r.input, output: move ig } }))
+    }
+    if op == OP_RECIPE_WITH_INPUT_OUTPUT {
+        let i0: IngredientsVal = match as_ing(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let o0: IngredientsVal = match as_ing(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Recipe { v: RecipeVal { present: true, input: move i0, output: move o0 } }))
+    }
+    // Pure block & item ops
+    if op == OP_OBJECT_BLOCK_BY_NAME {
+        let s: str = match as_str(args[0u64]) { .Ok(x) => x.trim(), .Err(e) => return .Some(.Err(e)) }
+        if s.is_empty() || s == "minecraft:air" { return .Some(.Ok(.Block { state_name: "" })) }
+        let full: str = if s.contains(":") { s } else { "minecraft:${s}" }
+        return .Some(.Ok(.Block { state_name: move full }))
+    }
+    if op == OP_OBJECT_BLOCK_PROPERTIES {
+        let s: str = match as_block(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Nbt { v: block_props_to_nbt(s) }))
+    }
+    if op == OP_OBJECT_BLOCK_WITH_PROPERTIES {
+        let s: str = match as_block(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let p: NbtTag = match as_nbt(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Block { state_name: block_with_props(s, p) }))
+    }
+    if op == OP_OBJECT_ITEMSTACK_SIZE {
+        return .Some(match as_item(args[0u64]) { .Ok(s) => .Ok(.Int { v: s.count.to_i32() }), .Err(e) => .Err(e) })
+    }
+    if op == OP_OBJECT_ITEMSTACK_WITHSIZE {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let n: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Item { stack: IdStack.new(s.item_hash, s.meta_id, s.max_stack, n.to_i64()) }))
+    }
+    if op == OP_OBJECT_ITEMSTACK_BY_NAME {
+        let s: str = match as_str(args[0u64]) { .Ok(x) => x.trim(), .Err(e) => return .Some(.Err(e)) }
+        if s.is_empty() || s == "minecraft:air" { return .Some(.Ok(.Item { stack: IdStack.empty() })) }
+        let full: str = if s.contains(":") { s } else { "minecraft:${s}" }
+        let h: u64 = content.id_hash_full(full)
+        return .Some(.Ok(.Item { stack: IdStack.new(h, 0u32, ids.default_max_stack(h), 1i64) }))
+    }
+    if op == OP_OBJECT_ITEMSTACK_ISDATAEQUAL {
+        let a: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let b: IdStack = match as_item(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Bool { v: a.meta_id == b.meta_id }))
+    }
+    if op == OP_OBJECT_ITEMSTACK_ISITEMEQUALNODATA || op == OP_OBJECT_ITEMSTACK_ISRAWITEMEQUAL {
+        let a: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let b: IdStack = match as_item(args[1u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Bool { v: a.item_hash == b.item_hash }))
+    }
+    if op == OP_OBJECT_ITEMSTACK_ISFLUIDSTACK {
+        let a: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        return .Some(.Ok(.Bool { v: a.item_hash == ids.i_bucket_empty || ids.bucket_to_fluid(a.item_hash).is_some() }))
+    }
+    if op == OP_OBJECT_ITEMSTACK_FLUIDSTACK {
+        let a: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let fl: FluidStack = match ids.bucket_to_fluid(a.item_hash) { .Some(fh) => FluidStack.new(fh, 1000i64), .None => FluidStack.empty() }
+        return .Some(.Ok(.Fluid { stack: fl }))
+    }
+    if op == OP_OBJECT_ITEMSTACK_FLUIDSTACKCAPACITY {
+        let a: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Some(.Err(e)) }
+        let cap: i32 = if a.item_hash == ids.i_bucket_empty || ids.bucket_to_fluid(a.item_hash).is_some() { 1000i32 } else { 0i32 }
+        return .Some(.Ok(.Int { v: cap }))
+    }
+    // Pure fluid ops
+    if eval_fluid_pure(op, args, ids, reg) is .Some(res) { return .Some(res) }
+    .None
+}
+
+// --- Shared list & higher-order evaluation (Pure) ---
+
+priv fn list_get_pure(l: IdList, idx: u64, env: PureEnv, mut bud: EvalBudget) -> Result<Option<IdValue>, EvalError> {
+    if !bud.tick() { return .Err(.BudgetExceeded { msg: "list steps" }) }
+    if bud.depth >= bud.max_depth { return .Err(.BudgetExceeded { msg: "list depth" }) }
+    if idx >= bud.max_list.to_u64() { return .Err(.BudgetExceeded { msg: "list index limit" }) }
+    bud.depth += 1u32
+    let res: Result<Option<IdValue>, EvalError> = match l {
+        .Mat { items, .. } => if idx < items.len() { .Ok(.Some(val_clone(items[idx]))) } else { .Ok(.None) },
+        .LazyBuilt { seed, op } => {
+            if seed.is_empty() || op.is_empty() { .Ok(.None) } else {
+                let cur: IdValue = val_clone(seed[0u64])
+                let i: u64 = 0u64
+                let err: Option<EvalError> = .None
+                while i < idx {
+                    let a: Vec<IdValue> = val_box(cur)
+                    match apply_op_pure(op[0u64], a, env, mut bud) {
+                        .Ok(nv) => { cur = move nv }
+                        .Err(e) => { err = .Some(e); cur = .Int { v: 0i32 }; break }
+                    }
+                    i += 1u64
+                }
+                match err { .Some(e) => .Err(e), .None => .Ok(.Some(cur)) }
+            }
+        }
+        .Mapped { src, op } => {
+            if src.is_empty() || op.is_empty() { .Ok(.None) } else {
+                match list_get_pure(src[0u64], idx, env, mut bud) {
+                    .Ok(opt) => match opt {
+                        .Some(v) => match apply_op_pure(op[0u64], val_box(move v), env, mut bud) {
+                            .Ok(r) => .Ok(.Some(r)), .Err(e) => .Err(e),
+                        },
+                        .None => .Ok(.None),
+                    },
+                    .Err(e) => .Err(e),
+                }
+            }
+        }
+        .Filtered { src, op } => {
+            if src.is_empty() || op.is_empty() { .Ok(.None) } else {
+                let si: u64 = 0u64
+                let found: u64 = 0u64
+                let out: Result<Option<IdValue>, EvalError> = .Ok(.None)
+                while si < bud.max_list.to_u64() {
+                    match list_get_pure(src[0u64], si, env, mut bud) {
+                        .Ok(opt) => match opt {
+                            .None => { out = .Ok(.None); break }
+                            .Some(v) => {
+                                match apply_op_pure(op[0u64], val_box(val_clone(v)), env, mut bud) {
+                                    .Ok(pv) => match as_bool(pv) {
+                                        .Ok(keep) => {
+                                            if keep {
+                                                if found == idx { out = .Ok(.Some(v)); break }
+                                                found += 1u64
+                                            }
+                                        }
+                                        .Err(e) => { out = .Err(e); break }
+                                    },
+                                    .Err(e) => { out = .Err(e); break }
+                                }
+                            }
+                        },
+                        .Err(e) => { out = .Err(e); break }
+                    }
+                    si += 1u64
+                }
+                if si >= bud.max_list.to_u64() && (out is .Ok(.None)) {
+                    .Err(.BudgetExceeded { msg: "filter scan limit" })
+                } else { out }
+            }
+        }
+        .Tail { src } => if src.is_empty() { .Ok(.None) } else { list_get_pure(src[0u64], idx + 1u64, env, mut bud) },
+        .Concat { a, b } => {
+            if a.is_empty() {
+                if b.is_empty() { .Ok(.None) } else { list_get_pure(b[0u64], idx, env, mut bud) }
+            } else if list_is_infinite(a[0u64]) {
+                list_get_pure(a[0u64], idx, env, mut bud)
+            } else {
+                match list_mat_pure(a[0u64], env, mut bud) {
+                    .Ok(am) => {
+                        if idx < am.len() { .Ok(.Some(val_clone(am[idx]))) }
+                        else if b.is_empty() { .Ok(.None) }
+                        else { list_get_pure(b[0u64], idx - am.len(), env, mut bud) }
+                    }
+                    .Err(e) => .Err(e),
+                }
+            }
+        }
+        .Append { src, val } => {
+            if src.is_empty() {
+                if idx == 0u64 && !val.is_empty() { .Ok(.Some(val_clone(val[0u64]))) } else { .Ok(.None) }
+            } else if list_is_infinite(src[0u64]) {
+                list_get_pure(src[0u64], idx, env, mut bud)
+            } else {
+                match list_mat_pure(src[0u64], env, mut bud) {
+                    .Ok(sm) => {
+                        if idx < sm.len() { .Ok(.Some(val_clone(sm[idx]))) }
+                        else if idx == sm.len() && !val.is_empty() { .Ok(.Some(val_clone(val[0u64]))) }
+                        else { .Ok(.None) }
+                    }
+                    .Err(e) => .Err(e),
+                }
+            }
+        }
+    }
+    bud.depth -= 1u32
+    res
+}
+
+/// Materializes a finite `IdList` in pure mode (returns `InfiniteList` on infinite lists).
+pub fn list_mat_pure(l: IdList, env: PureEnv, mut bud: EvalBudget) -> Result<Vec<IdValue>, EvalError> {
+    if list_is_infinite(l) { return .Err(.InfiniteList) }
+    if l is .Mat { items, .. } {
+        if items.len() > bud.max_list.to_u64() { return .Err(.BudgetExceeded { msg: "list too long" }) }
+        let o: Vec<IdValue> = Vec.with_capacity<IdValue>(items.len())
+        let i: u64 = 0u64
+        while i < items.len() { o.push(val_clone(items[i])); i += 1u64 }
+        return .Ok(o)
+    }
+    let out: Vec<IdValue> = Vec.new<IdValue>()
+    let i: u64 = 0u64
+    while i < bud.max_list.to_u64() {
+        match list_get_pure(l, i, env, mut bud) {
+            .Ok(opt) => match opt { .Some(v) => out.push(move v), .None => return .Ok(out) },
+            .Err(e) => return .Err(e),
+        }
+        i += 1u64
+    }
+    .Err(.BudgetExceeded { msg: "list too long" })
+}
+
+priv fn eval_list_common(op: u16, items: Vec<IdValue>, args: Vec<IdValue>, ops: Vec<OpMeta>, reg: RegistryCache, ids: IdCatalog) -> Result<IdValue, EvalError> {
+    if op == OP_LIST_LENGTH { return .Ok(.Int { v: items.len().to_i32() }) }
+    if op == OP_LIST_CONTAINS {
+        let i: u64 = 0u64
+        while i < items.len() { if val_eq(items[i], args[1u64]) { return .Ok(.Bool { v: true }) }; i += 1u64 }
+        return .Ok(.Bool { v: false })
+    }
+    if op == OP_LIST_COUNT {
+        let c: i32 = 0i32
+        let i: u64 = 0u64
+        while i < items.len() { if val_eq(items[i], args[1u64]) { c += 1i32 }; i += 1u64 }
+        return .Ok(.Int { v: c })
+    }
+    if op == OP_LIST_UNIQ {
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let i: u64 = 0u64
+        while i < items.len() {
+            let dup: bool = false
+            let j: u64 = 0u64
+            while j < out.len() { if val_eq(out[j], items[i]) { dup = true; break }; j += 1u64 }
+            if !dup { out.push(val_clone(items[i])) }
+            i += 1u64
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_ANY, items: move out } })
+    }
+    if op == OP_STRING_JOIN {
+        let sep: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let b: std.bytes.Bytes = std.bytes.Bytes.new()
+        let i: u64 = 0u64
+        while i < items.len() {
+            if i > 0u64 { b.push_str(sep) }
+            b.push_str(val_to_compact_str(items[i], ops, reg, ids))
+            if b.len() > 65536u64 { return .Err(.BudgetExceeded { msg: "joined string too long" }) }
+            i += 1u64
+        }
+        return .Ok(.Str { v: try { b.to_str()? } catch { std.Malformed { .. } => "" } })
+    }
+    if op == OP_OBJECT_ITEMSTACK_LIST_COUNT {
+        let want: IdStack = match as_item(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let tot: i64 = 0i64
+        let i: u64 = 0u64
+        while i < items.len() {
+            if items[i] is .Item { stack } {
+                if !stack.is_empty() && stack.item_hash == want.item_hash && (want.meta_id == 0u32 || stack.meta_id == want.meta_id) {
+                    tot += stack.count
+                }
+            }
+            i += 1u64
+        }
+        return .Ok(.Int { v: if tot > 2147483647i64 { std.i32.MAX } else { tot.to_i32() } })
+    }
+    if op == OP_INGREDIENTS_WITH_ITEMS {
+        let ig: IngredientsVal = match as_ing(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let out: Vec<IdStack> = Vec.new<IdStack>()
+        let i: u64 = 0u64
+        while i < items.len() && out.len() < 256u64 {
+            let st: IdStack = match as_item(items[i]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            out.push(st)
+            i += 1u64
+        }
+        ig.items = move out
+        return .Ok(.Ingredients { v: move ig })
+    }
+    if op == OP_INGREDIENTS_WITH_FLUIDS {
+        let ig: IngredientsVal = match as_ing(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let out: Vec<FluidStack> = Vec.new<FluidStack>()
+        let i: u64 = 0u64
+        while i < items.len() && out.len() < 256u64 {
+            let fl: FluidStack = match as_fluid(items[i]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            out.push(fl)
+            i += 1u64
+        }
+        ig.fluids = move out
+        return .Ok(.Ingredients { v: move ig })
+    }
+    if op == OP_INGREDIENTS_WITH_ENERGIES {
+        let ig: IngredientsVal = match as_ing(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let out: Vec<i64> = Vec.new<i64>()
+        let i: u64 = 0u64
+        while i < items.len() && out.len() < 256u64 {
+            let en: i64 = match as_i64(items[i]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            out.push(en)
+            i += 1u64
+        }
+        ig.energies = move out
+        return .Ok(.Ingredients { v: move ig })
+    }
+    if op == OP_NBT_FROM_TAG_LIST || op == OP_NBT_FROM_BYTE_LIST || op == OP_NBT_FROM_INT_LIST || op == OP_NBT_FROM_LONG_LIST {
+        return match nbt_from_mat_list(op, items) { .Ok(t) => .Ok(.Nbt { v: t }), .Err(e) => .Err(e) }
+    }
+    if op == OP_NBT_COMPOUND_WITH_LIST_TAG || op == OP_NBT_COMPOUND_WITH_LIST_BYTE
+        || op == OP_NBT_COMPOUND_WITH_LIST_INT || op == OP_NBT_COMPOUND_WITH_LIST_LONG
+    {
+        let root: NbtTag = match as_nbt(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let key: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let tag: NbtTag = match nbt_from_mat_list(op, items) { .Ok(t) => t, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: nbt_with(root, key, move tag) })
+    }
+    .Err(.TypeError { msg: "unhandled list op" })
+}
+
+priv fn eval_list_pair(op: u16, a: Vec<IdValue>, b: Vec<IdValue>) -> Result<IdValue, EvalError> {
+    if op == OP_LIST_INTERSECTION {
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let i: u64 = 0u64
+        while i < a.len() {
+            let in_b: bool = false
+            let j: u64 = 0u64
+            while j < b.len() { if val_eq(a[i], b[j]) { in_b = true; break }; j += 1u64 }
+            if in_b {
+                let dup: bool = false
+                let k: u64 = 0u64
+                while k < out.len() { if val_eq(out[k], a[i]) { dup = true; break }; k += 1u64 }
+                if !dup { out.push(val_clone(a[i])) }
+            }
+            i += 1u64
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_ANY, items: move out } })
+    }
+    if op == OP_LIST_EQUALS_SET {
+        let i: u64 = 0u64
+        while i < a.len() {
+            let ok: bool = false
+            let j: u64 = 0u64
+            while j < b.len() { if val_eq(a[i], b[j]) { ok = true; break }; j += 1u64 }
+            if !ok { return .Ok(.Bool { v: false }) }
+            i += 1u64
+        }
+        let j: u64 = 0u64
+        while j < b.len() {
+            let ok: bool = false
+            let k: u64 = 0u64
+            while k < a.len() { if val_eq(b[j], a[k]) { ok = true; break }; k += 1u64 }
+            if !ok { return .Ok(.Bool { v: false }) }
+            j += 1u64
+        }
+        return .Ok(.Bool { v: true })
+    }
+    // MULTISET
+    if a.len() != b.len() { return .Ok(.Bool { v: false }) }
+    let used: Vec<bool> = Vec.with_capacity<bool>(b.len())
+    let u: u64 = 0u64
+    while u < b.len() { used.push(false); u += 1u64 }
+    let i: u64 = 0u64
+    while i < a.len() {
+        let found: bool = false
+        let j: u64 = 0u64
+        while j < b.len() {
+            if !used[j] && val_eq(a[i], b[j]) { used[j] = true; found = true; break }
+            j += 1u64
+        }
+        if !found { return .Ok(.Bool { v: false }) }
+        i += 1u64
+    }
+    .Ok(.Bool { v: true })
+}
+
+/// Applies an `OpVal` to `args` in pure mode (supports partial application / currying).
+pub fn apply_op_pure(op: OpVal, args: Vec<IdValue>, env: PureEnv, mut bud: EvalBudget) -> Result<IdValue, EvalError> {
+    if !bud.tick() { return .Err(.BudgetExceeded { msg: "step limit" }) }
+    if bud.depth >= bud.max_depth { return .Err(.BudgetExceeded { msg: "recursion depth" }) }
+    bud.depth += 1u32
+    let res: Result<IdValue, EvalError> = apply_op_pure_inner(op, args, env, mut bud)
+    bud.depth -= 1u32
+    res
+}
+
+priv fn apply_op_pure_inner(op: OpVal, args: Vec<IdValue>, env: PureEnv, mut bud: EvalBudget) -> Result<IdValue, EvalError> {
+    match op {
+        .Curried { inner, args: bound } => {
+            if inner.is_empty() { return .Err(.TypeError { msg: "empty curried op" }) }
+            let all: Vec<IdValue> = Vec.with_capacity<IdValue>(bound.len() + args.len())
+            let i: u64 = 0u64
+            while i < bound.len() { all.push(val_clone(bound[i])); i += 1u64 }
+            let j: u64 = 0u64
+            while j < args.len() { all.push(val_clone(args[j])); j += 1u64 }
+            apply_op_pure(inner[0u64], all, env, mut bud)
+        }
+        .Pipe { f, g } => {
+            if f.is_empty() || g.is_empty() { return .Err(.TypeError { msg: "empty pipe" }) }
+            let fa: u64 = op_arity(f[0u64], env.ops).to_u64()
+            if args.len() < fa {
+                let ca: Vec<IdValue> = Vec.new<IdValue>()
+                let i: u64 = 0u64
+                while i < args.len() { ca.push(val_clone(args[i])); i += 1u64 }
+                return .Ok(.Op { v: .Curried { inner: op_box(.Pipe { f: op_box(op_clone(f[0u64])), g: op_box(op_clone(g[0u64])) }), args: move ca } })
+            }
+            let mid: IdValue = match apply_op_pure(f[0u64], args, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            apply_op_pure(g[0u64], val_box(move mid), env, mut bud)
+        }
+        .Pipe2 { f, g, h } => {
+            if f.is_empty() || g.is_empty() || h.is_empty() || args.is_empty() { return .Err(.TypeError { msg: "pipe2 args" }) }
+            let r1: IdValue = match apply_op_pure(f[0u64], val_box(val_clone(args[0u64])), env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            let r2: IdValue = match apply_op_pure(g[0u64], val_box(val_clone(args[0u64])), env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            let pair: Vec<IdValue> = Vec.with_capacity<IdValue>(2u64)
+            pair.push(move r1)
+            pair.push(move r2)
+            apply_op_pure(h[0u64], pair, env, mut bud)
+        }
+        .Flip { inner } => {
+            if inner.is_empty() { return .Err(.TypeError { msg: "empty flip" }) }
+            if args.len() < 2u64 {
+                let ca: Vec<IdValue> = Vec.new<IdValue>()
+                let i: u64 = 0u64
+                while i < args.len() { ca.push(val_clone(args[i])); i += 1u64 }
+                return .Ok(.Op { v: .Curried { inner: op_box(.Flip { inner: op_box(op_clone(inner[0u64])) }), args: move ca } })
+            }
+            let sw: Vec<IdValue> = Vec.with_capacity<IdValue>(args.len())
+            sw.push(val_clone(args[1u64]))
+            sw.push(val_clone(args[0u64]))
+            let i: u64 = 2u64
+            while i < args.len() { sw.push(val_clone(args[i])); i += 1u64 }
+            apply_op_pure(inner[0u64], sw, env, mut bud)
+        }
+        .Conj { f, g } => {
+            if f.is_empty() || g.is_empty() || args.is_empty() { return .Err(.TypeError { msg: "conj args" }) }
+            let r1: bool = match apply_op_pure(f[0u64], val_box(val_clone(args[0u64])), env, mut bud) {
+                .Ok(v) => match as_bool(v) { .Ok(b) => b, .Err(e) => return .Err(e) }, .Err(e) => return .Err(e),
+            }
+            if !r1 { return .Ok(.Bool { v: false }) }
+            let r2: bool = match apply_op_pure(g[0u64], val_box(val_clone(args[0u64])), env, mut bud) {
+                .Ok(v) => match as_bool(v) { .Ok(b) => b, .Err(e) => return .Err(e) }, .Err(e) => return .Err(e),
+            }
+            .Ok(.Bool { v: r2 })
+        }
+        .Disj { f, g } => {
+            if f.is_empty() || g.is_empty() || args.is_empty() { return .Err(.TypeError { msg: "disj args" }) }
+            let r1: bool = match apply_op_pure(f[0u64], val_box(val_clone(args[0u64])), env, mut bud) {
+                .Ok(v) => match as_bool(v) { .Ok(b) => b, .Err(e) => return .Err(e) }, .Err(e) => return .Err(e),
+            }
+            if r1 { return .Ok(.Bool { v: true }) }
+            let r2: bool = match apply_op_pure(g[0u64], val_box(val_clone(args[0u64])), env, mut bud) {
+                .Ok(v) => match as_bool(v) { .Ok(b) => b, .Err(e) => return .Err(e) }, .Err(e) => return .Err(e),
+            }
+            .Ok(.Bool { v: r2 })
+        }
+        .Neg { inner } => {
+            if inner.is_empty() || args.is_empty() { return .Err(.TypeError { msg: "neg args" }) }
+            let r: bool = match apply_op_pure(inner[0u64], val_box(val_clone(args[0u64])), env, mut bud) {
+                .Ok(v) => match as_bool(v) { .Ok(b) => b, .Err(e) => return .Err(e) }, .Err(e) => return .Err(e),
+            }
+            .Ok(.Bool { v: !r })
+        }
+        .NetVarById { .. } => {
+            if args.is_empty() { return .Err(.TypeError { msg: "expected var id" }) }
+            let vid: i32 = match as_i32(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+            if vid <= 0i32 { return .Err(.MissingVar { var_id: 0u32 }) }
+            eval_var_pure(vid.to_u32(), env, mut bud)
+        }
+        .RecipeHandler { .. } => .Ok(.List { v: .Mat { elem_vt: VT_RECIPE, items: Vec.new<IdValue>() } }),
+        .Base { id } => {
+            if id.to_u64() >= env.ops.len() { return .Err(.TypeError { msg: "bad op id" }) }
+            let need: u64 = env.ops[id.to_u64()].arity.to_u64()
+            if args.len() < need {
+                let ca: Vec<IdValue> = Vec.with_capacity<IdValue>(args.len())
+                let i: u64 = 0u64
+                while i < args.len() { ca.push(val_clone(args[i])); i += 1u64 }
+                return .Ok(.Op { v: .Curried { inner: op_box(.Base { id: id }), args: move ca } })
+            }
+            if eval_scalar_pure(id, args, env.ops, env.ids, env.reg, mut bud) is .Some(r) { return r }
+            // Higher-order apply/map/filter/reduce
+            if id == OP_OPERATOR_APPLY_0 {
+                let f: OpVal = match as_op(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                return apply_op_pure(f, Vec.new<IdValue>(), env, mut bud)
+            }
+            if id == OP_OPERATOR_APPLY || id == OP_OPERATOR_APPLY_2 || id == OP_OPERATOR_APPLY_3 {
+                let f: OpVal = match as_op(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let sub: Vec<IdValue> = Vec.new<IdValue>()
+                let i: u64 = 1u64
+                while i < need { sub.push(val_clone(args[i])); i += 1u64 }
+                return apply_op_pure(f, sub, env, mut bud)
+            }
+            if id == OP_OPERATOR_APPLY_N {
+                let f: OpVal = match as_op(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let l: IdList = match as_list(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let items: Vec<IdValue> = match list_mat_pure(l, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                return apply_op_pure(f, items, env, mut bud)
+            }
+            if id == OP_OPERATOR_MAP {
+                let f: OpVal = match as_op(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let l: IdList = match as_list(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                if list_is_infinite(l) {
+                    return .Ok(.List { v: .Mapped { src: list_box(move l), op: op_box(move f) } })
+                }
+                let items: Vec<IdValue> = match list_mat_pure(l, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let out: Vec<IdValue> = Vec.with_capacity<IdValue>(items.len())
+                let i: u64 = 0u64
+                while i < items.len() {
+                    let r: IdValue = match apply_op_pure(f, val_box(val_clone(items[i])), env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                    out.push(move r)
+                    i += 1u64
+                }
+                return .Ok(.List { v: .Mat { elem_vt: VT_ANY, items: move out } })
+            }
+            if id == OP_OPERATOR_FILTER {
+                let f: OpVal = match as_op(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let l: IdList = match as_list(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                if list_is_infinite(l) {
+                    return .Ok(.List { v: .Filtered { src: list_box(move l), op: op_box(move f) } })
+                }
+                let items: Vec<IdValue> = match list_mat_pure(l, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let out: Vec<IdValue> = Vec.new<IdValue>()
+                let i: u64 = 0u64
+                while i < items.len() {
+                    let pv: IdValue = match apply_op_pure(f, val_box(val_clone(items[i])), env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                    let keep: bool = match as_bool(pv) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                    if keep { out.push(val_clone(items[i])) }
+                    i += 1u64
+                }
+                return .Ok(.List { v: .Mat { elem_vt: VT_ANY, items: move out } })
+            }
+            if id == OP_OPERATOR_REDUCE || id == OP_OPERATOR_REDUCE1 {
+                let f: OpVal = match as_op(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let l: IdList = match as_list(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let items: Vec<IdValue> = match list_mat_pure(l, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let (acc, start_i): (IdValue, u64) = if id == OP_OPERATOR_REDUCE {
+                    (val_clone(args[2u64]), 0u64)
+                } else {
+                    if items.is_empty() { return .Err(.IndexError { msg: "reduce1 on empty list" }) }
+                    (val_clone(items[0u64]), 1u64)
+                }
+                let i: u64 = start_i
+                while i < items.len() {
+                    let pair: Vec<IdValue> = Vec.with_capacity<IdValue>(2u64)
+                    pair.push(acc)
+                    pair.push(val_clone(items[i]))
+                    acc = match apply_op_pure(f, pair, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                    i += 1u64
+                }
+                return .Ok(acc)
+            }
+            // Lazy-safe list ops
+            if id == OP_LIST_EMPTY || id == OP_LIST_NOT_EMPTY {
+                let l: IdList = match as_list(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let has0: bool = match list_get_pure(l, 0u64, env, mut bud) { .Ok(o) => o.is_some(), .Err(e) => return .Err(e) }
+                return .Ok(.Bool { v: if id == OP_LIST_EMPTY { !has0 } else { has0 } })
+            }
+            if id == OP_LIST_HEAD {
+                let l: IdList = match as_list(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                return match list_get_pure(l, 0u64, env, mut bud) {
+                    .Ok(o) => match o { .Some(v) => .Ok(v), .None => .Err(.IndexError { msg: "head of empty list" }) },
+                    .Err(e) => .Err(e),
+                }
+            }
+            if id == OP_LIST_ELEMENT || id == OP_LIST_ELEMENT_DEFAULT {
+                let l: IdList = match as_list(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let idx: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                if idx < 0i32 {
+                    if id == OP_LIST_ELEMENT_DEFAULT { return .Ok(val_clone(args[2u64])) }
+                    return .Err(.IndexError { msg: "negative index" })
+                }
+                return match list_get_pure(l, idx.to_u64(), env, mut bud) {
+                    .Ok(o) => match o {
+                        .Some(v) => .Ok(v),
+                        .None => if id == OP_LIST_ELEMENT_DEFAULT { .Ok(val_clone(args[2u64])) } else { .Err(.IndexError { msg: "index ${idx} out of bounds" }) },
+                    },
+                    .Err(e) => .Err(e),
+                }
+            }
+            if id == OP_LIST_SLICE {
+                let l: IdList = match as_list(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let from: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let to: i32 = match as_i32(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                if from < 0i32 || to < from { return .Err(.IndexError { msg: "invalid slice" }) }
+                if (to - from).to_u32() > bud.max_list { return .Err(.BudgetExceeded { msg: "slice too large" }) }
+                let out: Vec<IdValue> = Vec.new<IdValue>()
+                let k: i32 = from
+                while k < to {
+                    match list_get_pure(l, k.to_u64(), env, mut bud) {
+                        .Ok(o) => match o { .Some(v) => out.push(move v), .None => break },
+                        .Err(e) => return .Err(e),
+                    }
+                    k += 1i32
+                }
+                return .Ok(.List { v: .Mat { elem_vt: VT_ANY, items: move out } })
+            }
+            if id == OP_LIST_CONTAINS_PREDICATE || id == OP_LIST_COUNT_PREDICATE {
+                let l: IdList = match as_list(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let f: OpVal = match as_op(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                if id == OP_LIST_CONTAINS_PREDICATE {
+                    let i: u64 = 0u64
+                    while i < bud.max_list.to_u64() {
+                        match list_get_pure(l, i, env, mut bud) {
+                            .Ok(o) => match o {
+                                .None => return .Ok(.Bool { v: false }),
+                                .Some(v) => {
+                                    let pv: IdValue = match apply_op_pure(f, val_box(move v), env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                                    let ok: bool = match as_bool(pv) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                                    if ok { return .Ok(.Bool { v: true }) }
+                                }
+                            },
+                            .Err(e) => return .Err(e),
+                        }
+                        i += 1u64
+                    }
+                    return .Err(.BudgetExceeded { msg: "predicate scan limit" })
+                }
+                let items: Vec<IdValue> = match list_mat_pure(l, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let cnt: i32 = 0i32
+                let i: u64 = 0u64
+                while i < items.len() {
+                    let pv: IdValue = match apply_op_pure(f, val_box(val_clone(items[i])), env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                    if match as_bool(pv) { .Ok(x) => x, .Err(e) => return .Err(e) } { cnt += 1i32 }
+                    i += 1u64
+                }
+                return .Ok(.Int { v: cnt })
+            }
+            if id == OP_LIST_UNIQ_PREDICATE {
+                let l: IdList = match as_list(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let f: OpVal = match as_op(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let items: Vec<IdValue> = match list_mat_pure(l, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let out: Vec<IdValue> = Vec.new<IdValue>()
+                let i: u64 = 0u64
+                while i < items.len() {
+                    let dup: bool = false
+                    let j: u64 = 0u64
+                    while j < out.len() {
+                        let pair: Vec<IdValue> = Vec.with_capacity<IdValue>(2u64)
+                        pair.push(val_clone(out[j]))
+                        pair.push(val_clone(items[i]))
+                        let pv: IdValue = match apply_op_pure(f, pair, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                        if match as_bool(pv) { .Ok(x) => x, .Err(e) => return .Err(e) } { dup = true; break }
+                        j += 1u64
+                    }
+                    if !dup { out.push(val_clone(items[i])) }
+                    i += 1u64
+                }
+                return .Ok(.List { v: .Mat { elem_vt: VT_ANY, items: move out } })
+            }
+            if id == OP_LIST_INTERSECTION || id == OP_LIST_EQUALS_SET || id == OP_LIST_EQUALS_MULTISET {
+                let la: IdList = match as_list(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let lb: IdList = match as_list(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let a: Vec<IdValue> = match list_mat_pure(la, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let b: Vec<IdValue> = match list_mat_pure(lb, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                return eval_list_pair(id, a, b)
+            }
+            if id == OP_LIST_LENGTH || id == OP_LIST_CONTAINS || id == OP_LIST_COUNT || id == OP_LIST_UNIQ
+                || id == OP_OBJECT_ITEMSTACK_LIST_COUNT || id == OP_NBT_FROM_TAG_LIST || id == OP_NBT_FROM_BYTE_LIST
+                || id == OP_NBT_FROM_INT_LIST || id == OP_NBT_FROM_LONG_LIST
+            {
+                let l: IdList = match as_list(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let items: Vec<IdValue> = match list_mat_pure(l, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                return eval_list_common(id, items, args, env.ops, env.reg, env.ids)
+            }
+            if id == OP_STRING_JOIN || id == OP_INGREDIENTS_WITH_ITEMS || id == OP_INGREDIENTS_WITH_FLUIDS || id == OP_INGREDIENTS_WITH_ENERGIES {
+                let l: IdList = match as_list(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let items: Vec<IdValue> = match list_mat_pure(l, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                return eval_list_common(id, items, args, env.ops, env.reg, env.ids)
+            }
+            if id == OP_NBT_COMPOUND_WITH_LIST_TAG || id == OP_NBT_COMPOUND_WITH_LIST_BYTE
+                || id == OP_NBT_COMPOUND_WITH_LIST_INT || id == OP_NBT_COMPOUND_WITH_LIST_LONG
+            {
+                let l: IdList = match as_list(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                let items: Vec<IdValue> = match list_mat_pure(l, env, mut bud) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                return eval_list_common(id, items, args, env.ops, env.reg, env.ids)
+            }
+            // Pure-mode defaults for item maxsize/stackable/modname (live mode queries WorldRead/Core)
+            if id == OP_OBJECT_ITEMSTACK_MAXSIZE {
+                let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                return .Ok(.Int { v: if s.is_empty() { 0i32 } else { s.max_stack.to_i32() } })
+            }
+            if id == OP_OBJECT_ITEMSTACK_ISSTACKABLE {
+                let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+                return .Ok(.Bool { v: !s.is_empty() && s.max_stack > 1u16 })
+            }
+            .Err(.MissingNode { msg: "requires live world" })
+        }
+    }
+}
+
+/// Evaluates a `VarFacade` in pure mode with cycle detection.
+pub fn eval_facade_pure(f: VarFacade, env: PureEnv, mut bud: EvalBudget) -> Result<IdValue, EvalError> {
+    if !bud.tick() { return .Err(.BudgetExceeded { msg: "step limit" }) }
+    if bud.depth >= bud.max_depth { return .Err(.BudgetExceeded { msg: "recursion depth" }) }
+    match f {
+        .Empty => .Err(.EmptyCard),
+        .Value { val, .. } => .Ok(val_clone(val)),
+        .Aspect { part_id, .. } => .Err(.MissingPart { part_id: part_id }),
+        .Operator { var_id, op, input_ids, .. } => {
+            if var_id != 0u32 && bud.visiting.contains(var_id) { return .Err(.Cycle { var_id: var_id }) }
+            if var_id != 0u32 { bud.visiting.push(var_id) }
+            bud.depth += 1u32
+            // Short-circuit GENERAL_CHOICE!
+            let res: Result<IdValue, EvalError> = if (op is .Base { id: bid }) && bid == OP_GENERAL_CHOICE && input_ids.len() == 3u64 {
+                match eval_var_pure(input_ids[0u64], env, mut bud) {
+                    .Ok(cv) => match as_bool(cv) {
+                        .Ok(cond) => eval_var_pure(if cond { input_ids[1u64] } else { input_ids[2u64] }, env, mut bud),
+                        .Err(e) => .Err(e),
+                    },
+                    .Err(e) => .Err(e),
+                }
+            } else {
+                let args: Vec<IdValue> = Vec.with_capacity<IdValue>(input_ids.len())
+                let err: Option<EvalError> = .None
+                let i: u64 = 0u64
+                while i < input_ids.len() {
+                    match eval_var_pure(input_ids[i], env, mut bud) {
+                        .Ok(v) => args.push(move v),
+                        .Err(e) => { err = .Some(e); break }
+                    }
+                    i += 1u64
+                }
+                match err {
+                    .Some(e) => .Err(e),
+                    .None => apply_op_pure(op, args, env, mut bud),
+                }
+            }
+            bud.depth -= 1u32
+            if var_id != 0u32 { let _ = try { bud.visiting.pop()? } catch { NotFound { .. } => 0u32 } }
+            res
+        }
+        .Proxy { proxy_id, .. } => {
+            let tag: u32 = proxy_id | 0x8000_0000u32
+            if bud.visiting.contains(tag) { return .Err(.Cycle { var_id: proxy_id }) }
+            let .Some(inner) = env.proxies.lookup(proxy_id) else { return .Err(.MissingNode { msg: "Missing proxy #${proxy_id}" }) }
+            bud.visiting.push(tag)
+            bud.depth += 1u32
+            let r: Result<IdValue, EvalError> = eval_facade_pure(inner, env, mut bud)
+            bud.depth -= 1u32
+            let _ = try { bud.visiting.pop()? } catch { NotFound { .. } => 0u32 }
+            r
+        }
+        .Delay { delay_id, .. } => {
+            let .Some(hist) = env.delays.lookup(delay_id) else { return .Err(.MissingNode { msg: "Missing delay #${delay_id}" }) }
+            let out: Vec<IdValue> = Vec.with_capacity<IdValue>(hist.len())
+            let i: u64 = 0u64
+            while i < hist.len() { out.push(val_clone(hist[i])); i += 1u64 }
+            .Ok(.List { v: .Mat { elem_vt: VT_ANY, items: move out } })
+        }
+    }
+}
+
+/// Evaluates variable `var_id` in `PureEnv`.
+pub fn eval_var_pure(var_id: u32, env: PureEnv, mut bud: EvalBudget) -> Result<IdValue, EvalError> {
+    if var_id == 0u32 { return .Err(.MissingVar { var_id: 0u32 }) }
+    if bud.visiting.contains(var_id) { return .Err(.Cycle { var_id: var_id }) }
+    let .Some(f) = env.vars.lookup(var_id) else { return .Err(.MissingVar { var_id: var_id }) }
+    eval_facade_pure(f, env, mut bud)
+}
+
+// --- Live world-backed operator helpers (called from eval_live in aspects.blood) ---
+
+priv fn mod_name_for_ns(ns: str) -> str needs { marrow.Core } {
+    if ns == "minecraft" { return "Minecraft" }
+    if ns == ID_NS { return "Integrated Dynamics" }
+    let buf: [u8; 128] = [0u8; 128]
+    let n: i64 = marrow.Core.mod_name_for_namespace(ns, mut buf)
+    if n > 0i64 && n <= 128i64 {
+        let s: Option<str> = try { .Some(std.text.from_utf8_slice(buf[0u64..n.to_u64()])?) } catch { std.Malformed { .. } => .None }
+        if s is .Some(v) { if !v.is_empty() { return v } }
+    }
+    ns.clone()
+}
+
+priv fn read_entry_tags(kind: u8, entry_hash: u64, max_list: u64) -> Vec<IdValue> needs { marrow.Data } {
+    let out: Vec<IdValue> = Vec.new<IdValue>()
+    if entry_hash == 0u64 { return out }
+    let buf: [u8; 4096] = [0u8; 4096]
+    let got: i64 = marrow.Data.entry_tags(kind, entry_hash, mut buf)
+    if got <= 0i64 { return out }
+    let used: u64 = if got.to_u64() > 4096u64 { 4096u64 } else { got.to_u64() }
+    let off: u64 = 0u64
+    let nbuf: [u8; 256] = [0u8; 256]
+    while off + 8u64 <= used && out.len() < max_list {
+        let th: u64 = wire.get_u64_le(buf, off)
+        off += 8u64
+        let nl: i64 = marrow.Data.tag_name(kind, th, mut nbuf)
+        if nl > 0i64 && nl <= 256i64 {
+            let s: Option<str> = try { .Some(std.text.from_utf8_slice(nbuf[0u64..nl.to_u64()])?) } catch { std.Malformed { .. } => .None }
+            if s is .Some(tn) { out.push(.Str { v: move tn }) }
+        }
+    }
+    out
+}
+
+/// Evaluates a world-backed `Block`, `ItemStack`, `Entity`, or `FluidStack` operator against live Marrow services.
+pub fn eval_world_object_op(
+    op: u16,
+    args: Vec<IdValue>,
+    ids: IdCatalog,
+    reg: RegistryCache,
+    meta: IdMetaStore,
+    max_list: u64,
+) -> Result<IdValue, EvalError> needs { marrow.Core, marrow.WorldRead, marrow.Data } {
+    // Block ops
+    if op == OP_OBJECT_BLOCK_OPAQUE {
+        let sn: str = match as_block(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if sn.is_empty() { return .Ok(.Bool { v: false }) }
+        let .Some(sid) = marrow.WorldRead.block_state_id(sn) else { return .Ok(.Bool { v: false }) }
+        let out: [marrow.BlockFacts; 1] = [marrow.block_facts_empty()]
+        if marrow.WorldRead.block_facts([sid], mut out) == 0u32 { return .Ok(.Bool { v: false }) }
+        return .Ok(.Bool { v: (out[0u64].flags & marrow.BLOCK_OCCLUDES) != 0u32 })
+    }
+    if op == OP_OBJECT_BLOCK_ITEMSTACK {
+        let sn: str = match as_block(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if sn.is_empty() { return .Ok(.Item { stack: IdStack.empty() }) }
+        let .Some(sid) = marrow.WorldRead.block_state_id(sn) else { return .Ok(.Item { stack: IdStack.empty() }) }
+        let ih: u64 = marrow.WorldRead.block_to_item(sid)
+        return .Ok(.Item { stack: if ih == 0u64 { IdStack.empty() } else { IdStack.new(ih, 0u32, ids.default_max_stack(ih), 1i64) } })
+    }
+    if op == OP_OBJECT_BLOCK_MODNAME {
+        let sn: str = match as_block(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if sn.is_empty() { return .Ok(.Str { v: "" }) }
+        return .Ok(.Str { v: mod_name_for_ns(id_namespace(block_base_id(sn))) })
+    }
+    if op == OP_OBJECT_BLOCK_ISSHEARABLE {
+        let sn: str = match as_block(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if sn.is_empty() { return .Ok(.Bool { v: false }) }
+        let bh: u64 = content.id_hash_full(block_base_id(sn))
+        let ok: bool = marrow.Data.tag_has(content.id_hash_full("minecraft:leaves"), resource.key_from_bits(bh))
+            || marrow.Data.tag_has(content.id_hash_full("minecraft:wool"), resource.key_from_bits(bh))
+            || sn == "minecraft:cobweb" || sn == "minecraft:vine" || sn == "minecraft:short_grass" || sn == "minecraft:fern"
+        return .Ok(.Bool { v: ok })
+    }
+    if op == OP_OBJECT_BLOCK_PLANTAGE {
+        let sn: str = match as_block(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if sn.is_empty() { return .Ok(.Int { v: 0i32 }) }
+        let .Some(sid) = marrow.WorldRead.block_state_id(sn) else { return .Ok(.Int { v: 0i32 }) }
+        let pbuf: [u8; 32] = [0u8; 32]
+        let n: i32 = marrow.WorldRead.block_state_prop(sid, "age", mut pbuf)
+        if n > 0i32 && n <= 32i32 {
+            let s: str = try { std.text.from_utf8_slice(pbuf[0u64..n.to_u64()])? } catch { std.Malformed { .. } => "0" }
+            let v: i64 = try { std.num.parse_i64(s.trim())? } catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }
+            return .Ok(.Int { v: v.to_i32() })
+        }
+        return .Ok(.Int { v: 0i32 })
+    }
+    if op == OP_OBJECT_BLOCK_TAG {
+        let sn: str = match as_block(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let bh: u64 = if sn.is_empty() { 0u64 } else { content.id_hash_full(block_base_id(sn)) }
+        return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: read_entry_tags(marrow.TAG_KIND_BLOCK, bh, max_list) } })
+    }
+    if op == OP_OBJECT_BLOCK_TAG_STACKS {
+        let tn: str = match as_str(args[0u64]) { .Ok(x) => x.trim(), .Err(e) => return .Err(e) }
+        let th: u64 = content.id_hash_full(if tn.contains(":") { tn } else { "minecraft:${tn}" })
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let i: u64 = 0u64
+        while i < reg.block_list.len() && out.len() < max_list {
+            let bh: u64 = content.id_hash_full(reg.block_list[i])
+            if marrow.Data.tag_has(th, resource.key_from_bits(bh)) { out.push(.Block { state_name: reg.block_list[i].clone() }) }
+            i += 1u64
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_BLOCK, items: move out } })
+    }
+
+    // ItemStack ops
+    if op == OP_OBJECT_ITEMSTACK_MAXSIZE || op == OP_OBJECT_ITEMSTACK_ISSTACKABLE
+        || op == OP_OBJECT_ITEMSTACK_ISDAMAGEABLE || op == OP_OBJECT_ITEMSTACK_DAMAGE
+        || op == OP_OBJECT_ITEMSTACK_MAXDAMAGE || op == OP_OBJECT_ITEMSTACK_ISENCHANTED
+    {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if s.is_empty() {
+            if op == OP_OBJECT_ITEMSTACK_ISSTACKABLE || op == OP_OBJECT_ITEMSTACK_ISDAMAGEABLE || op == OP_OBJECT_ITEMSTACK_ISENCHANTED {
+                return .Ok(.Bool { v: false })
+            }
+            return .Ok(.Int { v: 0i32 })
+        }
+        let det: Option<marrow.ItemDetails> = marrow.WorldRead.item_details_for(s.item_hash, s.meta_id)
+        let (ms, dmg, mdmg, enc): (u32, u32, u32, u32) = match det {
+            .Some(d) => (d.max_stack, d.damage, d.max_damage, d.enchant_count),
+            .None => (s.max_stack.to_u32(), 0u32, 0u32, 0u32),
+        }
+        if op == OP_OBJECT_ITEMSTACK_MAXSIZE { return .Ok(.Int { v: ms.to_i32() }) }
+        if op == OP_OBJECT_ITEMSTACK_ISSTACKABLE { return .Ok(.Bool { v: ms > 1u32 && (mdmg == 0u32 || dmg == 0u32) }) }
+        if op == OP_OBJECT_ITEMSTACK_ISDAMAGEABLE { return .Ok(.Bool { v: mdmg > 0u32 }) }
+        if op == OP_OBJECT_ITEMSTACK_DAMAGE { return .Ok(.Int { v: dmg.to_i32() }) }
+        if op == OP_OBJECT_ITEMSTACK_MAXDAMAGE { return .Ok(.Int { v: mdmg.to_i32() }) }
+        return .Ok(.Bool { v: enc > 0u32 })
+    }
+    if op == OP_OBJECT_ITEMSTACK_BLOCK {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if s.is_empty() { return .Ok(.Block { state_name: "" }) }
+        let .Some(sid) = marrow.WorldRead.item_to_block(s.item_hash) else { return .Ok(.Block { state_name: "" }) }
+        return .Ok(.Block { state_name: read_block_state_name(sid) })
+    }
+    if op == OP_OBJECT_ITEMSTACK_MODNAME {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let nm: str = reg.item_id(s.item_hash)
+        if nm.is_empty() { return .Ok(.Str { v: "" }) }
+        return .Ok(.Str { v: mod_name_for_ns(id_namespace(nm)) })
+    }
+    if op == OP_OBJECT_ITEMSTACK_TAG {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: read_entry_tags(marrow.TAG_KIND_ITEM, s.item_hash, max_list) } })
+    }
+    if op == OP_OBJECT_ITEMSTACK_TAG_STACKS {
+        let tn: str = match as_str(args[0u64]) { .Ok(x) => x.trim(), .Err(e) => return .Err(e) }
+        let th: u64 = content.id_hash_full(if tn.contains(":") { tn } else { "minecraft:${tn}" })
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let i: u64 = 0u64
+        while i < reg.item_list.len() && out.len() < max_list {
+            let ih: u64 = content.id_hash_full(reg.item_list[i])
+            if marrow.Data.tag_has(th, resource.key_from_bits(ih)) {
+                out.push(.Item { stack: IdStack.new(ih, 0u32, ids.default_max_stack(ih), 1i64) })
+            }
+            i += 1u64
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_ITEM, items: move out } })
+    }
+    if op == OP_OBJECT_ITEMSTACK_ISENERGYCONTAINER || op == OP_OBJECT_ITEMSTACK_STOREDENERGY || op == OP_OBJECT_ITEMSTACK_ENERGYCAPACITY {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let is_e: bool = s.item_hash == ids.b_energy_battery || s.item_hash == ids.b_energy_battery_creative
+            || s.item_hash == ids.b_mech_squeezer || s.item_hash == ids.b_mech_drying_basin
+        if op == OP_OBJECT_ITEMSTACK_ISENERGYCONTAINER { return .Ok(.Bool { v: is_e }) }
+        if !is_e { return .Ok(.Int { v: 0i32 }) }
+        if s.item_hash == ids.b_energy_battery_creative { return .Ok(.Int { v: std.i32.MAX }) }
+        let def_cap: i64 = if s.item_hash == ids.b_energy_battery { 1_000_000i64 } else { 100_000i64 }
+        let (en, cap): (i64, i64) = meta.read_energy(s.meta_id, def_cap)
+        let v: i64 = if op == OP_OBJECT_ITEMSTACK_STOREDENERGY { en } else { cap }
+        return .Ok(.Int { v: if v > 2147483647i64 { std.i32.MAX } else { v.to_i32() } })
+    }
+    if op == OP_OBJECT_ITEMSTACK_HASINVENTORY || op == OP_OBJECT_ITEMSTACK_INVENTORYSIZE || op == OP_OBJECT_ITEMSTACK_INVENTORY {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let info: Option<marrow.ItemContainerInfo> = if s.meta_id == 0u32 { .None } else { marrow.WorldRead.item_container_info(s.meta_id) }
+        let has: bool = match info {
+            .Some(ci) => (ci.flags & (marrow.CONTAINER_INFO_HAS_CONTAINER | marrow.CONTAINER_INFO_HAS_BUNDLE)) != 0u32,
+            .None => false,
+        }
+        if op == OP_OBJECT_ITEMSTACK_HASINVENTORY { return .Ok(.Bool { v: has }) }
+        let sz: u32 = match info { .Some(ci) => ci.slot_count, .None => 0u32 }
+        if op == OP_OBJECT_ITEMSTACK_INVENTORYSIZE { return .Ok(.Int { v: sz.to_i32() }) }
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if has && sz > 0u32 {
+            let sbuf: [marrow.ContainerSlot; 64] = [marrow.container_slot_empty(); 64]
+            let got: u32 = marrow.WorldRead.item_container_slots(s.meta_id, 0u32, mut sbuf)
+            let i: u64 = 0u64
+            while i < got.to_u64() && i < 64u64 && out.len() < max_list {
+                let cs: marrow.ContainerSlot = sbuf[i]
+                out.push(.Item { stack: IdStack.new(cs.item_hash, cs.meta_id, ids.default_max_stack(cs.item_hash), cs.count.to_i64()) })
+                i += 1u64
+            }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_ITEM, items: move out } })
+    }
+    if op == OP_OBJECT_ITEMSTACK_DATA || op == OP_OBJECT_ITEMSTACK_HASDATA || op == OP_OBJECT_ITEMSTACK_DATA_KEYS || op == OP_OBJECT_ITEMSTACK_DATA_VALUE {
+        let s: IdStack = match as_item(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        if s.is_empty() {
+            if op == OP_OBJECT_ITEMSTACK_HASDATA { return .Ok(.Bool { v: false }) }
+            if op == OP_OBJECT_ITEMSTACK_DATA_KEYS { return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: Vec.new<IdValue>() } }) }
+            return .Ok(.Nbt { v: .End })
+        }
+        let tag: NbtTag = meta_to_nbt_live(s.item_hash, s.meta_id)
+        if op == OP_OBJECT_ITEMSTACK_HASDATA { return .Ok(.Bool { v: !(tag is .End) }) }
+        if op == OP_OBJECT_ITEMSTACK_DATA { return .Ok(.Nbt { v: move tag }) }
+        if op == OP_OBJECT_ITEMSTACK_DATA_KEYS {
+            let out: Vec<IdValue> = Vec.new<IdValue>()
+            if tag is .Compound { entries } {
+                let i: u64 = 0u64
+                while i < entries.len() { out.push(.Str { v: entries[i].key.clone() }); i += 1u64 }
+            }
+            return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: move out } })
+        }
+        let k: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.Nbt { v: match nbt_get(tag, k) { .Some(v) => v, .None => .End } })
+    }
+    if op == OP_OBJECT_ITEMSTACK_WITH_DATA {
+        // Note: mutating/interning a new DataComponentPatch requires WorldWrite; handled in eval_live_with_write or returns unchanged if read-only.
+        return .Err(.BlockedOnCore { gap: "GAP-ID-06", detail: "with_data in read-only eval" })
+    }
+
+    // Fluid tag/modname ops
+    if op == OP_OBJECT_FLUIDSTACK_MODNAME {
+        let f: FluidStack = match as_fluid(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        let nm: str = reg.fluid_id(f.fluid_hash)
+        if nm.is_empty() { return .Ok(.Str { v: "" }) }
+        return .Ok(.Str { v: mod_name_for_ns(id_namespace(nm)) })
+    }
+    if op == OP_OBJECT_FLUIDSTACK_TAG {
+        let f: FluidStack = match as_fluid(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+        return .Ok(.List { v: .Mat { elem_vt: VT_STRING, items: read_entry_tags(marrow.TAG_KIND_FLUID, f.fluid_hash, max_list) } })
+    }
+    if op == OP_OBJECT_FLUIDSTACK_TAG_STACKS {
+        let tn: str = match as_str(args[0u64]) { .Ok(x) => x.trim(), .Err(e) => return .Err(e) }
+        let th: u64 = content.id_hash_full(if tn.contains(":") { tn } else { "minecraft:${tn}" })
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        let i: u64 = 0u64
+        while i < reg.fluid_list.len() && out.len() < max_list {
+            let fh: u64 = content.id_hash_full(reg.fluid_list[i])
+            if marrow.Data.tag_has(th, resource.key_from_bits(fh)) { out.push(.Fluid { stack: FluidStack.new(fh, 1000i64) }) }
+            i += 1u64
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_FLUID, items: move out } })
+    }
+
+    // Entity ops
+    let raw_eid: u64 = match as_entity(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
+    let eid: ai.EntityId = ai.EntityId { bits: raw_eid }
+    let info_opt: Option<marrow.EntityInfo> = if raw_eid == 0u64 { .None } else { marrow.WorldRead.entity_get(eid) }
+    if op == OP_OBJECT_ENTITY_ISMOB {
+        return .Ok(.Bool { v: match info_opt { .Some(i) => (i.flags & marrow.ENTITY_FLAG_MOB) != 0u32, .None => false } })
+    }
+    if op == OP_OBJECT_ENTITY_ISANIMAL {
+        return .Ok(.Bool { v: match info_opt { .Some(i) => (i.flags & marrow.ENTITY_FLAG_AGEABLE) != 0u32 && (i.flags & marrow.ENTITY_FLAG_HOSTILE) == 0u32, .None => false } })
+    }
+    if op == OP_OBJECT_ENTITY_ISITEM {
+        return .Ok(.Bool { v: match info_opt { .Some(i) => i.type_hash == ids.e_item, .None => false } })
+    }
+    if op == OP_OBJECT_ENTITY_ISPLAYER {
+        return .Ok(.Bool { v: match info_opt { .Some(i) => i.type_hash == ids.e_player, .None => false } })
+    }
+    if op == OP_OBJECT_ENTITY_ISMINECART {
+        let nm: str = match info_opt { .Some(i) => reg.entity_id(i.type_hash), .None => "" }
+        return .Ok(.Bool { v: nm.ends_with("minecart") })
+    }
+    if op == OP_OBJECT_ENTITY_ITEMSTACK || op == OP_OBJECT_ENTITY_HELDITEM_MAIN || op == OP_OBJECT_ITEMFRAME_CONTENTS {
+        if raw_eid == 0u64 { return .Ok(.Item { stack: IdStack.empty() }) }
+        let sh: marrow.StackHandle = marrow.WorldRead.entity_item(eid, marrow.ENTITY_HAND_MAIN)
+        return .Ok(.Item { stack: sh_to_stack(sh, ids) })
+    }
+    if op == OP_OBJECT_ENTITY_HELDITEM_OFF {
+        if raw_eid == 0u64 { return .Ok(.Item { stack: IdStack.empty() }) }
+        let sh: marrow.StackHandle = marrow.WorldRead.entity_item(eid, marrow.ENTITY_HAND_OFF)
+        return .Ok(.Item { stack: sh_to_stack(sh, ids) })
+    }
+    if op == OP_OBJECT_ENTITY_HEALTH {
+        return .Ok(.Double { v: match info_opt { .Some(i) => i.health.to_f64(), .None => 0.0f64 } })
+    }
+    if op == OP_OBJECT_ENTITY_WIDTH {
+        return .Ok(.Double { v: match info_opt { .Some(i) => i.bb_max.x - i.bb_min.x, .None => 0.0f64 } })
+    }
+    if op == OP_OBJECT_ENTITY_HEIGHT {
+        return .Ok(.Double { v: match info_opt { .Some(i) => i.bb_max.y - i.bb_min.y, .None => 0.0f64 } })
+    }
+    if op == OP_OBJECT_ENTITY_ISBURNING {
+        return .Ok(.Bool { v: match info_opt { .Some(i) => (i.flags & marrow.ENTITY_FLAG_ON_FIRE) != 0u32, .None => false } })
+    }
+    if op == OP_OBJECT_ENTITY_ISWET {
+        return .Ok(.Bool { v: match info_opt { .Some(i) => (i.flags & marrow.ENTITY_FLAG_IN_WATER) != 0u32, .None => false } })
+    }
+    if op == OP_OBJECT_ENTITY_ISCROUCHING {
+        return .Ok(.Bool { v: match info_opt { .Some(i) => (i.flags & marrow.ENTITY_FLAG_SNEAKING) != 0u32, .None => false } })
+    }
+    if op == OP_OBJECT_ENTITY_ARMORINVENTORY {
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if raw_eid != 0u64 {
+            let sl: u8 = 2u8
+            while sl <= 5u8 {
+                out.push(.Item { stack: sh_to_stack(marrow.WorldRead.entity_item(eid, sl), ids) })
+                sl += 1u8
+            }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_ITEM, items: move out } })
+    }
+    if op == OP_OBJECT_ENTITY_INVENTORY || op == OP_OBJECT_ENTITY_ITEMS {
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if info_opt is .Some(i) {
+            if i.type_hash == ids.e_player {
+                let pid: u32 = (raw_eid & 0xFFFF_FFFFu64).to_u32()
+                let s: u16 = 0u16
+                while s < 36u16 {
+                    out.push(.Item { stack: sh_to_stack(marrow.WorldRead.player_slot_get(pid, s), ids) })
+                    s += 1u16
+                }
+            }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_ITEM, items: move out } })
+    }
+    if op == OP_OBJECT_ENTITY_FLUIDS {
+        return .Ok(.List { v: .Mat { elem_vt: VT_FLUID, items: Vec.new<IdValue>() } })
+    }
+    if op == OP_OBJECT_ENTITY_ENERGY_STORED || op == OP_OBJECT_ENTITY_ENERGY_CAPACITY {
+        return .Ok(.Long { v: 0i64 })
+    }
+    if op == OP_OBJECT_ENTITY_MODNAME {
+        let nm: str = match info_opt { .Some(i) => reg.entity_id(i.type_hash), .None => "" }
+        return .Ok(.Str { v: if nm.is_empty() { "" } else { mod_name_for_ns(id_namespace(nm)) } })
+    }
+    if op == OP_OBJECT_ENTITY_TYPE {
+        let nm: str = match info_opt { .Some(i) => reg.entity_id(i.type_hash), .None => "" }
+        return .Ok(.Str { v: move nm })
+    }
+    if op == OP_OBJECT_ENTITY_MOUNTED {
+        let out: Vec<IdValue> = Vec.new<IdValue>()
+        if raw_eid != 0u64 {
+            let pbuf: [ai.EntityId; 16] = [ai.EntityId { bits: 0u64 }; 16]
+            let n: u32 = marrow.WorldRead.entity_passengers(eid, mut pbuf)
+            let i: u64 = 0u64
+            while i < n.to_u64() && i < 16u64 {
+                out.push(.Entity { entity_id: pbuf[i].bits, label: read_entity_label(pbuf[i], reg) })
+                i += 1u64
+            }
+        }
+        return .Ok(.List { v: .Mat { elem_vt: VT_ENTITY, items: move out } })
+    }
+    if op == OP_OBJECT_ITEMFRAME_ROTATION {
+        if raw_eid == 0u64 { return .Ok(.Int { v: 0i32 }) }
+        let r: i32 = match marrow.WorldRead.entity_details(eid) {
+            .Some(d) => if d.item_rotation == marrow.ED_NONE_U8 { 0i32 } else { d.item_rotation.to_i32() },
+            .None => 0i32,
+        }
+        return .Ok(.Int { v: r })
+    }
+    if op == OP_OBJECT_ENTITY_AGE {
+        if raw_eid == 0u64 { return .Ok(.Int { v: 0i32 }) }
+        let r: i32 = match marrow.WorldRead.entity_details(eid) { .Some(d) => d.age, .None => 0i32 }
+        return .Ok(.Int { v: r })
+    }
+    if op == OP_OBJECT_ENTITY_ISCHILD {
+        return .Ok(.Bool { v: match info_opt { .Some(i) => (i.flags & marrow.ENTITY_FLAG_BABY) != 0u32, .None => false } })
+    }
+    if op == OP_OBJECT_PLAYER_HASGUIOPEN {
+        if info_opt is .Some(i) {
+            if i.type_hash == ids.e_player {
+                let pid: u32 = (raw_eid & 0xFFFF_FFFFu64).to_u32()
+                return .Ok(.Bool { v: marrow.WorldRead.player_menu_info(pid, -1i32).is_some() })
+            }
+        }
+        return .Ok(.Bool { v: false })
+    }
+    if op == OP_OBJECT_PLAYER_TARGETBLOCK {
+        if info_opt is .Some(i) {
+            let eye_y: f64 = i.pos.y + (if i.type_hash == ids.e_player {
+                match marrow.WorldRead.player_eye_height((raw_eid & 0xFFFF_FFFFu64).to_u32()) { .Some(h) => h.to_f64(), .None => 1.62f64 }
+            } else { (i.bb_max.y - i.bb_min.y) * 0.85f64 })
+            let dir: marrow.Vec3d = yaw_pitch_dir(i.yaw, i.pitch)
+            let orig: marrow.Vec3d = marrow.Vec3d { x: i.pos.x, y: eye_y, z: i.pos.z }
+            if marrow.WorldRead.raycast(i.dim, orig, dir, 5.0f32) is .Some(hit) {
+                let sid: u32 = marrow.WorldRead.get_block(i.dim, hit.x, hit.y, hit.z)
+                return .Ok(.Block { state_name: read_block_state_name(sid) })
+            }
+        }
+        return .Ok(.Block { state_name: "" })
+    }
+    if op == OP_OBJECT_PLAYER_TARGETENTITY {
+        if info_opt is .Some(i) {
+            let eye_y: f64 = i.pos.y + 1.62f64
+            let dir: marrow.Vec3d = yaw_pitch_dir(i.yaw, i.pitch)
+            let mn: marrow.Vec3d = marrow.Vec3d { x: i.pos.x - 5.0f64, y: eye_y - 5.0f64, z: i.pos.z - 5.0f64 }
+            let mx: marrow.Vec3d = marrow.Vec3d { x: i.pos.x + 5.0f64, y: eye_y + 5.0f64, z: i.pos.z + 5.0f64 }
+            let ebuf: [ai.EntityId; 32] = [ai.EntityId { bits: 0u64 }; 32]
+            let n: u32 = marrow.WorldRead.entity_query_box(i.dim, mn, mx, mut ebuf)
+            let best_t: f64 = 5.0f64
+            let best_id: u64 = 0u64
+            let k: u64 = 0u64
+            while k < n.to_u64() && k < 32u64 {
+                if ebuf[k].bits != raw_eid {
+                    if marrow.WorldRead.entity_get(ebuf[k]) is .Some(ei) {
+                        if ray_aabb(i.pos.x, eye_y, i.pos.z, dir.x, dir.y, dir.z, ei.bb_min, ei.bb_max) is .Some(t) {
+                            if t >= 0.0f64 && t < best_t { best_t = t; best_id = ebuf[k].bits }
+                        }
+                    }
+                }
+                k += 1u64
+            }
+            if best_id != 0u64 {
+                return .Ok(.Entity { entity_id: best_id, label: read_entity_label(ai.EntityId { bits: best_id }, reg) })
+            }
+        }
+        return .Ok(.Entity { entity_id: 0u64, label: "" })
+    }
+    .Err(.TypeError { msg: "unknown world op #${op}" })
+}
+
+/// Converts a `marrow.StackHandle` to `IdStack`.
+@budget(max_heap_allocs: 0)
+pub fn sh_to_stack(sh: marrow.StackHandle, ids: IdCatalog) -> IdStack {
+    if marrow.stack_handle_is_empty(sh) { return IdStack.empty() }
+    let ih: u64 = sh.key.bits
+    let mr: u32 = (sh.aux_val & 0xFFFF_FFFFu64).to_u32()
+    IdStack.new(ih, mr, ids.default_max_stack(ih), sh.amount)
+}
+
+/// Converts an `IdStack` to `marrow.StackHandle`.
+@budget(max_heap_allocs: 0)
+pub fn stack_to_sh(s: IdStack) -> marrow.StackHandle {
+    if s.is_empty() { return marrow.stack_handle_empty() }
+    marrow.StackHandle {
+        key: resource.key_from_bits(s.item_hash),
+        amount: s.count,
+        aux_val: s.meta_id.to_u64(),
+    }
+}
+
+/// Reads the canonical `"ns:path[k=v]"` string for a runtime `state_id`.
+pub fn read_block_state_name(state_id: u32) -> str needs { marrow.WorldRead } {
+    if state_id == 0u32 { return "minecraft:air" }
+    let buf: [u8; 512] = [0u8; 512]
+    let n: i64 = marrow.WorldRead.block_state_name(state_id, mut buf)
+    if n <= 0i64 || n > 512i64 { return "" }
+    try { std.text.from_utf8_slice(buf[0u64..n.to_u64()])? } catch { std.Malformed { .. } => "" }
+}
+
+/// Reads a concise display label for a live entity.
+pub fn read_entity_label(eid: ai.EntityId, reg: RegistryCache) -> str needs { marrow.WorldRead } {
+    let buf: [u8; 128] = [0u8; 128]
+    let n: i64 = marrow.WorldRead.entity_display_name(eid, mut buf)
+    if n > 0i64 && n <= 128i64 {
+        let s: Option<str> = try { .Some(std.text.from_utf8_slice(buf[0u64..n.to_u64()])?) } catch { std.Malformed { .. } => .None }
+        if s is .Some(v) { if !v.is_empty() { return v } }
+    }
+    if marrow.WorldRead.entity_get(eid) is .Some(i) {
+        let nm: str = reg.entity_id(i.type_hash)
+        if !nm.is_empty() { return nm }
+    }
+    "entity"
+}
+
+/// Reads an item stack's patched `custom_data` SNBT into an `NbtTag`.
+pub fn meta_to_nbt_live(item_hash: u64, meta_id: u32) -> NbtTag needs { marrow.WorldRead } {
+    if meta_id == 0u32 { return .End }
+    let buf: [u8; 4096] = [0u8; 4096]
+    let n: u32 = marrow.WorldRead.item_text_for(item_hash, meta_id, marrow.ITEM_TEXT_CUSTOM_DATA, 0u32, mut buf)
+    if n > 0u32 && n <= 4096u32 {
+        let s: Option<str> = try { .Some(std.text.from_utf8_slice(buf[0u64..n.to_u64()])?) } catch { std.Malformed { .. } => .None }
+        if s is .Some(snbt) {
+            if nbt_parse_snbt(snbt) is .Some(t) { return t }
+        }
+    }
+    .End
+}
+
+@budget(max_heap_allocs: 0)
+priv fn f64_sin(x: f64) -> f64 {
+    let tau: f64 = 6.283185307179586f64
+    let r: f64 = x - f64_floor(x / tau + 0.5f64) * tau
+    let r2: f64 = r * r
+    let t: f64 = r
+    let s: f64 = r
+    t = 0.0f64 - t * r2 / 6.0f64; s = s + t
+    t = 0.0f64 - t * r2 / 20.0f64; s = s + t
+    t = 0.0f64 - t * r2 / 42.0f64; s = s + t
+    t = 0.0f64 - t * r2 / 72.0f64; s = s + t
+    t = 0.0f64 - t * r2 / 110.0f64; s = s + t
+    s
+}
+
+@budget(max_heap_allocs: 0)
+priv fn f64_cos(x: f64) -> f64 { f64_sin(x + 1.5707963267948966f64) }
+
+/// Converts Minecraft `(yaw, pitch)` degrees into a unit look direction vector.
+@budget(max_heap_allocs: 0)
+pub fn yaw_pitch_dir(yaw: f32, pitch: f32) -> marrow.Vec3d {
+    let d2r: f64 = 0.017453292519943295f64
+    let yr: f64 = yaw.to_f64() * d2r
+    let pr: f64 = pitch.to_f64() * d2r
+    let cp: f64 = f64_cos(pr)
+    marrow.Vec3d { x: (0.0f64 - f64_sin(yr)) * cp, y: 0.0f64 - f64_sin(pr), z: f64_cos(yr) * cp }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ray_aabb(ox: f64, oy: f64, oz: f64, dx: f64, dy: f64, dz: f64, mn: marrow.Vec3d, mx: marrow.Vec3d) -> Option<f64> {
+    let tmin: f64 = 0.0f64
+    let tmax: f64 = 100.0f64
+    if f64_abs(dx) < 1.0e-9f64 { if ox < mn.x || ox > mx.x { return .None } }
+    else {
+        let t1: f64 = (mn.x - ox) / dx
+        let t2: f64 = (mx.x - ox) / dx
+        let lo: f64 = if t1 < t2 { t1 } else { t2 }
+        let hi: f64 = if t1 < t2 { t2 } else { t1 }
+        if lo > tmin { tmin = lo }
+        if hi < tmax { tmax = hi }
+    }
+    if f64_abs(dy) < 1.0e-9f64 { if oy < mn.y || oy > mx.y { return .None } }
+    else {
+        let t1: f64 = (mn.y - oy) / dy
+        let t2: f64 = (mx.y - oy) / dy
+        let lo: f64 = if t1 < t2 { t1 } else { t2 }
+        let hi: f64 = if t1 < t2 { t2 } else { t1 }
+        if lo > tmin { tmin = lo }
+        if hi < tmax { tmax = hi }
+    }
+    if f64_abs(dz) < 1.0e-9f64 { if oz < mn.z || oz > mx.z { return .None } }
+    else {
+        let t1: f64 = (mn.z - oz) / dz
+        let t2: f64 = (mx.z - oz) / dz
+        let lo: f64 = if t1 < t2 { t1 } else { t2 }
+        let hi: f64 = if t1 < t2 { t2 } else { t1 }
+        if lo > tmin { tmin = lo }
+        if hi < tmax { tmax = hi }
+    }
+    if tmax >= tmin && tmax >= 0.0f64 { .Some(tmin) } else { .None }
+}

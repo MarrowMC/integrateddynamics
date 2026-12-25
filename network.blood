@@ -1,0 +1,172 @@
+namespace integrateddynamics
+
+// Server-authoritative C2S binary packet codec with strict length, bounds, and
+// UTF-8 validation. Never trusts client-supplied item stacks or counts.
+
+/// Click action codes.
+pub const CLICK_LEFT: u8 = 0u8
+/// Right-click (split / place one).
+pub const CLICK_RIGHT: u8 = 1u8
+/// Shift-left-click (quick move).
+pub const CLICK_SHIFT: u8 = 2u8
+/// Hotbar number-key swap (`arg` = `0..=8`).
+pub const CLICK_HOTBAR: u8 = 3u8
+/// Drop (`arg` = `0` one, `1` full stack).
+pub const CLICK_DROP: u8 = 4u8
+
+/// Slot zones in `IdC2sPacket.SlotClick`.
+pub const ZONE_PLAYER: u8 = 0u8
+/// Backing machine inventory slot.
+pub const ZONE_MACHINE: u8 = 1u8
+/// Part variable-card slot (`slot` = `0` for panel, or `aspect_id` for reader/writer).
+pub const ZONE_PART: u8 = 2u8
+/// Logic Programmer input slots (`0..3`) and write slot (`4`).
+pub const ZONE_LP: u8 = 3u8
+/// Labeller variable-card slot (`0`).
+pub const ZONE_LABELLER: u8 = 4u8
+/// Part Offset enhancement slot (`0`).
+pub const ZONE_OFFSET_ENH: u8 = 5u8
+
+/// Maximum C2S packet byte length.
+pub const C2S_MAX_BYTES: u64 = 4096u64
+
+/// Client-to-server action packets.
+pub enum IdC2sPacket {
+    /// Close active screen and refund carried/transient slots.
+    Close { pub session_id: u32 }
+    /// Click a slot inside the active screen.
+    SlotClick { pub session_id: u32, pub zone: u8, pub slot: u16, pub action: u8, pub arg: u8 }
+    /// Write a variable card in the Logic Programmer (`elem_kind`: 0=ValueType, 1=Operator, 2=Decode).
+    LpWrite { pub session_id: u32, pub elem_kind: u8, pub elem_id: u16, pub text: str }
+    /// Set a variable card's label in the Labeller.
+    SetLabel { pub session_id: u32, pub label: str }
+    /// Update a part's `PartSettings`.
+    SetPartSettings { pub session_id: u32, pub settings: PartSettings }
+    /// Update a part's `AspectProps` for `aspect_id`.
+    SetAspectProps { pub session_id: u32, pub aspect_id: u16, pub props: AspectProps }
+    /// Update `Delay` capacity and update interval.
+    SetDelayCfg { pub session_id: u32, pub capacity: i32, pub interval: i32 }
+    /// Toggle `Mechanical Squeezer` auto-eject fluid.
+    ToggleAutoEject { pub session_id: u32 }
+    /// Set `Wrench` mode (`0..=5`) from Wrench Config screen.
+    SetWrenchMode { pub session_id: u32, pub mode: u8 }
+    /// Play a guidebook page-flip sound (`multi` = true for chapter jump).
+    BookFlip { pub multi: bool }
+    /// Interact with a machine's fluid tank using the carried bucket (`tank_idx`: 0=in, 1=out).
+    TankClick { pub session_id: u32, pub tank_idx: u8 }
+}
+
+/// Encodes an `IdC2sPacket` into bounded bytes.
+pub fn encode_c2s(p: IdC2sPacket) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(64u64)
+    match p {
+        .Close { session_id } => { b.push_byte(1u8); b.push_u32_le(session_id) }
+        .SlotClick { session_id, zone, slot, action, arg } => {
+            b.push_byte(2u8); b.push_u32_le(session_id); b.push_byte(zone); b.push_u16_le(slot); b.push_byte(action); b.push_byte(arg)
+        }
+        .LpWrite { session_id, elem_kind, elem_id, text } => {
+            let cut: str = if text.len() > 2048u64 { text[0u64..text.floor_char_boundary(2048u64)].clone() } else { text.clone() }
+            b.push_byte(3u8); b.push_u32_le(session_id); b.push_byte(elem_kind); b.push_u16_le(elem_id)
+            b.push_u16_le(cut.len().to_u16()); b.push_str(cut)
+        }
+        .SetLabel { session_id, label } => {
+            let cut: str = if label.len() > 64u64 { label[0u64..label.floor_char_boundary(64u64)].clone() } else { label.clone() }
+            b.push_byte(4u8); b.push_u32_le(session_id); b.push_u16_le(cut.len().to_u16()); b.push_str(cut)
+        }
+        .SetPartSettings { session_id, settings } => {
+            b.push_byte(5u8); b.push_u32_le(session_id); put_settings(mut b, settings)
+        }
+        .SetAspectProps { session_id, aspect_id, props } => {
+            b.push_byte(6u8); b.push_u32_le(session_id); b.push_u16_le(aspect_id); put_props(mut b, props)
+        }
+        .SetDelayCfg { session_id, capacity, interval } => {
+            b.push_byte(7u8); b.push_u32_le(session_id)
+            let tmp: [u8; 8] = [0u8; 8]
+            wire.put_i32_le(mut tmp, 0u64, capacity)
+            wire.put_i32_le(mut tmp, 4u64, interval)
+            b.push_bytes(tmp)
+        }
+        .ToggleAutoEject { session_id } => { b.push_byte(8u8); b.push_u32_le(session_id) }
+        .SetWrenchMode { session_id, mode } => { b.push_byte(9u8); b.push_u32_le(session_id); b.push_byte(mode) }
+        .BookFlip { multi } => { b.push_byte(10u8); b.push_byte(if multi { 1u8 } else { 0u8 }) }
+        .TankClick { session_id, tank_idx } => { b.push_byte(11u8); b.push_u32_le(session_id); b.push_byte(tank_idx) }
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Decodes an `IdC2sPacket`, failing closed (`.None`) on any malformed or out-of-range input.
+pub fn decode_c2s(src: [u8]) -> Option<IdC2sPacket> {
+    if src.is_empty() || src.len() > C2S_MAX_BYTES { return .None }
+    let tag: u8 = src[0u64]
+    if tag == 1u8 {
+        if src.len() != 5u64 { return .None }
+        return .Some(.Close { session_id: wire.get_u32_le(src, 1u64) })
+    }
+    if tag == 2u8 {
+        if src.len() != 10u64 { return .None }
+        let zone: u8 = src[5u64]
+        let slot: u16 = wire.get_u16_le(src, 6u64)
+        let act: u8 = src[8u64]
+        let arg: u8 = src[9u64]
+        if zone > ZONE_OFFSET_ENH || act > CLICK_DROP { return .None }
+        if act == CLICK_HOTBAR && arg > 8u8 { return .None }
+        return .Some(.SlotClick { session_id: wire.get_u32_le(src, 1u64), zone: zone, slot: slot, action: act, arg: arg })
+    }
+    if tag == 3u8 {
+        if src.len() < 10u64 { return .None }
+        let sid: u32 = wire.get_u32_le(src, 1u64)
+        let ek: u8 = src[5u64]
+        let eid: u16 = wire.get_u16_le(src, 6u64)
+        let n: u64 = wire.get_u16_le(src, 8u64).to_u64()
+        if ek > 2u8 || n > 2048u64 || src.len() != 10u64 + n { return .None }
+        let s: str = try { std.text.from_utf8_slice(src[10u64..(10u64 + n)])? } catch { std.Malformed { .. } => return .None }
+        return .Some(.LpWrite { session_id: sid, elem_kind: ek, elem_id: eid, text: move s })
+    }
+    if tag == 4u8 {
+        if src.len() < 7u64 { return .None }
+        let sid: u32 = wire.get_u32_le(src, 1u64)
+        let n: u64 = wire.get_u16_le(src, 5u64).to_u64()
+        if n > 64u64 || src.len() != 7u64 + n { return .None }
+        let s: str = try { std.text.from_utf8_slice(src[7u64..(7u64 + n)])? } catch { std.Malformed { .. } => return .None }
+        return .Some(.SetLabel { session_id: sid, label: move s })
+    }
+    if tag == 5u8 {
+        if src.len() != 36u64 { return .None }
+        let off: u64 = 5u64
+        let .Some(s) = get_settings(src, mut off) else { return .None }
+        if s.target_side >= 6u8 && s.target_side != 255u8 { return .None }
+        return .Some(.SetPartSettings { session_id: wire.get_u32_le(src, 1u64), settings: s })
+    }
+    if tag == 6u8 {
+        if src.len() != 64u64 { return .None }
+        let aid: u16 = wire.get_u16_le(src, 5u64)
+        let off: u64 = 7u64
+        let .Some(pr) = get_props(src, mut off) else { return .None }
+        return .Some(.SetAspectProps { session_id: wire.get_u32_le(src, 1u64), aspect_id: aid, props: pr })
+    }
+    if tag == 7u8 {
+        if src.len() != 13u64 { return .None }
+        return .Some(.SetDelayCfg {
+            session_id: wire.get_u32_le(src, 1u64),
+            capacity: wire.get_i32_le(src, 5u64),
+            interval: wire.get_i32_le(src, 9u64),
+        })
+    }
+    if tag == 8u8 {
+        if src.len() != 5u64 { return .None }
+        return .Some(.ToggleAutoEject { session_id: wire.get_u32_le(src, 1u64) })
+    }
+    if tag == 9u8 {
+        if src.len() != 6u64 || src[5u64] > 5u8 { return .None }
+        return .Some(.SetWrenchMode { session_id: wire.get_u32_le(src, 1u64), mode: src[5u64] })
+    }
+    if tag == 10u8 {
+        if src.len() != 2u64 { return .None }
+        return .Some(.BookFlip { multi: src[1u64] != 0u8 })
+    }
+    if tag == 11u8 {
+        if src.len() != 6u64 || src[5u64] > 1u8 { return .None }
+        return .Some(.TankClick { session_id: wire.get_u32_le(src, 1u64), tank_idx: src[5u64] })
+    }
+    .None
+}

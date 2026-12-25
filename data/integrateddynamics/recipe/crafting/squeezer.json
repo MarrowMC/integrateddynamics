@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "SBS",
+    "S S",
+    "PIP"
+  ],
+  "key": {
+    "S": "minecraft:stick",
+    "B": "#c:storage_blocks/iron",
+    "P": "#minecraft:planks",
+    "I": "#c:ingots/iron"
+  },
+  "result": {
+    "id": "integrateddynamics:squeezer"
+  }
+}

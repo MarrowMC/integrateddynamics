@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:wrench"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.menril_wrenching"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.menril_wrenching.desc"
+    }
+  },
+  "parent": "integrateddynamics:meneglin_basics/menril_production",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

@@ -1,0 +1,842 @@
+namespace integrateddynamics
+
+// Canonical resource IDs, compact coordinates, face helpers, item/fluid stacks,
+// and precomputed xxh64 catalogs for Integrated Dynamics (26.1.2-1.38.1).
+
+/// Upstream Minecraft resource namespace.
+pub const ID_NS: str = "integrateddynamics"
+/// Creative tab path.
+pub const ID_TAB_PATH: str = "main"
+/// Creative tab translation key (matches upstream en_us.json and all 30 locales).
+pub const ID_TAB_TITLE_KEY: str = "itemGroup.integrateddynamics"
+/// Creative tab icon item path.
+pub const ID_TAB_ICON_PATH: str = "cable"
+/// Network channel identifier.
+pub const ID_NET_CHANNEL: str = "integrateddynamics:main"
+/// World save blob key.
+pub const ID_SAVE_KEY: str = "integrateddynamics.world"
+
+/// Dedicated Blood-range meta_id band (disjoint from SD 0xB2, ED 0xB6, FS 0xB7).
+pub const ID_META_ID_MIN: u32 = 0xB900_0000u32
+/// Inclusive upper bound of the Blood-range meta_id band.
+pub const ID_META_ID_MAX: u32 = 0xB9FF_FFFFu32
+
+/// Screen IDs for `WorldWrite.open_screen` and `Ui.open_local_screen`.
+pub const SCR_ID_MAIN: u16 = 4601u16
+/// Local-only config screen ID.
+pub const SCR_ID_CONFIG: u16 = 4602u16
+/// Local-only guidebook screen ID.
+pub const SCR_ID_BOOK: u16 = 4603u16
+/// Local-only network diagnostics screen ID.
+pub const SCR_ID_DIAG: u16 = 4604u16
+
+/// Total registered blocks (43 regular + 2 fluid blocks).
+pub const ID_BLOCK_COUNT: u32 = 45u32
+/// Total standalone (non-block, non-part) items.
+pub const ID_ITEM_COUNT: u32 = 16u32
+/// Total cable part types.
+pub const ID_PART_COUNT: u32 = 21u32
+
+// Part kind indices (0..21), matching upstream PartTypes.java order.
+/// Audio Reader part index.
+pub const PART_AUDIO_READER: u8 = 0u8
+/// Block Reader part index.
+pub const PART_BLOCK_READER: u8 = 1u8
+/// Entity Reader part index.
+pub const PART_ENTITY_READER: u8 = 2u8
+/// Extra-Dimensional Reader part index.
+pub const PART_EXTRADIM_READER: u8 = 3u8
+/// Fluid Reader part index.
+pub const PART_FLUID_READER: u8 = 4u8
+/// Inventory Reader part index.
+pub const PART_INVENTORY_READER: u8 = 5u8
+/// Machine Reader part index.
+pub const PART_MACHINE_READER: u8 = 6u8
+/// Network Reader part index.
+pub const PART_NETWORK_READER: u8 = 7u8
+/// Redstone Reader part index.
+pub const PART_REDSTONE_READER: u8 = 8u8
+/// World Reader part index.
+pub const PART_WORLD_READER: u8 = 9u8
+/// Audio Writer part index.
+pub const PART_AUDIO_WRITER: u8 = 10u8
+/// Effect Writer part index.
+pub const PART_EFFECT_WRITER: u8 = 11u8
+/// Entity Writer part index.
+pub const PART_ENTITY_WRITER: u8 = 12u8
+/// Machine Writer part index.
+pub const PART_MACHINE_WRITER: u8 = 13u8
+/// Inventory Writer part index.
+pub const PART_INVENTORY_WRITER: u8 = 14u8
+/// Redstone Writer part index.
+pub const PART_REDSTONE_WRITER: u8 = 15u8
+/// Static Light Panel part index.
+pub const PART_STATIC_LIGHT_PANEL: u8 = 16u8
+/// Dynamic Light Panel part index.
+pub const PART_DYNAMIC_LIGHT_PANEL: u8 = 17u8
+/// Display Panel part index.
+pub const PART_DISPLAY_PANEL: u8 = 18u8
+/// Mono-Directional Connector part index.
+pub const PART_CONNECTOR_MONO: u8 = 19u8
+/// Omni-Directional Connector part index.
+pub const PART_CONNECTOR_OMNI: u8 = 20u8
+
+/// Part visual status: inactive / no variable card.
+pub const PART_STATUS_INACTIVE: u8 = 0u8
+/// Part visual status: active / evaluating cleanly.
+pub const PART_STATUS_ACTIVE: u8 = 1u8
+/// Part visual status: evaluation or type error.
+pub const PART_STATUS_ERROR: u8 = 2u8
+
+/// Wrench mode: default (rotate, disconnect/reconnect cable, dismantle on sneak).
+pub const WRENCH_MODE_DEFAULT: u8 = 0u8
+/// Wrench mode: select/apply part target offset.
+pub const WRENCH_MODE_OFFSET: u8 = 1u8
+/// Wrench mode: select/apply part target offset and side.
+pub const WRENCH_MODE_OFFSET_SIDE: u8 = 2u8
+/// Wrench mode: copy/paste full part config.
+pub const WRENCH_MODE_CONFIG: u8 = 3u8
+/// Wrench mode: copy/paste part settings only.
+pub const WRENCH_MODE_CONFIG_SETTINGS: u8 = 4u8
+/// Wrench mode: copy/paste aspect settings only.
+pub const WRENCH_MODE_CONFIG_ASPECT: u8 = 5u8
+
+/// Returns the short upstream part name (without `part_` prefix).
+pub fn part_short_name(kind: u8) -> str {
+    match kind {
+        0u8 => "audio_reader",
+        1u8 => "block_reader",
+        2u8 => "entity_reader",
+        3u8 => "extradimensional_reader",
+        4u8 => "fluid_reader",
+        5u8 => "inventory_reader",
+        6u8 => "machine_reader",
+        7u8 => "network_reader",
+        8u8 => "redstone_reader",
+        9u8 => "world_reader",
+        10u8 => "audio_writer",
+        11u8 => "effect_writer",
+        12u8 => "entity_writer",
+        13u8 => "machine_writer",
+        14u8 => "inventory_writer",
+        15u8 => "redstone_writer",
+        16u8 => "static_light_panel",
+        17u8 => "dynamic_light_panel",
+        18u8 => "display_panel",
+        19u8 => "connector_mono_directional",
+        20u8 => "connector_omni_directional",
+        _ => "display_panel",
+    }
+}
+
+/// Returns the item path (`part_<name>`) for a part kind.
+pub fn part_item_path(kind: u8) -> str {
+    let s: str = part_short_name(kind)
+    "part_${s}"
+}
+
+/// Returns a concise English display name for a part kind.
+pub fn part_display_name(kind: u8) -> str {
+    match kind {
+        0u8 => "Audio Reader",
+        1u8 => "Block Reader",
+        2u8 => "Entity Reader",
+        3u8 => "Extra-Dimensional Reader",
+        4u8 => "Fluid Reader",
+        5u8 => "Inventory Reader",
+        6u8 => "Machine Reader",
+        7u8 => "Network Reader",
+        8u8 => "Redstone Reader",
+        9u8 => "World Reader",
+        10u8 => "Audio Writer",
+        11u8 => "Effect Writer",
+        12u8 => "Entity Writer",
+        13u8 => "Machine Writer",
+        14u8 => "Inventory Writer",
+        15u8 => "Redstone Writer",
+        16u8 => "Static Light Panel",
+        17u8 => "Dynamic Light Panel",
+        18u8 => "Display Panel",
+        19u8 => "Mono-Directional Connector",
+        20u8 => "Omni-Directional Connector",
+        _ => "Part",
+    }
+}
+
+/// Returns true when `kind` is one of the 10 reader parts.
+@budget(max_heap_allocs: 0)
+pub fn part_is_reader(kind: u8) -> bool {
+    kind <= PART_WORLD_READER
+}
+
+/// Returns true when `kind` is one of the 6 writer parts.
+@budget(max_heap_allocs: 0)
+pub fn part_is_writer(kind: u8) -> bool {
+    kind >= PART_AUDIO_WRITER && kind <= PART_REDSTONE_WRITER
+}
+
+/// Returns true when `kind` is one of the 3 panel parts.
+@budget(max_heap_allocs: 0)
+pub fn part_is_panel(kind: u8) -> bool {
+    kind >= PART_STATIC_LIGHT_PANEL && kind <= PART_DISPLAY_PANEL
+}
+
+/// Returns true when `kind` is a mono or omni connector.
+@budget(max_heap_allocs: 0)
+pub fn part_is_connector(kind: u8) -> bool {
+    kind == PART_CONNECTOR_MONO || kind == PART_CONNECTOR_OMNI
+}
+
+/// Returns true when `kind` supports target offsets (`enhancement_offset`).
+@budget(max_heap_allocs: 0)
+pub fn part_supports_offset(kind: u8) -> bool {
+    part_is_reader(kind) || part_is_writer(kind)
+}
+
+/// Returns the `custom_model_data` string for a wrench mode.
+pub fn wrench_mode_tag(mode: u8) -> str {
+    match mode {
+        1u8 => "offset",
+        2u8 => "offset_side",
+        3u8 => "config",
+        4u8 => "config_settings",
+        5u8 => "config_aspect",
+        _ => "default",
+    }
+}
+
+/// Returns a display label for a wrench mode.
+pub fn wrench_mode_label(mode: u8) -> str {
+    match mode {
+        1u8 => "Offset",
+        2u8 => "Offset + Side",
+        3u8 => "Copy Config (All)",
+        4u8 => "Copy Settings",
+        5u8 => "Copy Aspect",
+        _ => "Default",
+    }
+}
+
+/// Dimension-qualified integer block coordinate.
+@derive(Copy, Eq, Hash)
+pub struct BlockCoord {
+    /// Dimension ID (0 Overworld, -1 Nether, 1 End, or custom).
+    pub dim: i32
+    /// Block X.
+    pub x: i32
+    /// Block Y.
+    pub y: i32
+    /// Block Z.
+    pub z: i32
+}
+
+/// Constructs a `BlockCoord`.
+@budget(max_heap_allocs: 0)
+pub fn coord(dim: i32, x: i32, y: i32, z: i32) -> BlockCoord {
+    BlockCoord { dim: dim, x: x, y: y, z: z }
+}
+
+/// Returns the opposite of a canonical 3D face index (`0..=5`: D, U, N, S, W, E).
+@budget(max_heap_allocs: 0)
+pub fn face_opposite(f: u8) -> u8 {
+    match f {
+        0u8 => 1u8,
+        1u8 => 0u8,
+        2u8 => 3u8,
+        3u8 => 2u8,
+        4u8 => 5u8,
+        5u8 => 4u8,
+        _ => 255u8,
+    }
+}
+
+/// Returns the unit `(dx, dy, dz)` step for face `0..=5`.
+@budget(max_heap_allocs: 0)
+pub fn face_delta(f: u8) -> (i32, i32, i32) {
+    match f {
+        0u8 => (0i32, -1i32, 0i32),
+        1u8 => (0i32, 1i32, 0i32),
+        2u8 => (0i32, 0i32, -1i32),
+        3u8 => (0i32, 0i32, 1i32),
+        4u8 => (-1i32, 0i32, 0i32),
+        5u8 => (1i32, 0i32, 0i32),
+        _ => (0i32, 0i32, 0i32),
+    }
+}
+
+/// Offsets `c` by `dist` blocks along face `f`.
+@budget(max_heap_allocs: 0)
+pub fn coord_step(c: BlockCoord, f: u8, dist: i32) -> BlockCoord {
+    let (dx, dy, dz): (i32, i32, i32) = face_delta(f)
+    BlockCoord { dim: c.dim, x: c.x + dx * dist, y: c.y + dy * dist, z: c.z + dz * dist }
+}
+
+/// Returns the lowercase Minecraft direction name for face `0..=5`.
+pub fn face_name(f: u8) -> str {
+    match f {
+        0u8 => "down",
+        1u8 => "up",
+        2u8 => "north",
+        3u8 => "south",
+        4u8 => "west",
+        5u8 => "east",
+        _ => "north",
+    }
+}
+
+/// Returns the next clockwise horizontal face (`N -> E -> S -> W -> N`).
+@budget(max_heap_allocs: 0)
+pub fn face_rotate_cw(f: u8) -> u8 {
+    match f {
+        2u8 => 5u8,
+        5u8 => 3u8,
+        3u8 => 4u8,
+        4u8 => 2u8,
+        _ => f,
+    }
+}
+
+/// Compact item stack preserving full `meta_id` and `max_stack`.
+@derive(Copy, Eq)
+pub struct IdStack {
+    /// `xxh64("ns:path", 0)` of the item (`0` when empty).
+    pub item_hash: u64
+    /// Interned `MCP1` component patch ID (`0` when plain).
+    pub meta_id: u32
+    /// Maximum stack size (`1..=99`).
+    pub max_stack: u16
+    /// Count (`0` when empty).
+    pub count: i64
+}
+
+/// Returns an empty `IdStack`.
+@budget(max_heap_allocs: 0)
+pub fn IdStack.empty() -> IdStack {
+    IdStack { item_hash: 0u64, meta_id: 0u32, max_stack: 64u16, count: 0i64 }
+}
+
+/// Creates a normalized `IdStack` (empty if `item_hash == 0` or `count <= 0`).
+@budget(max_heap_allocs: 0)
+pub fn IdStack.new(item_hash: u64, meta_id: u32, max_stack: u16, count: i64) -> IdStack {
+    if item_hash == 0u64 || count <= 0i64 {
+        return IdStack.empty()
+    }
+    let ms: u16 = if max_stack == 0u16 { 64u16 } else if max_stack > 99u16 { 99u16 } else { max_stack }
+    let mid: u32 = if meta_id == 0xFFFF_FFFFu32 { 0u32 } else { meta_id }
+    IdStack { item_hash: item_hash, meta_id: mid, max_stack: ms, count: count }
+}
+
+/// Returns true when `s` is empty.
+@budget(max_heap_allocs: 0)
+pub fn IdStack.is_empty(s: IdStack) -> bool {
+    s.item_hash == 0u64 || s.count <= 0i64
+}
+
+/// Returns true when two stacks share item ID and `meta_id`.
+@budget(max_heap_allocs: 0)
+pub fn IdStack.same_kind(a: IdStack, b: IdStack) -> bool {
+    !a.is_empty() && !b.is_empty() && a.item_hash == b.item_hash && a.meta_id == b.meta_id
+}
+
+/// Compact fluid stack (in millibuckets).
+@derive(Copy, Eq)
+pub struct FluidStack {
+    /// `xxh64("ns:path", 0)` of the fluid (`0` when empty).
+    pub fluid_hash: u64
+    /// Amount in mB (`0` when empty).
+    pub amount: i64
+}
+
+/// Returns an empty `FluidStack`.
+@budget(max_heap_allocs: 0)
+pub fn FluidStack.empty() -> FluidStack {
+    FluidStack { fluid_hash: 0u64, amount: 0i64 }
+}
+
+/// Creates a normalized `FluidStack`.
+@budget(max_heap_allocs: 0)
+pub fn FluidStack.new(fluid_hash: u64, amount: i64) -> FluidStack {
+    if fluid_hash == 0u64 || amount <= 0i64 { return FluidStack.empty() }
+    FluidStack { fluid_hash: fluid_hash, amount: amount }
+}
+
+/// Returns true when `f` is empty.
+@budget(max_heap_allocs: 0)
+pub fn FluidStack.is_empty(f: FluidStack) -> bool {
+    f.fluid_hash == 0u64 || f.amount <= 0i64
+}
+
+/// Computes `xxh64("integrateddynamics:<path>", 0)`.
+pub fn id_h(path: str) -> u64 {
+    content.id_hash(ID_NS, path)
+}
+
+/// Precomputed `xxh64` hashes for frequently queried Integrated Dynamics and vanilla IDs.
+pub struct IdCatalog {
+    /// `integrateddynamics:cable`.
+    pub b_cable: u64
+    /// `integrateddynamics:variablestore`.
+    pub b_variablestore: u64
+    /// `integrateddynamics:logic_programmer`.
+    pub b_logic_programmer: u64
+    /// `integrateddynamics:invisible_light`.
+    pub b_invisible_light: u64
+    /// `integrateddynamics:energy_battery`.
+    pub b_energy_battery: u64
+    /// `integrateddynamics:energy_battery_creative`.
+    pub b_energy_battery_creative: u64
+    /// `integrateddynamics:coal_generator`.
+    pub b_coal_generator: u64
+    /// `integrateddynamics:proxy`.
+    pub b_proxy: u64
+    /// `integrateddynamics:materializer`.
+    pub b_materializer: u64
+    /// `integrateddynamics:delay`.
+    pub b_delay: u64
+    /// `integrateddynamics:squeezer`.
+    pub b_squeezer: u64
+    /// `integrateddynamics:drying_basin`.
+    pub b_drying_basin: u64
+    /// `integrateddynamics:mechanical_squeezer`.
+    pub b_mech_squeezer: u64
+    /// `integrateddynamics:mechanical_drying_basin`.
+    pub b_mech_drying_basin: u64
+    /// `integrateddynamics:menril_log`.
+    pub b_menril_log: u64
+    /// `integrateddynamics:menril_log_filled`.
+    pub b_menril_log_filled: u64
+    /// `integrateddynamics:menril_log_stripped`.
+    pub b_menril_log_stripped: u64
+    /// `integrateddynamics:menril_wood`.
+    pub b_menril_wood: u64
+    /// `integrateddynamics:menril_wood_stripped`.
+    pub b_menril_wood_stripped: u64
+    /// `integrateddynamics:menril_leaves`.
+    pub b_menril_leaves: u64
+    /// `integrateddynamics:menril_sapling`.
+    pub b_menril_sapling: u64
+    /// `integrateddynamics:menril_torch`.
+    pub b_menril_torch: u64
+    /// `integrateddynamics:menril_torch_wall`.
+    pub b_menril_torch_wall: u64
+    /// `integrateddynamics:menril_torch_stone`.
+    pub b_menril_torch_stone: u64
+    /// `integrateddynamics:menril_torch_stone_wall`.
+    pub b_menril_torch_stone_wall: u64
+    /// `integrateddynamics:block_menril_resin`.
+    pub b_menril_resin: u64
+    /// `integrateddynamics:block_liquid_chorus`.
+    pub b_liquid_chorus: u64
+    /// `integrateddynamics:menril_resin` fluid.
+    pub f_menril_resin: u64
+    /// `integrateddynamics:liquid_chorus` fluid.
+    pub f_liquid_chorus: u64
+    /// `minecraft:water` fluid.
+    pub f_water: u64
+    /// `minecraft:lava` fluid.
+    pub f_lava: u64
+    /// `integrateddynamics:bucket_menril_resin`.
+    pub i_bucket_resin: u64
+    /// `integrateddynamics:bucket_liquid_chorus`.
+    pub i_bucket_chorus: u64
+    /// `minecraft:bucket`.
+    pub i_bucket_empty: u64
+    /// `minecraft:water_bucket`.
+    pub i_bucket_water: u64
+    /// `minecraft:lava_bucket`.
+    pub i_bucket_lava: u64
+    /// `integrateddynamics:wrench`.
+    pub i_wrench: u64
+    /// `integrateddynamics:variable`.
+    pub i_variable: u64
+    /// `integrateddynamics:labeller`.
+    pub i_labeller: u64
+    /// `integrateddynamics:facade`.
+    pub i_facade: u64
+    /// `integrateddynamics:portable_logic_programmer`.
+    pub i_portable_lp: u64
+    /// `integrateddynamics:on_the_dynamics_of_integration`.
+    pub i_book: u64
+    /// `integrateddynamics:enhancement_offset`.
+    pub i_enh_offset: u64
+    /// `integrateddynamics:crystalized_menril_chunk`.
+    pub i_menril_chunk: u64
+    /// `integrateddynamics:crystalized_chorus_chunk`.
+    pub i_chorus_chunk: u64
+    /// `integrateddynamics:logic_director`.
+    pub i_logic_director: u64
+    /// `integrateddynamics:proto_chorus`.
+    pub i_proto_chorus: u64
+    /// `integrateddynamics:menril_berries`.
+    pub i_menril_berries: u64
+    /// Hashes of all 21 `part_*` items indexed by `PART_*`.
+    pub parts: [u64; 21]
+    /// Custom crafting recipe hashes (11).
+    pub r_clear_delay: u64
+    /// `special/clear_facade`.
+    pub r_clear_facade: u64
+    /// `special/clear_part`.
+    pub r_clear_part: u64
+    /// `special/clear_proxy`.
+    pub r_clear_proxy: u64
+    /// `special/clear_variable`.
+    pub r_clear_variable: u64
+    /// `special/combine_batteries`.
+    pub r_combine_batteries: u64
+    /// `special/facade`.
+    pub r_facade: u64
+    /// `special/variable_copy`.
+    pub r_variable_copy: u64
+    /// `special/part_connector_omni_directional`.
+    pub r_omni_new: u64
+    /// `special/part_connector_omni_directional_copy`.
+    pub r_omni_copy: u64
+    /// `special/part_connector_omni_directional_join`.
+    pub r_omni_join: u64
+    /// `integrateddynamics:effect_page_flipsingle`.
+    pub s_page_single: u64
+    /// `integrateddynamics:effect_page_flipmultiple`.
+    pub s_page_multi: u64
+    /// `minecraft:item` entity type hash.
+    pub e_item: u64
+    /// `minecraft:player` entity type hash.
+    pub e_player: u64
+    /// `minecraft:item_frame` entity type hash.
+    pub e_item_frame: u64
+    /// `minecraft:glow_item_frame` entity type hash.
+    pub e_glow_item_frame: u64
+    /// `marrow:fe` / canonical energy resource hash.
+    pub res_energy: u64
+}
+
+/// Builds the precomputed `IdCatalog`.
+pub fn IdCatalog.new() -> IdCatalog {
+    let parts: [u64; 21] = [0u64; 21]
+    let k: u8 = 0u8
+    while k < 21u8 {
+        parts[k.to_u64()] = id_h(part_item_path(k))
+        k += 1u8
+    }
+    IdCatalog {
+        b_cable: id_h("cable"),
+        b_variablestore: id_h("variablestore"),
+        b_logic_programmer: id_h("logic_programmer"),
+        b_invisible_light: id_h("invisible_light"),
+        b_energy_battery: id_h("energy_battery"),
+        b_energy_battery_creative: id_h("energy_battery_creative"),
+        b_coal_generator: id_h("coal_generator"),
+        b_proxy: id_h("proxy"),
+        b_materializer: id_h("materializer"),
+        b_delay: id_h("delay"),
+        b_squeezer: id_h("squeezer"),
+        b_drying_basin: id_h("drying_basin"),
+        b_mech_squeezer: id_h("mechanical_squeezer"),
+        b_mech_drying_basin: id_h("mechanical_drying_basin"),
+        b_menril_log: id_h("menril_log"),
+        b_menril_log_filled: id_h("menril_log_filled"),
+        b_menril_log_stripped: id_h("menril_log_stripped"),
+        b_menril_wood: id_h("menril_wood"),
+        b_menril_wood_stripped: id_h("menril_wood_stripped"),
+        b_menril_leaves: id_h("menril_leaves"),
+        b_menril_sapling: id_h("menril_sapling"),
+        b_menril_torch: id_h("menril_torch"),
+        b_menril_torch_wall: id_h("menril_torch_wall"),
+        b_menril_torch_stone: id_h("menril_torch_stone"),
+        b_menril_torch_stone_wall: id_h("menril_torch_stone_wall"),
+        b_menril_resin: id_h("block_menril_resin"),
+        b_liquid_chorus: id_h("block_liquid_chorus"),
+        f_menril_resin: id_h("menril_resin"),
+        f_liquid_chorus: id_h("liquid_chorus"),
+        f_water: content.id_hash_full("minecraft:water"),
+        f_lava: content.id_hash_full("minecraft:lava"),
+        i_bucket_resin: id_h("bucket_menril_resin"),
+        i_bucket_chorus: id_h("bucket_liquid_chorus"),
+        i_bucket_empty: content.id_hash_full("minecraft:bucket"),
+        i_bucket_water: content.id_hash_full("minecraft:water_bucket"),
+        i_bucket_lava: content.id_hash_full("minecraft:lava_bucket"),
+        i_wrench: id_h("wrench"),
+        i_variable: id_h("variable"),
+        i_labeller: id_h("labeller"),
+        i_facade: id_h("facade"),
+        i_portable_lp: id_h("portable_logic_programmer"),
+        i_book: id_h("on_the_dynamics_of_integration"),
+        i_enh_offset: id_h("enhancement_offset"),
+        i_menril_chunk: id_h("crystalized_menril_chunk"),
+        i_chorus_chunk: id_h("crystalized_chorus_chunk"),
+        i_logic_director: id_h("logic_director"),
+        i_proto_chorus: id_h("proto_chorus"),
+        i_menril_berries: id_h("menril_berries"),
+        parts: parts,
+        r_clear_delay: id_h("special/clear_delay"),
+        r_clear_facade: id_h("special/clear_facade"),
+        r_clear_part: id_h("special/clear_part"),
+        r_clear_proxy: id_h("special/clear_proxy"),
+        r_clear_variable: id_h("special/clear_variable"),
+        r_combine_batteries: id_h("special/combine_batteries"),
+        r_facade: id_h("special/facade"),
+        r_variable_copy: id_h("special/variable_copy"),
+        r_omni_new: id_h("special/part_connector_omni_directional"),
+        r_omni_copy: id_h("special/part_connector_omni_directional_copy"),
+        r_omni_join: id_h("special/part_connector_omni_directional_join"),
+        s_page_single: id_h("effect_page_flipsingle"),
+        s_page_multi: id_h("effect_page_flipmultiple"),
+        e_item: content.id_hash_full("minecraft:item"),
+        e_player: content.id_hash_full("minecraft:player"),
+        e_item_frame: content.id_hash_full("minecraft:item_frame"),
+        e_glow_item_frame: content.id_hash_full("minecraft:glow_item_frame"),
+        res_energy: content.id_hash_full("marrow:energy"),
+    }
+}
+
+/// Returns the `PART_*` index for an item hash, or `.None`.
+@budget(max_heap_allocs: 0)
+pub fn IdCatalog.find_part(c: IdCatalog, item_hash: u64) -> Option<u8> {
+    if item_hash == 0u64 { return .None }
+    let i: u64 = 0u64
+    while i < 21u64 {
+        if c.parts[i] == item_hash { return .Some(i.to_u8()) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Maps a bucket item hash to its `(fluid_hash, 1000)` pair, if known.
+@budget(max_heap_allocs: 0)
+pub fn IdCatalog.bucket_to_fluid(c: IdCatalog, item_hash: u64) -> Option<u64> {
+    if item_hash == c.i_bucket_resin { return .Some(c.f_menril_resin) }
+    if item_hash == c.i_bucket_chorus { return .Some(c.f_liquid_chorus) }
+    if item_hash == c.i_bucket_water { return .Some(c.f_water) }
+    if item_hash == c.i_bucket_lava { return .Some(c.f_lava) }
+    .None
+}
+
+/// Maps a fluid hash to its filled bucket item hash, if known.
+@budget(max_heap_allocs: 0)
+pub fn IdCatalog.fluid_to_bucket(c: IdCatalog, fluid_hash: u64) -> Option<u64> {
+    if fluid_hash == c.f_menril_resin { return .Some(c.i_bucket_resin) }
+    if fluid_hash == c.f_liquid_chorus { return .Some(c.i_bucket_chorus) }
+    if fluid_hash == c.f_water { return .Some(c.i_bucket_water) }
+    if fluid_hash == c.f_lava { return .Some(c.i_bucket_lava) }
+    .None
+}
+
+/// Returns the default max stack size for Integrated Dynamics items (or 64 fallback).
+@budget(max_heap_allocs: 0)
+pub fn IdCatalog.default_max_stack(c: IdCatalog, item_hash: u64) -> u16 {
+    if item_hash == c.i_bucket_resin || item_hash == c.i_bucket_chorus
+        || item_hash == c.i_bucket_water || item_hash == c.i_bucket_lava
+        || item_hash == c.i_wrench || item_hash == c.i_labeller
+        || item_hash == c.i_portable_lp || item_hash == c.i_book
+    {
+        return 1u16
+    }
+    if item_hash == c.i_bucket_empty { return 16u16 }
+    64u16
+}
+
+/// Returns a display name for a known fluid hash.
+pub fn IdCatalog.fluid_name(c: IdCatalog, fluid_hash: u64) -> str {
+    if fluid_hash == c.f_menril_resin { return "Menril Resin" }
+    if fluid_hash == c.f_liquid_chorus { return "Liquid Chorus" }
+    if fluid_hash == c.f_water { return "Water" }
+    if fluid_hash == c.f_lava { return "Lava" }
+    if fluid_hash == 0u64 { return "Empty" }
+    "Fluid"
+}
+
+/// Returns a display RGBA color (`0xRRGGBBAA`) for a known fluid hash.
+@budget(max_heap_allocs: 0)
+pub fn IdCatalog.fluid_rgba(c: IdCatalog, fluid_hash: u64) -> u32 {
+    if fluid_hash == c.f_menril_resin { return 0x26C6_DAFFu32 }
+    if fluid_hash == c.f_liquid_chorus { return 0xA855_F7FFu32 }
+    if fluid_hash == c.f_water { return 0x3F76_E4FFu32 }
+    if fluid_hash == c.f_lava { return 0xE86A_17FFu32 }
+    0x88AA_CCFFu32
+}
+
+/// Lazy snapshot of Minecraft `Data.registry_ids` maps (hash -> canonical `"ns:path"`).
+pub struct RegistryCache {
+    /// True once static registries have been populated.
+    pub loaded: bool
+    /// Item hash -> `"ns:path"`.
+    pub items: Map<u64, str>
+    /// All item IDs in registry order (for tag-stack queries).
+    pub item_list: Vec<str>
+    /// Block hash -> `"ns:path"`.
+    pub blocks: Map<u64, str>
+    /// All block IDs in registry order.
+    pub block_list: Vec<str>
+    /// Fluid hash -> `"ns:path"`.
+    pub fluids: Map<u64, str>
+    /// All fluid IDs in registry order.
+    pub fluid_list: Vec<str>
+    /// Entity type hash -> `"ns:path"`.
+    pub entities: Map<u64, str>
+    /// Biome IDs indexed by raw integer registry ID.
+    pub biomes: Vec<str>
+}
+
+/// Creates an empty `RegistryCache`.
+pub fn RegistryCache.new() -> RegistryCache {
+    RegistryCache {
+        loaded: false,
+        items: Map.new<u64, str>(),
+        item_list: Vec.new<str>(),
+        blocks: Map.new<u64, str>(),
+        block_list: Vec.new<str>(),
+        fluids: Map.new<u64, str>(),
+        fluid_list: Vec.new<str>(),
+        entities: Map.new<u64, str>(),
+        biomes: Vec.new<str>(),
+    }
+}
+
+priv fn rc_read_reg(reg_name: str, mut out_list: Vec<str>, mut out_map: Map<u64, str>, want_map: bool) needs { marrow.Data } {
+    out_list.clear()
+    let rh: u64 = content.id_hash_full(reg_name)
+    let empty: [u8; 0] = []
+    let total: i64 = marrow.Data.registry_ids(rh, mut empty)
+    if total <= 0i64 || total > 524_288i64 { return }
+    let n: u64 = total.to_u64()
+    let buf: Vec<u8> = Vec.with_capacity<u8>(n)
+    let k: u64 = 0u64
+    while k < n { buf.push(0u8); k += 1u64 }
+    let got: i64 = marrow.Data.registry_ids(rh, mut buf.view_of_mut())
+    if got <= 0i64 { return }
+    let used: u64 = if got.to_u64() > n { n } else { got.to_u64() }
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i <= used {
+        let is_sep: bool = i == used || buf[i] == 10u8 || buf[i] == 0u8
+        if is_sep {
+            if i > start {
+                let s_opt: Option<str> = try { .Some(std.text.from_utf8_slice(buf[start..i])?) } catch { std.Malformed { .. } => .None }
+                if s_opt is .Some(s) {
+                    if want_map {
+                        let h: u64 = content.id_hash_full(s)
+                        let _ = out_map.insert(h, s.clone())
+                    }
+                    out_list.push(move s)
+                }
+            }
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+}
+
+/// Populates `RegistryCache` from `marrow.Data.registry_ids` if not yet loaded.
+pub fn RegistryCache.ensure_loaded(mut rc: RegistryCache) needs { marrow.Data } {
+    if rc.loaded && !rc.item_list.is_empty() { return }
+    rc_read_reg("minecraft:item", mut rc.item_list, mut rc.items, true)
+    rc_read_reg("minecraft:block", mut rc.block_list, mut rc.blocks, true)
+    rc_read_reg("minecraft:fluid", mut rc.fluid_list, mut rc.fluids, true)
+    let tmp_e: Vec<str> = Vec.new<str>()
+    rc_read_reg("minecraft:entity_type", mut tmp_e, mut rc.entities, true)
+    let tmp_b: Map<u64, str> = Map.new<u64, str>()
+    rc_read_reg("minecraft:worldgen/biome", mut rc.biomes, mut tmp_b, false)
+    if !rc.item_list.is_empty() {
+        rc.loaded = true
+    }
+}
+
+/// Resolves an item hash to `"ns:path"` (or `""` if unknown).
+pub fn RegistryCache.item_id(rc: RegistryCache, h: u64) -> str {
+    if h == 0u64 { return "" }
+    match rc.items.lookup(h) {
+        .Some(s) => s,
+        .None => "",
+    }
+}
+
+/// Resolves a block hash to `"ns:path"` (or `""` if unknown).
+pub fn RegistryCache.block_id(rc: RegistryCache, h: u64) -> str {
+    if h == 0u64 { return "" }
+    match rc.blocks.lookup(h) {
+        .Some(s) => s,
+        .None => "",
+    }
+}
+
+/// Resolves a fluid hash to `"ns:path"` (or `""` if unknown).
+pub fn RegistryCache.fluid_id(rc: RegistryCache, h: u64) -> str {
+    if h == 0u64 { return "" }
+    match rc.fluids.lookup(h) {
+        .Some(s) => s,
+        .None => "",
+    }
+}
+
+/// Resolves an entity type hash to `"ns:path"` (or `""` if unknown).
+pub fn RegistryCache.entity_id(rc: RegistryCache, h: u64) -> str {
+    if h == 0u64 { return "" }
+    match rc.entities.lookup(h) {
+        .Some(s) => s,
+        .None => "",
+    }
+}
+
+/// Resolves a raw biome ID to `"ns:path"` (or `""` if out of range).
+pub fn RegistryCache.biome_id(rc: RegistryCache, raw_id: u32) -> str {
+    let idx: u64 = raw_id.to_u64()
+    if idx < rc.biomes.len() { rc.biomes[idx].clone() } else { "" }
+}
+
+/// Returns the namespace portion before `:` of `"ns:path"`.
+pub fn id_namespace(full: str) -> str {
+    let pos: Option<u64> = try { .Some(full.find(":")?) } catch { NotFound { .. } => .None }
+    match pos {
+        .Some(i) => full[0u64..i].clone(),
+        .None => "minecraft",
+    }
+}
+
+/// Returns a deterministic xorshift64* step for non-cryptographic gameplay RNG.
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+pub fn rng_next(mut state: u64) -> u64 {
+    let x: u64 = if state == 0u64 { 0x9E37_79B9_7F4A_7C15u64 } else { state }
+    x = x ^ (x >> 12u64)
+    x = x ^ (x << 25u64)
+    x = x ^ (x >> 27u64)
+    state = x
+    x * 0x2545_F491_4F6C_DD1Du64
+}
+
+/// Returns a lowercase ASCII copy of `s` (leaves non-ASCII bytes intact).
+pub fn ascii_lower(s: str) -> str {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c: u8 = s.byte(i)
+        if c >= 65u8 && c <= 90u8 { b.push_byte(c + 32u8) } else { b.push_byte(c) }
+        i += 1u64
+    }
+    try { b.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Formats an `i64` into a compact metric string (e.g. `1500 -> "1.5K"`, `1000000 -> "1M"`).
+pub fn format_compact_i64(v: i64) -> str {
+    let neg: bool = v < 0i64
+    let av: u64 = if v == std.i64.MIN { 9_223_372_036_854_775_808u64 } else if neg { (0i64 - v).to_u64() } else { v.to_u64() }
+    let pfx: str = if neg { "-" } else { "" }
+    if av < 1000u64 { return "${pfx}${av}" }
+    let (div, suf): (u64, str) = if av >= 1_000_000_000_000u64 {
+        (1_000_000_000_000u64, "T")
+    } else if av >= 1_000_000_000u64 {
+        (1_000_000_000u64, "G")
+    } else if av >= 1_000_000u64 {
+        (1_000_000u64, "M")
+    } else {
+        (1000u64, "K")
+    }
+    let whole: u64 = av / div
+    let tenth: u64 = ((av % div) * 10u64) / div
+    if tenth == 0u64 { "${pfx}${whole}${suf}" } else { "${pfx}${whole}.${tenth}${suf}" }
+}
+
+/// Returns true when `meta_id` belongs to Integrated Dynamics' Blood-range band.
+@budget(max_heap_allocs: 0)
+pub fn is_id_meta_id(meta_id: u32) -> bool {
+    meta_id >= ID_META_ID_MIN && meta_id <= ID_META_ID_MAX
+}

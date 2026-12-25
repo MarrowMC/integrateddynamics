@@ -1,0 +1,648 @@
+namespace integrateddynamics
+
+// Declarative MCNT content registration harvested by `marrow fuse --compile`
+// via `pub fn register_content`.
+// Registers:
+// - 1 creative tab (`integrateddynamics:main`, icon `integrateddynamics:cable`)
+// - 2 TBL_FLUID + MFLX fluids (`menril_resin`, `liquid_chorus`) paired with
+//   `block_menril_resin` / `block_liquid_chorus` and `bucket_*`
+// - 45 blocks (exact upstream Block*Config list, BlockBases, BlockSounds, MBLX,
+//   MBSP properties, and MSH2 multi-box shapes)
+// - 78 items (41 block items [invisible_light hidden], 16 standalone items,
+//   21 part_* items with `parttype.integrateddynamics.<name>` desc_key)
+// - 2 sound events (`effect_page_flipsingle`, `effect_page_flipmultiple`)
+
+priv const MC_WOOD: u32 = 0xFF8F_7748u32
+priv const MC_METAL: u32 = 0xFFA7_A7A7u32
+priv const MC_CYAN: u32 = 0xFF4C_7F99u32
+priv const MC_PURPLE: u32 = 0xFF7F_3FB2u32
+priv const MC_STONE: u32 = 0xFF70_7070u32
+priv const MC_PLANT: u32 = 0xFF76_B4B8u32
+
+priv fn mk_blk(hard: f32, blast: f32, light: u8, tool: u16, layer: u8, flags: u32, sbits: u16, color: u32) -> content.BlockDef {
+    content.BlockDef {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        hardness: hard,
+        blast_res: blast,
+        light_level: light,
+        min_tool_tier: 0u8,
+        tool_kind_mask: tool,
+        render_layer: layer,
+        flags: flags,
+        state_bits: sbits,
+        model_id: 0u32,
+        loot_table_id: 0u32,
+        map_color: color,
+    }
+}
+
+priv fn mk_item(max_stack: u16, rarity: u8, cat: u8, block_id: u32, flags: u32) -> content.ItemDef {
+    content.ItemDef {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        max_stack: max_stack,
+        durability: 0u32,
+        rarity: rarity,
+        category: cat,
+        attack_dmg: 0.0f32,
+        attack_speed: 0.0f32,
+        mining_speed: 1.0f32,
+        harvest_tier: 0u8,
+        enchantability: 0u16,
+        armor_slot: 0u8,
+        armor_pts: 0.0f32,
+        toughness: 0.0f32,
+        knockback_res: 0.0f32,
+        energy_cap: 0u64,
+        nutrition: 0u16,
+        saturation: 0.0f32,
+        flags: flags,
+        block_id: block_id,
+        model_id: 0u32,
+        tab_id: content.CREATIVE_TAB_UNASSIGNED,
+    }
+}
+
+priv fn mk_prop(kind: u8, bits: u8, count: u16, min_val: i16, def_val: u16) -> content.StatePropSpec {
+    content.StatePropSpec {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        values_off: 0u32,
+        values_len: 0u32,
+        kind: kind,
+        bit_width: bits,
+        value_count: count,
+        min_val: min_val,
+        default_val: def_val,
+    }
+}
+
+priv fn set_msh2_all(mut p: content.ContentPackBuilder, path: str, key: u16, boxes: [content.QuarterBox]) {
+    let _ = p.set_block_shape_msh2(ID_NS, path, key, boxes)
+    let _ = p.set_block_shape_msh2_channel(ID_NS, path, key, content.MSH2_CH_COLLISION, boxes)
+    let _ = p.set_block_shape_msh2_channel(ID_NS, path, key, content.MSH2_CH_RAYCAST, boxes)
+}
+
+priv fn add_blk_item(mut p: content.ContentPackBuilder, mut next_bid: u32, path: str, def: content.BlockDef, snd: content.BlockSound, in_tab: bool, iflags: u32) {
+    p.add_block(ID_NS, path, def)
+    let _ = p.set_block_sound(ID_NS, path, snd)
+    next_bid += 1u32
+    if in_tab {
+        p.add_item_in_tab(ID_NS, path, mk_item(64u16, content.RARITY_COMMON, content.ITEM_BLOCK_ITEM, next_bid, iflags), ID_NS, ID_TAB_PATH)
+    }
+}
+
+priv fn add_blk_base(mut p: content.ContentPackBuilder, mut next_bid: u32, path: str, def: content.BlockDef, base: content.BlockBase, snd: content.BlockSound) {
+    p.add_block_with_base(ID_NS, path, def, base)
+    let _ = p.set_block_sound(ID_NS, path, snd)
+    next_bid += 1u32
+    p.add_item_in_tab(ID_NS, path, mk_item(64u16, content.RARITY_COMMON, content.ITEM_BLOCK_ITEM, next_bid, 0u32), ID_NS, ID_TAB_PATH)
+}
+
+priv fn set_flammable(mut p: content.ContentPackBuilder, path: str, ignite: u16, burn: u16) {
+    let ex: content.BlockExtras = content.block_extras_default()
+    ex.flags = content.MBLX_IGNITED_BY_LAVA | content.MBLX_INSTRUMENT_BASS
+    ex.fire_ignite = ignite
+    ex.fire_burn = burn
+    let _ = p.set_block_extras(ID_NS, path, ex)
+}
+
+priv fn set_immoveable(mut p: content.ContentPackBuilder, path: str, extra_flags: u32) {
+    let ex: content.BlockExtras = content.block_extras_default()
+    ex.flags = extra_flags
+    ex.push_reaction = content.PUSH_IMMOVEABLE
+    let _ = p.set_block_extras(ID_NS, path, ex)
+}
+
+priv fn set_fuel(mut p: content.ContentPackBuilder, path: str, ticks: u32) {
+    let ex: content.ItemExtras = content.item_extras_empty()
+    ex.fuel_burn_ticks = ticks
+    let _ = p.set_item_extras(ID_NS, path, ex)
+}
+
+priv fn add_cable_shapes(mut p: content.ContentPackBuilder) {
+    // 6 enum props (down, up, north, south, west, east) each 2 bits: 0=none, 1=cable, 2=part.
+    // 7th prop `facade` (bit 12): when true, stateKey >= 4096 falls back to MSH2_STATE_DEFAULT (full cube).
+    let full: [content.QuarterBox; 1] = [content.QuarterBox.from_pixels(0i16, 0i16, 0i16, 16i16, 16i16, 16i16)]
+    set_msh2_all(mut p, "cable", content.MSH2_STATE_DEFAULT, full)
+
+    let core: content.QuarterBox = content.QuarterBox.from_pixels(6i16, 6i16, 6i16, 10i16, 10i16, 10i16)
+    let arm_d: content.QuarterBox = content.QuarterBox.from_pixels(6i16, 0i16, 6i16, 10i16, 6i16, 10i16)
+    let arm_u: content.QuarterBox = content.QuarterBox.from_pixels(6i16, 10i16, 6i16, 10i16, 16i16, 10i16)
+    let arm_n: content.QuarterBox = content.QuarterBox.from_pixels(6i16, 6i16, 0i16, 10i16, 10i16, 6i16)
+    let arm_s: content.QuarterBox = content.QuarterBox.from_pixels(6i16, 6i16, 10i16, 10i16, 10i16, 16i16)
+    let arm_w: content.QuarterBox = content.QuarterBox.from_pixels(0i16, 6i16, 6i16, 6i16, 10i16, 10i16)
+    let arm_e: content.QuarterBox = content.QuarterBox.from_pixels(10i16, 6i16, 6i16, 16i16, 10i16, 10i16)
+
+    let prt_d: content.QuarterBox = content.QuarterBox.from_pixels(3i16, 0i16, 3i16, 13i16, 3i16, 13i16)
+    let prt_u: content.QuarterBox = content.QuarterBox.from_pixels(3i16, 13i16, 3i16, 13i16, 16i16, 13i16)
+    let prt_n: content.QuarterBox = content.QuarterBox.from_pixels(3i16, 3i16, 0i16, 13i16, 13i16, 3i16)
+    let prt_s: content.QuarterBox = content.QuarterBox.from_pixels(3i16, 3i16, 13i16, 13i16, 13i16, 16i16)
+    let prt_w: content.QuarterBox = content.QuarterBox.from_pixels(0i16, 3i16, 3i16, 3i16, 13i16, 13i16)
+    let prt_e: content.QuarterBox = content.QuarterBox.from_pixels(13i16, 3i16, 3i16, 16i16, 13i16, 13i16)
+
+    let boxes: Vec<content.QuarterBox> = Vec.with_capacity<content.QuarterBox>(13u64)
+    let idx: u32 = 0u32
+    while idx < 729u32 {
+        let rem: u32 = idx
+        let d: u32 = rem % 3u32; rem = rem / 3u32
+        let u: u32 = rem % 3u32; rem = rem / 3u32
+        let n: u32 = rem % 3u32; rem = rem / 3u32
+        let s: u32 = rem % 3u32; rem = rem / 3u32
+        let w: u32 = rem % 3u32; rem = rem / 3u32
+        let e: u32 = rem % 3u32
+        let key: u16 = (d | (u << 2u32) | (n << 4u32) | (s << 6u32) | (w << 8u32) | (e << 10u32)).to_u16()
+        boxes.clear()
+        boxes.push(core)
+        if d >= 1u32 { boxes.push(arm_d) }
+        if d == 2u32 { boxes.push(prt_d) }
+        if u >= 1u32 { boxes.push(arm_u) }
+        if u == 2u32 { boxes.push(prt_u) }
+        if n >= 1u32 { boxes.push(arm_n) }
+        if n == 2u32 { boxes.push(prt_n) }
+        if s >= 1u32 { boxes.push(arm_s) }
+        if s == 2u32 { boxes.push(prt_s) }
+        if w >= 1u32 { boxes.push(arm_w) }
+        if w == 2u32 { boxes.push(prt_w) }
+        if e >= 1u32 { boxes.push(arm_e) }
+        if e == 2u32 { boxes.push(prt_e) }
+        set_msh2_all(mut p, "cable", key, boxes.view_of())
+        idx += 1u32
+    }
+}
+
+priv fn add_squeezer_shapes(mut p: content.ContentPackBuilder) {
+    // Squeezer has custom props: `axis` (enum x,z -> 1 bit) and `height` (int 1..7 -> 3 bits, index 0..6).
+    let s0: content.QuarterBox = content.QuarterBox.from_pixels(0i16, 0i16, 0i16, 2i16, 16i16, 2i16)
+    let s1: content.QuarterBox = content.QuarterBox.from_pixels(14i16, 0i16, 0i16, 16i16, 16i16, 2i16)
+    let s2: content.QuarterBox = content.QuarterBox.from_pixels(0i16, 0i16, 14i16, 2i16, 16i16, 16i16)
+    let s3: content.QuarterBox = content.QuarterBox.from_pixels(14i16, 0i16, 14i16, 16i16, 16i16, 16i16)
+    let ax: u16 = 0u16
+    while ax < 2u16 {
+        let hi: u16 = 0u16
+        while hi < 7u16 {
+            let top_px: i16 = 16i16 - (hi.to_i16() * 2i16)
+            let plate: content.QuarterBox = content.QuarterBox.from_pixels(0i16, 0i16, 0i16, 16i16, top_px, 16i16)
+            let key: u16 = ax | (hi << 1u16)
+            let outline: [content.QuarterBox; 5] = [plate, s0, s1, s2, s3]
+            let coll: [content.QuarterBox; 1] = [plate]
+            let _ = p.set_block_shape_msh2(ID_NS, "squeezer", key, outline)
+            let _ = p.set_block_shape_msh2_channel(ID_NS, "squeezer", key, content.MSH2_CH_COLLISION, coll)
+            let _ = p.set_block_shape_msh2_channel(ID_NS, "squeezer", key, content.MSH2_CH_RAYCAST, coll)
+            hi += 1u16
+        }
+        ax += 1u16
+    }
+}
+
+priv fn add_torch_shapes(mut p: content.ContentPackBuilder, stand: str, wall: str) {
+    let sb: [content.QuarterBox; 1] = [content.QuarterBox.from_pixels(6i16, 0i16, 6i16, 10i16, 10i16, 10i16)]
+    let empty: [content.QuarterBox; 0] = []
+    let _ = p.set_block_shape_msh2(ID_NS, stand, content.MSH2_STATE_DEFAULT, sb)
+    let _ = p.set_block_shape_msh2_channel(ID_NS, stand, content.MSH2_STATE_DEFAULT, content.MSH2_CH_COLLISION, empty)
+    let _ = p.set_block_shape_msh2_channel(ID_NS, stand, content.MSH2_STATE_DEFAULT, content.MSH2_CH_RAYCAST, sb)
+
+    let wn: [content.QuarterBox; 1] = [content.QuarterBox.from_pixels(5i16, 3i16, 11i16, 11i16, 13i16, 16i16)]
+    let ws: [content.QuarterBox; 1] = [content.QuarterBox.from_pixels(5i16, 3i16, 0i16, 11i16, 13i16, 5i16)]
+    let ww: [content.QuarterBox; 1] = [content.QuarterBox.from_pixels(11i16, 3i16, 5i16, 16i16, 13i16, 11i16)]
+    let we: [content.QuarterBox; 1] = [content.QuarterBox.from_pixels(0i16, 3i16, 5i16, 5i16, 13i16, 11i16)]
+    let _ = p.set_block_shape_msh2(ID_NS, wall, 2u16, wn)
+    let _ = p.set_block_shape_msh2(ID_NS, wall, 3u16, ws)
+    let _ = p.set_block_shape_msh2(ID_NS, wall, 4u16, ww)
+    let _ = p.set_block_shape_msh2(ID_NS, wall, 5u16, we)
+    let _ = p.set_block_shape_msh2_channel(ID_NS, wall, content.MSH2_STATE_DEFAULT, content.MSH2_CH_COLLISION, empty)
+    let _ = p.set_block_shape_msh2_channel(ID_NS, wall, 2u16, content.MSH2_CH_RAYCAST, wn)
+    let _ = p.set_block_shape_msh2_channel(ID_NS, wall, 3u16, content.MSH2_CH_RAYCAST, ws)
+    let _ = p.set_block_shape_msh2_channel(ID_NS, wall, 4u16, content.MSH2_CH_RAYCAST, ww)
+    let _ = p.set_block_shape_msh2_channel(ID_NS, wall, 5u16, content.MSH2_CH_RAYCAST, we)
+}
+
+priv fn add_crystal_set(mut p: content.ContentPackBuilder, mut bid: u32, prefix: str, color: u32) {
+    let solid: u32 = content.BLK_OPAQUE | content.BLK_TICKLESS
+    let blk: str = "${prefix}_block"
+    let brk: str = "${prefix}_brick"
+    let def_s: content.BlockDef = mk_blk(1.5f32, 1.5f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, solid, 0u16, color)
+    let def_p: content.BlockDef = mk_blk(1.5f32, 1.5f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, content.BLK_TICKLESS, 0u16, color)
+    add_blk_item(mut p, mut bid, blk, def_s, .Snow, true, 0u32)
+    add_blk_base(mut p, mut bid, "${blk}_stairs", def_p, content.BlockBase.stairs("integrateddynamics:${blk}"), .Snow)
+    add_blk_base(mut p, mut bid, "${blk}_slab", def_p, .Slab, .Snow)
+    add_blk_item(mut p, mut bid, brk, def_s, .Snow, true, 0u32)
+    add_blk_base(mut p, mut bid, "${brk}_stairs", def_p, content.BlockBase.stairs("integrateddynamics:${brk}"), .Snow)
+    add_blk_base(mut p, mut bid, "${brk}_slab", def_p, .Slab, .Snow)
+}
+
+/// Registers all Integrated Dynamics blocks, items, fluids, sounds, state properties, and creative tab.
+pub fn register_content(mut pack: content.ContentPackBuilder) {
+    // 1. Creative tab (linked by id_hash so multi-mod packs never drift).
+    pack.add_creative_tab_with_icon(
+        ID_NS, ID_TAB_PATH, ID_TAB_TITLE_KEY,
+        content.CreativeTabDef {
+            id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+            title_off: 0u32, title_len: 0u32,
+            icon_item_id: content.CREATIVE_TAB_ICON_NONE,
+            sort_order: 0u16, flags: 0u16,
+        },
+        ID_NS, ID_TAB_ICON_PATH,
+    )
+
+    // 2. Custom MBSP block-state properties.
+    let side_spec: content.StatePropSpec = mk_prop(content.PROP_ENUM, 2u8, 3u16, 0i16, 0u16)
+    pack.add_state_prop(ID_NS, "down", "none,cable,part", side_spec)
+    pack.add_state_prop(ID_NS, "up", "none,cable,part", side_spec)
+    pack.add_state_prop(ID_NS, "north", "none,cable,part", side_spec)
+    pack.add_state_prop(ID_NS, "south", "none,cable,part", side_spec)
+    pack.add_state_prop(ID_NS, "west", "none,cable,part", side_spec)
+    pack.add_state_prop(ID_NS, "east", "none,cable,part", side_spec)
+    pack.add_state_prop(ID_NS, "facade", "", mk_prop(content.PROP_BOOL, 1u8, 2u16, 0i16, 0u16))
+    pack.add_state_prop(ID_NS, "axis", "x,z", mk_prop(content.PROP_ENUM, 1u8, 2u16, 0i16, 0u16))
+    pack.add_state_prop(ID_NS, "height", "", mk_prop(content.PROP_INT, 3u8, 7u16, 1i16, 0u16))
+    pack.add_state_prop(ID_NS, "light", "", mk_prop(content.PROP_INT, 4u8, 16u16, 0i16, 0u16))
+    pack.add_state_prop(ID_NS, "stage", "", mk_prop(content.PROP_INT, 1u8, 2u16, 0i16, 0u16))
+    pack.add_state_prop(ID_NS, "distance", "", mk_prop(content.PROP_INT, 3u8, 7u16, 1i16, 6u16))
+    pack.add_state_prop(ID_NS, "persistent", "", mk_prop(content.PROP_BOOL, 1u8, 2u16, 0i16, 0u16))
+
+    // 3. Fluids (TBL_FLUID + MFLX; Mc264Fluids runs BEFORE block registration and binds block_*).
+    pack.add_fluid(ID_NS, "menril_resin", content.FluidDef {
+        id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+        color_rgba: 0x26C6_DAFFu32, density: 1500i32, viscosity: 3000u32,
+        temp_mk: 300_000u32, luminosity: 0u8, is_gas: false, flags: 0u32,
+        block_id: 0u32, bucket_id: 0u32, tex_still_id: 0u32, tex_flow_id: 0u32,
+    })
+    let f_resin: content.FluidExtras = content.fluid_extras_default()
+    f_resin.block_hash = id_h("block_menril_resin")
+    f_resin.bucket_hash = id_h("bucket_menril_resin")
+    f_resin.still_tex = "integrateddynamics:block/menril_resin_still"
+    f_resin.flow_tex = "integrateddynamics:block/menril_resin_flow"
+    f_resin.overlay_tex = "integrateddynamics:block/menril_resin_still"
+    f_resin.flags = content.MFLX_REPLACEABLE | content.MFLX_NO_TINT | content.MFLX_TRANSLUCENT
+    f_resin.slope_find_dist = 4u8
+    f_resin.drop_off = 2u8
+    f_resin.tick_delay = 10u16
+    f_resin.explosion_res = 100.0f32
+    f_resin.fall_dist_mult = 0.0f32
+    f_resin.fog_rgba = 0x26C6_DACCu32
+    f_resin.fog_start = 0.25f32
+    f_resin.fog_end = 6.0f32
+    pack.set_fluid_extras(ID_NS, "menril_resin", f_resin)
+
+    pack.add_fluid(ID_NS, "liquid_chorus", content.FluidDef {
+        id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+        color_rgba: 0xA855_F7FFu32, density: 1500i32, viscosity: 3000u32,
+        temp_mk: 300_000u32, luminosity: 0u8, is_gas: false, flags: 0u32,
+        block_id: 0u32, bucket_id: 0u32, tex_still_id: 0u32, tex_flow_id: 0u32,
+    })
+    let f_chorus: content.FluidExtras = content.fluid_extras_default()
+    f_chorus.block_hash = id_h("block_liquid_chorus")
+    f_chorus.bucket_hash = id_h("bucket_liquid_chorus")
+    f_chorus.still_tex = "integrateddynamics:block/liquid_chorus_still"
+    f_chorus.flow_tex = "integrateddynamics:block/liquid_chorus_flow"
+    f_chorus.overlay_tex = "integrateddynamics:block/liquid_chorus_still"
+    f_chorus.flags = content.MFLX_REPLACEABLE | content.MFLX_NO_TINT | content.MFLX_TRANSLUCENT | content.MFLX_ENTITY_INSIDE_EVENT
+    f_chorus.slope_find_dist = 4u8
+    f_chorus.drop_off = 2u8
+    f_chorus.tick_delay = 10u16
+    f_chorus.explosion_res = 100.0f32
+    f_chorus.fall_dist_mult = 0.0f32
+    f_chorus.fog_rgba = 0x7E22_CECCu32
+    f_chorus.fog_start = 0.25f32
+    f_chorus.fog_end = 5.0f32
+    pack.set_fluid_extras(ID_NS, "liquid_chorus", f_chorus)
+
+    // 4. Blocks (45 total).
+    let bid: u32 = 0u32
+    let solid: u32 = content.BLK_OPAQUE | content.BLK_TICKLESS
+    let mach_flags: u32 = content.BLK_OPAQUE | content.BLK_HAS_COMPARATOR
+
+    // 4a. Network & machine blocks (14).
+    let cable_flags: u32 = content.BLK_SUB_BOX_SHAPE
+        | content.BLK_WATERLOGGABLE
+        | content.BLK_EMITS_REDSTONE
+        | content.BLK_NO_SUFFOCATE
+        | content.BLK_NO_REDSTONE_CONDUCT
+        | content.BLK_ATTACK_INTERACT
+    add_blk_item(mut pack, mut bid, "cable",
+        mk_blk(1.5f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_CUTOUT, cable_flags, content.STATE_WATERLOGGED, MC_CYAN),
+        .Metal, true, 0u32)
+    let _ = pack.set_block_state_props(ID_NS, "cable", [
+        id_h("down"), id_h("up"), id_h("north"), id_h("south"), id_h("west"), id_h("east"), id_h("facade"),
+    ])
+    set_immoveable(mut pack, "cable", content.MBLX_NEIGHBOR_EVENT)
+    add_cable_shapes(mut pack)
+
+    add_blk_item(mut pack, mut bid, "variablestore",
+        mk_blk(2.0f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, mach_flags, content.STATE_FACING, MC_METAL),
+        .Metal, true, 0u32)
+    set_immoveable(mut pack, "variablestore", 0u32)
+
+    add_blk_item(mut pack, mut bid, "logic_programmer",
+        mk_blk(2.0f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, content.BLK_OPAQUE, content.STATE_FACING, MC_METAL),
+        .Metal, true, 0u32)
+    set_immoveable(mut pack, "logic_programmer", 0u32)
+
+    add_blk_item(mut pack, mut bid, "proxy",
+        mk_blk(2.0f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, mach_flags, content.STATE_FACING, MC_METAL),
+        .Metal, true, 0u32)
+    set_immoveable(mut pack, "proxy", 0u32)
+
+    add_blk_item(mut pack, mut bid, "materializer",
+        mk_blk(2.0f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, mach_flags, content.STATE_FACING, MC_METAL),
+        .Metal, true, 0u32)
+    set_immoveable(mut pack, "materializer", 0u32)
+
+    add_blk_item(mut pack, mut bid, "delay",
+        mk_blk(2.0f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, mach_flags, content.STATE_FACING, MC_METAL),
+        .Metal, true, 0u32)
+    set_immoveable(mut pack, "delay", 0u32)
+
+    add_blk_item(mut pack, mut bid, "energy_battery",
+        mk_blk(2.0f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, mach_flags, 0u16, MC_METAL),
+        .Metal, true, 0u32)
+    set_immoveable(mut pack, "energy_battery", 0u32)
+
+    add_blk_item(mut pack, mut bid, "energy_battery_creative",
+        mk_blk(2.0f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, mach_flags, 0u16, MC_PURPLE),
+        .Metal, true, 0u32)
+    set_immoveable(mut pack, "energy_battery_creative", 0u32)
+
+    add_blk_item(mut pack, mut bid, "coal_generator",
+        mk_blk(2.0f32, 5.0f32, 13u8, content.TOOL_PICKAXE, content.RENDER_SOLID, mach_flags, content.STATE_FACING | content.STATE_LIT, MC_METAL),
+        .Metal, true, 0u32)
+    set_immoveable(mut pack, "coal_generator", 0u32)
+
+    add_blk_item(mut pack, mut bid, "squeezer",
+        mk_blk(2.0f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_CUTOUT,
+            content.BLK_SUB_BOX_SHAPE | content.BLK_HAS_COMPARATOR | content.BLK_NO_SUFFOCATE | content.BLK_NO_REDSTONE_CONDUCT,
+            0u16, MC_METAL),
+        .Metal, true, 0u32)
+    let _ = pack.set_block_state_props(ID_NS, "squeezer", [id_h("axis"), id_h("height")])
+    set_immoveable(mut pack, "squeezer", content.MBLX_STEP_ON_EVENT | content.MBLX_ENTITY_INSIDE_EVENT | content.MBLX_NEIGHBOR_EVENT)
+    add_squeezer_shapes(mut pack)
+
+    add_blk_item(mut pack, mut bid, "drying_basin",
+        mk_blk(2.0f32, 5.0f32, 0u8, content.TOOL_AXE, content.RENDER_CUTOUT,
+            content.BLK_SUB_BOX_SHAPE | content.BLK_HAS_COMPARATOR | content.BLK_NO_SUFFOCATE | content.BLK_NO_REDSTONE_CONDUCT,
+            0u16, MC_WOOD),
+        .Wood, true, 0u32)
+    set_immoveable(mut pack, "drying_basin", 0u32)
+    let db_boxes: [content.QuarterBox; 5] = [
+        content.QuarterBox.from_pixels(0i16, 0i16, 0i16, 16i16, 2i16, 16i16),
+        content.QuarterBox.from_pixels(0i16, 2i16, 0i16, 16i16, 15i16, 2i16),
+        content.QuarterBox.from_pixels(0i16, 2i16, 14i16, 16i16, 15i16, 16i16),
+        content.QuarterBox.from_pixels(0i16, 2i16, 2i16, 2i16, 15i16, 14i16),
+        content.QuarterBox.from_pixels(14i16, 2i16, 2i16, 16i16, 15i16, 14i16),
+    ]
+    set_msh2_all(mut pack, "drying_basin", content.MSH2_STATE_DEFAULT, db_boxes)
+
+    add_blk_item(mut pack, mut bid, "mechanical_squeezer",
+        mk_blk(2.0f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_CUTOUT, content.BLK_HAS_COMPARATOR | content.BLK_NO_SUFFOCATE, content.STATE_LIT, MC_METAL),
+        .Metal, true, 0u32)
+    set_immoveable(mut pack, "mechanical_squeezer", 0u32)
+
+    add_blk_item(mut pack, mut bid, "mechanical_drying_basin",
+        mk_blk(2.0f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_CUTOUT,
+            content.BLK_HAS_COMPARATOR | content.BLK_NO_SUFFOCATE, content.STATE_LIT, MC_METAL),
+        .Metal, true, 0u32)
+    set_immoveable(mut pack, "mechanical_drying_basin", 0u32)
+
+    // Invisible light (15 when lit=true; variable 1..14 integer light property awaits GAP-ID-03).
+    pack.add_block(ID_NS, "invisible_light",
+        mk_blk(3.0f32, 3.0f32, 15u8, 0u16, content.RENDER_CUTOUT,
+            content.BLK_AIR | content.BLK_REPLACEABLE | content.BLK_NO_COLLISION | content.BLK_NO_SUFFOCATE | content.BLK_SUB_BOX_SHAPE,
+            content.STATE_LIT, 0u32))
+    let _ = pack.set_block_sound(ID_NS, "invisible_light", .Metal)
+    let _ = pack.set_block_state_props(ID_NS, "invisible_light", [id_h("light")])
+    let empty_shape: [content.QuarterBox; 0] = []
+    set_msh2_all(mut pack, "invisible_light", content.MSH2_STATE_DEFAULT, empty_shape)
+    bid += 1u32
+    let il_item: content.ItemDef = mk_item(64u16, content.RARITY_COMMON, content.ITEM_BLOCK_ITEM, bid, 0u32)
+    il_item.tab_id = content.CREATIVE_TAB_HIDDEN
+    pack.add_item(ID_NS, "invisible_light", il_item)
+
+    // 4b. Menril wood set & torches (16 blocks).
+    let log_def: content.BlockDef = mk_blk(2.0f32, 2.0f32, 0u8, content.TOOL_AXE, content.RENDER_SOLID, solid, 0u16, MC_WOOD)
+    add_blk_base(mut pack, mut bid, "menril_log", log_def, .Pillar, .Wood)
+    set_flammable(mut pack, "menril_log", 5u16, 5u16)
+    add_blk_base(mut pack, mut bid, "menril_log_stripped", log_def, .Pillar, .Wood)
+    set_flammable(mut pack, "menril_log_stripped", 5u16, 5u16)
+    add_blk_base(mut pack, mut bid, "menril_wood", log_def, .Pillar, .Wood)
+    set_flammable(mut pack, "menril_wood", 5u16, 5u16)
+    add_blk_base(mut pack, mut bid, "menril_wood_stripped", log_def, .Pillar, .Wood)
+    set_flammable(mut pack, "menril_wood_stripped", 5u16, 5u16)
+
+    add_blk_item(mut pack, mut bid, "menril_log_filled",
+        mk_blk(2.0f32, 2.0f32, 0u8, content.TOOL_AXE, content.RENDER_SOLID, solid, content.STATE_AXIS | content.STATE_FACING, MC_CYAN),
+        .Wood, true, 0u32)
+    set_flammable(mut pack, "menril_log_filled", 5u16, 5u16)
+
+    add_blk_item(mut pack, mut bid, "menril_leaves",
+        mk_blk(0.2f32, 0.2f32, 0u8, content.TOOL_HOE | content.TOOL_SHEARS, content.RENDER_CUTOUT,
+            content.BLK_NO_SUFFOCATE | content.BLK_NO_REDSTONE_CONDUCT | content.BLK_WATERLOGGABLE,
+            content.STATE_WATERLOGGED, MC_PLANT),
+        .Grass, true, 0u32)
+    let _ = pack.set_block_state_props(ID_NS, "menril_leaves", [id_h("distance"), id_h("persistent")])
+    let lf_ex: content.BlockExtras = content.block_extras_default()
+    lf_ex.flags = content.MBLX_RANDOM_TICKS | content.MBLX_IGNITED_BY_LAVA | content.MBLX_PROPAGATES_SKYLIGHT
+    lf_ex.fire_ignite = 30u16
+    lf_ex.fire_burn = 60u16
+    lf_ex.push_reaction = content.PUSH_POPPED
+    let _ = pack.set_block_extras(ID_NS, "menril_leaves", lf_ex)
+
+    add_blk_item(mut pack, mut bid, "menril_sapling",
+        mk_blk(0.0f32, 0.0f32, 0u8, 0u16, content.RENDER_CUTOUT,
+            content.BLK_NO_COLLISION | content.BLK_NO_SUFFOCATE | content.BLK_SUB_BOX_SHAPE, 0u16, MC_PLANT),
+        .Grass, true, 0u32)
+    let _ = pack.set_block_state_props(ID_NS, "menril_sapling", [id_h("stage")])
+    let sap_ex: content.BlockExtras = content.block_extras_default()
+    sap_ex.flags = content.MBLX_RANDOM_TICKS | content.MBLX_BONEMEALABLE | content.MBLX_PROPAGATES_SKYLIGHT
+    sap_ex.support_rule = content.SUPPORT_TAG_BELOW
+    sap_ex.support_tag = "minecraft:dirt"
+    sap_ex.push_reaction = content.PUSH_POPPED
+    let _ = pack.set_block_extras(ID_NS, "menril_sapling", sap_ex)
+    let sap_box: [content.QuarterBox; 1] = [content.QuarterBox.from_pixels(2i16, 0i16, 2i16, 14i16, 12i16, 14i16)]
+    let _ = pack.set_block_shape_msh2(ID_NS, "menril_sapling", content.MSH2_STATE_DEFAULT, sap_box)
+    let _ = pack.set_block_shape_msh2_channel(ID_NS, "menril_sapling", content.MSH2_STATE_DEFAULT, content.MSH2_CH_COLLISION, empty_shape)
+    let _ = pack.set_block_shape_msh2_channel(ID_NS, "menril_sapling", content.MSH2_STATE_DEFAULT, content.MSH2_CH_RAYCAST, sap_box)
+
+    let plank_p: content.BlockDef = mk_blk(2.0f32, 3.0f32, 0u8, content.TOOL_AXE, content.RENDER_SOLID, content.BLK_TICKLESS, 0u16, MC_WOOD)
+    add_blk_item(mut pack, mut bid, "menril_planks",
+        mk_blk(2.0f32, 3.0f32, 0u8, content.TOOL_AXE, content.RENDER_SOLID, solid, 0u16, MC_WOOD),
+        .Wood, true, 0u32)
+    set_flammable(mut pack, "menril_planks", 5u16, 20u16)
+    add_blk_base(mut pack, mut bid, "menril_planks_stairs", plank_p, content.BlockBase.stairs("integrateddynamics:menril_planks"), .Wood)
+    set_flammable(mut pack, "menril_planks_stairs", 5u16, 20u16)
+    add_blk_base(mut pack, mut bid, "menril_slab", plank_p, .Slab, .Wood)
+    set_flammable(mut pack, "menril_slab", 5u16, 20u16)
+    add_blk_base(mut pack, mut bid, "menril_fence", plank_p, .Fence, .Wood)
+    set_flammable(mut pack, "menril_fence", 5u16, 20u16)
+    add_blk_base(mut pack, mut bid, "menril_fence_gate", plank_p, .FenceGate, .Wood)
+    set_flammable(mut pack, "menril_fence_gate", 5u16, 20u16)
+    add_blk_base(mut pack, mut bid, "menril_door",
+        mk_blk(2.0f32, 3.0f32, 0u8, content.TOOL_AXE, content.RENDER_CUTOUT, content.BLK_TICKLESS, 0u16, MC_WOOD),
+        .Door, .Wood)
+
+    // Menril torches (standing + wall, no item for wall variants).
+    let t_flags: u32 = content.BLK_NO_COLLISION | content.BLK_NO_SUFFOCATE | content.BLK_SUB_BOX_SHAPE | content.BLK_TICKLESS
+    add_blk_item(mut pack, mut bid, "menril_torch",
+        mk_blk(0.0f32, 0.0f32, 14u8, 0u16, content.RENDER_CUTOUT, t_flags, 0u16, MC_CYAN),
+        .Wood, true, 0u32)
+    add_blk_item(mut pack, mut bid, "menril_torch_wall",
+        mk_blk(0.0f32, 0.0f32, 14u8, 0u16, content.RENDER_CUTOUT, t_flags, content.STATE_FACING, MC_CYAN),
+        .Wood, false, 0u32)
+    let tw_ex: content.BlockExtras = content.block_extras_default()
+    tw_ex.push_reaction = content.PUSH_POPPED
+    tw_ex.clone_item_hash = id_h("menril_torch")
+    tw_ex.desc_key = "block.integrateddynamics.menril_torch"
+    let _ = pack.set_block_extras(ID_NS, "menril_torch_wall", tw_ex)
+    add_torch_shapes(mut pack, "menril_torch", "menril_torch_wall")
+
+    add_blk_item(mut pack, mut bid, "menril_torch_stone",
+        mk_blk(0.0f32, 0.0f32, 14u8, 0u16, content.RENDER_CUTOUT, t_flags, 0u16, MC_STONE),
+        .Stone, true, 0u32)
+    add_blk_item(mut pack, mut bid, "menril_torch_stone_wall",
+        mk_blk(0.0f32, 0.0f32, 14u8, 0u16, content.RENDER_CUTOUT, t_flags, content.STATE_FACING, MC_STONE),
+        .Stone, false, 0u32)
+    let tsw_ex: content.BlockExtras = content.block_extras_default()
+    tsw_ex.push_reaction = content.PUSH_POPPED
+    tsw_ex.clone_item_hash = id_h("menril_torch_stone")
+    tsw_ex.desc_key = "block.integrateddynamics.menril_torch_stone"
+    let _ = pack.set_block_extras(ID_NS, "menril_torch_stone_wall", tsw_ex)
+    add_torch_shapes(mut pack, "menril_torch_stone", "menril_torch_stone_wall")
+
+    // 4c. Crystalized Menril & Chorus sets (12 blocks).
+    add_crystal_set(mut pack, mut bid, "crystalized_menril", MC_CYAN)
+    add_crystal_set(mut pack, mut bid, "crystalized_chorus", MC_PURPLE)
+
+    // 4d. Fluid placeholder BlockDefs (2 blocks; Mc264Fluids claims these IDs as MarrowLiquidBlock first).
+    let fl_def: content.BlockDef = mk_blk(100.0f32, 100.0f32, 0u8, 0u16, content.RENDER_TRANSLUCENT,
+        content.BLK_NO_COLLISION | content.BLK_REPLACEABLE | content.BLK_NO_SUFFOCATE, 0u16, MC_CYAN)
+    add_blk_item(mut pack, mut bid, "block_menril_resin", fl_def, .Stone, false, 0u32)
+    add_blk_item(mut pack, mut bid, "block_liquid_chorus", fl_def, .Stone, false, 0u32)
+
+    // Wood fuel & compostables on block items.
+    set_fuel(mut pack, "menril_log", 300u32)
+    set_fuel(mut pack, "menril_log_filled", 300u32)
+    set_fuel(mut pack, "menril_log_stripped", 300u32)
+    set_fuel(mut pack, "menril_wood", 300u32)
+    set_fuel(mut pack, "menril_wood_stripped", 300u32)
+    set_fuel(mut pack, "menril_planks", 300u32)
+    set_fuel(mut pack, "menril_planks_stairs", 300u32)
+    set_fuel(mut pack, "menril_slab", 150u32)
+    set_fuel(mut pack, "menril_fence", 300u32)
+    set_fuel(mut pack, "menril_fence_gate", 300u32)
+    set_fuel(mut pack, "menril_door", 200u32)
+    let sap_ix: content.ItemExtras = content.item_extras_empty()
+    sap_ix.compost_chance_bps = content.COMPOST_BPS_LOW
+    sap_ix.fuel_burn_ticks = 100u32
+    let _ = pack.set_item_extras(ID_NS, "menril_sapling", sap_ix)
+    let lf_ix: content.ItemExtras = content.item_extras_empty()
+    lf_ix.compost_chance_bps = content.COMPOST_BPS_LOW
+    let _ = pack.set_item_extras(ID_NS, "menril_leaves", lf_ix)
+
+    // Energy fill bars on Energy Battery & Mechanical machines (8-byte LE MCP1 keys).
+    let bat_bar: content.ItemBarDef = content.ItemBarDef {
+        value_key: "integrateddynamics:energy",
+        max_key: "integrateddynamics:energy_cap",
+        color_key: "",
+        default_max: 1_000_000u64,
+        vis_mode: content.BAR_VIS_NON_EMPTY,
+        color_mode: content.BAR_COLOR_FIXED_RGB,
+        fixed_rgb: 0x0026_C6DAu32,
+        flags: 0u8,
+    }
+    let _ = pack.set_item_bar_def(ID_NS, "energy_battery", bat_bar)
+    let m_bar: content.ItemBarDef = content.ItemBarDef {
+        value_key: "integrateddynamics:energy",
+        max_key: "integrateddynamics:energy_cap",
+        color_key: "",
+        default_max: 100_000u64,
+        vis_mode: content.BAR_VIS_NON_EMPTY,
+        color_mode: content.BAR_COLOR_FIXED_RGB,
+        fixed_rgb: 0x0026_C6DAu32,
+        flags: 0u8,
+    }
+    let _ = pack.set_item_bar_def(ID_NS, "mechanical_squeezer", m_bar)
+    let _ = pack.set_item_bar_def(ID_NS, "mechanical_drying_basin", m_bar)
+
+    // 5. Standalone items (16).
+    let use_tool: u32 = content.ITEM_USE_FIRST | content.ITEM_USE_ON_HOOK | content.ITEM_CONSUME_USE_ON_CLIENT | content.ITEM_CONSUME_USE_CLIENT
+    let use_air: u32 = content.ITEM_CONSUME_USE_CLIENT
+    let use_on: u32 = content.ITEM_USE_ON_HOOK | content.ITEM_CONSUME_USE_ON_CLIENT
+
+    pack.add_item_in_tab(ID_NS, "bucket_menril_resin", mk_item(1u16, content.RARITY_RARE, content.ITEM_BUCKET, 0u32, use_on | use_air), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "bucket_liquid_chorus", mk_item(1u16, content.RARITY_EPIC, content.ITEM_BUCKET, 0u32, use_on | use_air), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "wrench", mk_item(1u16, content.RARITY_COMMON, content.ITEM_TOOL, 0u32, use_tool), ID_NS, ID_TAB_PATH)
+    let wr_ix: content.ItemExtras = content.item_extras_empty()
+    wr_ix.flags = content.MITX_FLAG_NO_REEQUIP_ANIM
+    let _ = pack.set_item_extras(ID_NS, "wrench", wr_ix)
+
+    pack.add_item_in_tab(ID_NS, "variable", mk_item(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, content.ITEM_STACKABLE_META), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "labeller", mk_item(1u16, content.RARITY_COMMON, content.ITEM_TOOL, 0u32, use_air), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "facade", mk_item(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, use_on | content.ITEM_STACKABLE_META), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "crystalized_menril_chunk", mk_item(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, 0u32), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "crystalized_chorus_chunk", mk_item(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, 0u32), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "variable_transformer_input", mk_item(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, 0u32), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "variable_transformer_output", mk_item(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, 0u32), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "portable_logic_programmer", mk_item(1u16, content.RARITY_COMMON, content.ITEM_TOOL, 0u32, use_air), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "on_the_dynamics_of_integration", mk_item(1u16, content.RARITY_UNCOMMON, content.ITEM_PLAIN, 0u32, use_air), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "logic_director", mk_item(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, 0u32), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "proto_chorus", mk_item(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, 0u32), ID_NS, ID_TAB_PATH)
+    pack.add_item_in_tab(ID_NS, "enhancement_offset", mk_item(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, use_on | content.ITEM_STACKABLE_META), ID_NS, ID_TAB_PATH)
+
+    // Menril Berries: nutrition 4, saturation 0.3, 0.8s eat, Night Vision II 20t, compost 0.65.
+    let ber: content.ItemDef = mk_item(64u16, content.RARITY_COMMON, content.ITEM_FOOD, 0u32, 0u32)
+    ber.nutrition = 4u16
+    ber.saturation = 0.3f32
+    pack.add_item_in_tab(ID_NS, "menril_berries", ber, ID_NS, ID_TAB_PATH)
+    let ber_ix: content.ItemExtras = content.item_extras_empty()
+    ber_ix.flags = content.MITX_FLAG_HAS_CONSUMABLE
+    ber_ix.consume_seconds = 0.8f32
+    ber_ix.use_anim = content.USE_ANIM_EAT
+    ber_ix.compost_chance_bps = content.COMPOST_BPS_MEDIUM
+    ber_ix.consume_effects.push(content.ItemExtraEffect {
+        effect_id: "minecraft:night_vision",
+        duration_ticks: 20i32,
+        amplifier: 1u16,
+        chance_bps: 10000u16,
+        flags: 0u8,
+    })
+    let _ = pack.set_item_extras(ID_NS, "menril_berries", ber_ix)
+
+    // 6. Cable part items (21), using upstream `parttype.integrateddynamics.<name>` translation key.
+    let pk: u8 = 0u8
+    while pk < 21u8 {
+        let sn: str = part_short_name(pk)
+        let ip: str = "part_${sn}"
+        pack.add_item_in_tab(ID_NS, ip,
+            mk_item(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, use_on | content.ITEM_STACKABLE_META),
+            ID_NS, ID_TAB_PATH)
+        let pix: content.ItemExtras = content.item_extras_empty()
+        pix.desc_key = "parttype.integrateddynamics.${sn}"
+        let _ = pack.set_item_extras(ID_NS, ip, pix)
+        pk += 1u8
+    }
+
+    // 7. Sound events (2).
+    pack.add_sound(ID_NS, "effect_page_flipsingle", "subtitles.integrateddynamics.effect.page.flipsingle",
+        content.SoundDef {
+            id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+            subtitle_off: 0u32, subtitle_len: 0u32,
+            volume: 1.0f32, pitch: 1.0f32, range: 16.0f32, flags: 0u32,
+        })
+    pack.add_sound(ID_NS, "effect_page_flipmultiple", "subtitles.integrateddynamics.effect.page.flipmultiple",
+        content.SoundDef {
+            id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+            subtitle_off: 0u32, subtitle_len: 0u32,
+            volume: 1.0f32, pitch: 1.0f32, range: 16.0f32, flags: 0u32,
+        })
+}
+
+/// Serializes the complete `MCNT` content pack (used by unit tests).
+pub fn build_content_defs() -> Vec<u8> {
+    let b: content.ContentPackBuilder = content.ContentPackBuilder.new()
+    register_content(mut b)
+    content.ContentPackBuilder.finish(move b)
+}

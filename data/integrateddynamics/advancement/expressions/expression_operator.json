@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.expression_operator"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.expression_operator.desc"
+    }
+  },
+  "parent": "integrateddynamics:expressions/expression_nesting",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

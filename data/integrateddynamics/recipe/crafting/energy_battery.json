@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "CBC",
+    "CRC",
+    "CBC"
+  ],
+  "key": {
+    "C": "integrateddynamics:crystalized_menril_chunk",
+    "B": "integrateddynamics:crystalized_menril_block",
+    "R": "#c:storage_blocks/redstone"
+  },
+  "result": {
+    "id": "integrateddynamics:energy_battery"
+  }
+}

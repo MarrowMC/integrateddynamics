@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " S ",
+    "SCS",
+    " S "
+  ],
+  "key": {
+    "C": "integrateddynamics:crystalized_menril_chunk",
+    "S": "#c:slime_balls"
+  },
+  "result": {
+    "id": "integrateddynamics:facade",
+    "count": 32
+  }
+}

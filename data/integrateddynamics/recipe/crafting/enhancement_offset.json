@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "ICO",
+    "ICO",
+    " D "
+  ],
+  "key": {
+    "I": "integrateddynamics:variable_transformer_input",
+    "O": "integrateddynamics:variable_transformer_output",
+    "C": "integrateddynamics:crystalized_menril_chunk",
+    "D": "#c:gems/diamond"
+  },
+  "result": {
+    "id": "integrateddynamics:enhancement_offset"
+  }
+}

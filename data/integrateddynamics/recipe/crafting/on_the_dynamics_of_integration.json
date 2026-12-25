@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "minecraft:book",
+    "integrateddynamics:crystalized_menril_chunk",
+    "integrateddynamics:crystalized_menril_chunk"
+  ],
+  "result": {
+    "id": "integrateddynamics:on_the_dynamics_of_integration"
+  }
+}

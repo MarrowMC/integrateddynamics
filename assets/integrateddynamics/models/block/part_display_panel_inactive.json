@@ -1,0 +1,7 @@
+{
+  "parent": "integrateddynamics:block/part_panel",
+  "textures": {
+    "back": "integrateddynamics:block/part/panel_back_inactive",
+    "front": "integrateddynamics:block/part/panel_front_dark"
+  }
+}

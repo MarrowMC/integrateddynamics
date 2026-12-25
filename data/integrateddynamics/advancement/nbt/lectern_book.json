@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.lectern_book"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.lectern_book.desc"
+    }
+  },
+  "parent": "integrateddynamics:nbt/lectern_data",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

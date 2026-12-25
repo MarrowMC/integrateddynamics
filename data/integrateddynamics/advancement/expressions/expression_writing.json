@@ -1,0 +1,19 @@
+{
+  "display": {
+    "icon": {
+      "id": "integrateddynamics:variable"
+    },
+    "title": {
+      "translate": "advancement.integrateddynamics.expression_writing"
+    },
+    "description": {
+      "translate": "advancement.integrateddynamics.expression_writing.desc"
+    }
+  },
+  "parent": "integrateddynamics:logic_operations/arithmetic_addition",
+  "criteria": {
+    "criteria_0": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

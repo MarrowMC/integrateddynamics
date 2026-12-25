@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " O ",
+    "CCC",
+    " I "
+  ],
+  "key": {
+    "I": "integrateddynamics:variable_transformer_input",
+    "O": "integrateddynamics:variable_transformer_output",
+    "C": "integrateddynamics:cable"
+  },
+  "result": {
+    "id": "integrateddynamics:part_connector_mono_directional"
+  }
+}

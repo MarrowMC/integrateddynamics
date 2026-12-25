@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "group": "integrateddynamics:cable",
+  "pattern": [
+    "CCC",
+    "SRS",
+    "CCC"
+  ],
+  "key": {
+    "C": "integrateddynamics:crystalized_menril_chunk",
+    "S": "minecraft:stick",
+    "R": "#c:dusts/redstone"
+  },
+  "result": {
+    "id": "integrateddynamics:cable",
+    "count": 3
+  }
+}

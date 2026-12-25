@@ -1,0 +1,951 @@
+namespace integrateddynamics
+
+// Complete metadata catalog for all 293 upstream Operators.java operators
+// (CyclopsMC/IntegratedDynamics 26.1.2-1.38.1, commit f1595f4f).
+
+/// Total number of registered built-in operators.
+pub const OP_COUNT: u32 = 293u32
+
+/// Operator ID for `LOGICAL_AND` (`&&`).
+pub const OP_LOGICAL_AND: u16 = 0u16
+/// Operator ID for `LOGICAL_OR` (`||`).
+pub const OP_LOGICAL_OR: u16 = 1u16
+/// Operator ID for `LOGICAL_NOT` (`!`).
+pub const OP_LOGICAL_NOT: u16 = 2u16
+/// Operator ID for `LOGICAL_NAND` (`!&&`).
+pub const OP_LOGICAL_NAND: u16 = 3u16
+/// Operator ID for `LOGICAL_NOR` (`!||`).
+pub const OP_LOGICAL_NOR: u16 = 4u16
+/// Operator ID for `ARITHMETIC_ADDITION` (`+`).
+pub const OP_ARITHMETIC_ADDITION: u16 = 5u16
+/// Operator ID for `ARITHMETIC_SUBTRACTION` (`-`).
+pub const OP_ARITHMETIC_SUBTRACTION: u16 = 6u16
+/// Operator ID for `ARITHMETIC_MULTIPLICATION` (`*`).
+pub const OP_ARITHMETIC_MULTIPLICATION: u16 = 7u16
+/// Operator ID for `ARITHMETIC_DIVISION` (`/`).
+pub const OP_ARITHMETIC_DIVISION: u16 = 8u16
+/// Operator ID for `ARITHMETIC_MAXIMUM` (`max`).
+pub const OP_ARITHMETIC_MAXIMUM: u16 = 9u16
+/// Operator ID for `ARITHMETIC_MINIMUM` (`min`).
+pub const OP_ARITHMETIC_MINIMUM: u16 = 10u16
+/// Operator ID for `ARITHMETIC_INCREMENT` (`++`).
+pub const OP_ARITHMETIC_INCREMENT: u16 = 11u16
+/// Operator ID for `ARITHMETIC_DECREMENT` (`--`).
+pub const OP_ARITHMETIC_DECREMENT: u16 = 12u16
+/// Operator ID for `ARITHMETIC_MODULUS` (`%`).
+pub const OP_ARITHMETIC_MODULUS: u16 = 13u16
+/// Operator ID for `DOUBLE_SQRT` (`sqrt`).
+pub const OP_DOUBLE_SQRT: u16 = 14u16
+/// Operator ID for `DOUBLE_POW` (`pow`).
+pub const OP_DOUBLE_POW: u16 = 15u16
+/// Operator ID for `RELATIONAL_EQUALS` (`==`).
+pub const OP_RELATIONAL_EQUALS: u16 = 16u16
+/// Operator ID for `RELATIONAL_GT` (`>`).
+pub const OP_RELATIONAL_GT: u16 = 17u16
+/// Operator ID for `RELATIONAL_LT` (`<`).
+pub const OP_RELATIONAL_LT: u16 = 18u16
+/// Operator ID for `RELATIONAL_NOTEQUALS` (`!=`).
+pub const OP_RELATIONAL_NOTEQUALS: u16 = 19u16
+/// Operator ID for `RELATIONAL_GE` (`>=`).
+pub const OP_RELATIONAL_GE: u16 = 20u16
+/// Operator ID for `RELATIONAL_LE` (`<=`).
+pub const OP_RELATIONAL_LE: u16 = 21u16
+/// Operator ID for `BINARY_AND` (`&`).
+pub const OP_BINARY_AND: u16 = 22u16
+/// Operator ID for `BINARY_OR` (`|`).
+pub const OP_BINARY_OR: u16 = 23u16
+/// Operator ID for `BINARY_XOR` (`^`).
+pub const OP_BINARY_XOR: u16 = 24u16
+/// Operator ID for `BINARY_COMPLEMENT` (`~`).
+pub const OP_BINARY_COMPLEMENT: u16 = 25u16
+/// Operator ID for `BINARY_LSHIFT` (`<<`).
+pub const OP_BINARY_LSHIFT: u16 = 26u16
+/// Operator ID for `BINARY_RSHIFT` (`>>`).
+pub const OP_BINARY_RSHIFT: u16 = 27u16
+/// Operator ID for `BINARY_RZSHIFT` (`>>>`).
+pub const OP_BINARY_RZSHIFT: u16 = 28u16
+/// Operator ID for `STRING_LENGTH` (`len`).
+pub const OP_STRING_LENGTH: u16 = 29u16
+/// Operator ID for `STRING_CONCAT` (`+`).
+pub const OP_STRING_CONCAT: u16 = 30u16
+/// Operator ID for `STRING_CONTAINS` (`contains`).
+pub const OP_STRING_CONTAINS: u16 = 31u16
+/// Operator ID for `STRING_CONTAINS_REGEX` (`contains_regex`).
+pub const OP_STRING_CONTAINS_REGEX: u16 = 32u16
+/// Operator ID for `STRING_MATCHES_REGEX` (`matches_regex`).
+pub const OP_STRING_MATCHES_REGEX: u16 = 33u16
+/// Operator ID for `STRING_INDEX_OF` (`index_of`).
+pub const OP_STRING_INDEX_OF: u16 = 34u16
+/// Operator ID for `STRING_INDEX_OF_REGEX` (`index_of_regex`).
+pub const OP_STRING_INDEX_OF_REGEX: u16 = 35u16
+/// Operator ID for `STRING_STARTS_WITH` (`starts_with`).
+pub const OP_STRING_STARTS_WITH: u16 = 36u16
+/// Operator ID for `STRING_ENDS_WITH` (`ends_with`).
+pub const OP_STRING_ENDS_WITH: u16 = 37u16
+/// Operator ID for `STRING_SPLIT_ON` (`split_on`).
+pub const OP_STRING_SPLIT_ON: u16 = 38u16
+/// Operator ID for `STRING_SPLIT_ON_REGEX` (`split_on_regex`).
+pub const OP_STRING_SPLIT_ON_REGEX: u16 = 39u16
+/// Operator ID for `STRING_SUBSTRING` (`substring`).
+pub const OP_STRING_SUBSTRING: u16 = 40u16
+/// Operator ID for `STRING_REGEX_GROUP` (`regex_group`).
+pub const OP_STRING_REGEX_GROUP: u16 = 41u16
+/// Operator ID for `STRING_REGEX_GROUPS` (`regex_groups`).
+pub const OP_STRING_REGEX_GROUPS: u16 = 42u16
+/// Operator ID for `STRING_REGEX_SCAN` (`regex_scan`).
+pub const OP_STRING_REGEX_SCAN: u16 = 43u16
+/// Operator ID for `STRING_REPLACE` (`replace`).
+pub const OP_STRING_REPLACE: u16 = 44u16
+/// Operator ID for `STRING_REPLACE_REGEX` (`replace_regex`).
+pub const OP_STRING_REPLACE_REGEX: u16 = 45u16
+/// Operator ID for `STRING_JOIN` (`join`).
+pub const OP_STRING_JOIN: u16 = 46u16
+/// Operator ID for `NAMED_NAME` (`name`).
+pub const OP_NAMED_NAME: u16 = 47u16
+/// Operator ID for `UNIQUELYNAMED_UNIQUENAME` (`uname`).
+pub const OP_UNIQUELYNAMED_UNIQUENAME: u16 = 48u16
+/// Operator ID for `STRING_ERROR` (`error`).
+pub const OP_STRING_ERROR: u16 = 49u16
+/// Operator ID for `NUMBER_ROUND` (`|| ||`).
+pub const OP_NUMBER_ROUND: u16 = 50u16
+/// Operator ID for `NUMBER_CEIL` (`⌈ ⌉`).
+pub const OP_NUMBER_CEIL: u16 = 51u16
+/// Operator ID for `NUMBER_FLOOR` (`⌊ ⌋`).
+pub const OP_NUMBER_FLOOR: u16 = 52u16
+/// Operator ID for `NUMBER_COMPACT` (`compact`).
+pub const OP_NUMBER_COMPACT: u16 = 53u16
+/// Operator ID for `NUMBER_CAST_DOUBLE` (`()d`).
+pub const OP_NUMBER_CAST_DOUBLE: u16 = 54u16
+/// Operator ID for `NUMBER_CAST_LONG` (`()l`).
+pub const OP_NUMBER_CAST_LONG: u16 = 55u16
+/// Operator ID for `NUMBER_CAST_INTEGER` (`()i`).
+pub const OP_NUMBER_CAST_INTEGER: u16 = 56u16
+/// Operator ID for `NULLABLE_ISNULL` (`o`).
+pub const OP_NULLABLE_ISNULL: u16 = 57u16
+/// Operator ID for `NULLABLE_ISNOTNULL` (`o`).
+pub const OP_NULLABLE_ISNOTNULL: u16 = 58u16
+/// Operator ID for `LIST_LENGTH` (`| |`).
+pub const OP_LIST_LENGTH: u16 = 59u16
+/// Operator ID for `LIST_EMPTY` (`∅`).
+pub const OP_LIST_EMPTY: u16 = 60u16
+/// Operator ID for `LIST_NOT_EMPTY` (`not_empty`).
+pub const OP_LIST_NOT_EMPTY: u16 = 61u16
+/// Operator ID for `LIST_ELEMENT` (`get`).
+pub const OP_LIST_ELEMENT: u16 = 62u16
+/// Operator ID for `LIST_ELEMENT_DEFAULT` (`get_or_default`).
+pub const OP_LIST_ELEMENT_DEFAULT: u16 = 63u16
+/// Operator ID for `LIST_CONTAINS` (`contains`).
+pub const OP_LIST_CONTAINS: u16 = 64u16
+/// Operator ID for `LIST_CONTAINS_PREDICATE` (`contains_p`).
+pub const OP_LIST_CONTAINS_PREDICATE: u16 = 65u16
+/// Operator ID for `LIST_COUNT` (`count`).
+pub const OP_LIST_COUNT: u16 = 66u16
+/// Operator ID for `LIST_COUNT_PREDICATE` (`count_p`).
+pub const OP_LIST_COUNT_PREDICATE: u16 = 67u16
+/// Operator ID for `LIST_APPEND` (`append`).
+pub const OP_LIST_APPEND: u16 = 68u16
+/// Operator ID for `LIST_CONCAT` (`concat`).
+pub const OP_LIST_CONCAT: u16 = 69u16
+/// Operator ID for `LIST_LAZYBUILT` (`lazybuilt`).
+pub const OP_LIST_LAZYBUILT: u16 = 70u16
+/// Operator ID for `LIST_HEAD` (`head`).
+pub const OP_LIST_HEAD: u16 = 71u16
+/// Operator ID for `LIST_TAIL` (`tail`).
+pub const OP_LIST_TAIL: u16 = 72u16
+/// Operator ID for `LIST_UNIQ_PREDICATE` (`uniq_p`).
+pub const OP_LIST_UNIQ_PREDICATE: u16 = 73u16
+/// Operator ID for `LIST_UNIQ` (`uniq`).
+pub const OP_LIST_UNIQ: u16 = 74u16
+/// Operator ID for `LIST_SLICE` (`slice`).
+pub const OP_LIST_SLICE: u16 = 75u16
+/// Operator ID for `LIST_INTERSECTION` (`∩`).
+pub const OP_LIST_INTERSECTION: u16 = 76u16
+/// Operator ID for `LIST_EQUALS_SET` (`=set=`).
+pub const OP_LIST_EQUALS_SET: u16 = 77u16
+/// Operator ID for `LIST_EQUALS_MULTISET` (`=multiset=`).
+pub const OP_LIST_EQUALS_MULTISET: u16 = 78u16
+/// Operator ID for `OBJECT_BLOCK_OPAQUE` (`opaque`).
+pub const OP_OBJECT_BLOCK_OPAQUE: u16 = 79u16
+/// Operator ID for `OBJECT_BLOCK_ITEMSTACK` (`itemstack`).
+pub const OP_OBJECT_BLOCK_ITEMSTACK: u16 = 80u16
+/// Operator ID for `OBJECT_BLOCK_MODNAME` (`mod`).
+pub const OP_OBJECT_BLOCK_MODNAME: u16 = 81u16
+/// Operator ID for `OBJECT_BLOCK_BREAKSOUND` (`break_sound`).
+pub const OP_OBJECT_BLOCK_BREAKSOUND: u16 = 82u16
+/// Operator ID for `OBJECT_BLOCK_PLACESOUND` (`place_sound`).
+pub const OP_OBJECT_BLOCK_PLACESOUND: u16 = 83u16
+/// Operator ID for `OBJECT_BLOCK_STEPSOUND` (`step_sound`).
+pub const OP_OBJECT_BLOCK_STEPSOUND: u16 = 84u16
+/// Operator ID for `OBJECT_BLOCK_ISSHEARABLE` (`is_shearable`).
+pub const OP_OBJECT_BLOCK_ISSHEARABLE: u16 = 85u16
+/// Operator ID for `OBJECT_BLOCK_PLANTAGE` (`plant_age`).
+pub const OP_OBJECT_BLOCK_PLANTAGE: u16 = 86u16
+/// Operator ID for `OBJECT_BLOCK_BY_NAME` (`block_by_name`).
+pub const OP_OBJECT_BLOCK_BY_NAME: u16 = 87u16
+/// Operator ID for `OBJECT_BLOCK_PROPERTIES` (`block_props`).
+pub const OP_OBJECT_BLOCK_PROPERTIES: u16 = 88u16
+/// Operator ID for `OBJECT_BLOCK_WITH_PROPERTIES` (`block_with_props`).
+pub const OP_OBJECT_BLOCK_WITH_PROPERTIES: u16 = 89u16
+/// Operator ID for `OBJECT_BLOCK_POSSIBLE_PROPERTIES` (`block_all_props`).
+pub const OP_OBJECT_BLOCK_POSSIBLE_PROPERTIES: u16 = 90u16
+/// Operator ID for `OBJECT_BLOCK_TAG` (`block_tag_names`).
+pub const OP_OBJECT_BLOCK_TAG: u16 = 91u16
+/// Operator ID for `OBJECT_BLOCK_TAG_STACKS` (`block_tag_values`).
+pub const OP_OBJECT_BLOCK_TAG_STACKS: u16 = 92u16
+/// Operator ID for `OBJECT_ITEMSTACK_SIZE` (`size`).
+pub const OP_OBJECT_ITEMSTACK_SIZE: u16 = 93u16
+/// Operator ID for `OBJECT_ITEMSTACK_MAXSIZE` (`maxsize`).
+pub const OP_OBJECT_ITEMSTACK_MAXSIZE: u16 = 94u16
+/// Operator ID for `OBJECT_ITEMSTACK_ISSTACKABLE` (`stackable`).
+pub const OP_OBJECT_ITEMSTACK_ISSTACKABLE: u16 = 95u16
+/// Operator ID for `OBJECT_ITEMSTACK_ISDAMAGEABLE` (`damageable`).
+pub const OP_OBJECT_ITEMSTACK_ISDAMAGEABLE: u16 = 96u16
+/// Operator ID for `OBJECT_ITEMSTACK_DAMAGE` (`damage`).
+pub const OP_OBJECT_ITEMSTACK_DAMAGE: u16 = 97u16
+/// Operator ID for `OBJECT_ITEMSTACK_MAXDAMAGE` (`max_damage`).
+pub const OP_OBJECT_ITEMSTACK_MAXDAMAGE: u16 = 98u16
+/// Operator ID for `OBJECT_ITEMSTACK_ISENCHANTED` (`enchanted`).
+pub const OP_OBJECT_ITEMSTACK_ISENCHANTED: u16 = 99u16
+/// Operator ID for `OBJECT_ITEMSTACK_ISENCHANTABLE` (`enchantable`).
+pub const OP_OBJECT_ITEMSTACK_ISENCHANTABLE: u16 = 100u16
+/// Operator ID for `OBJECT_ITEMSTACK_REPAIRCOST` (`repair_cost`).
+pub const OP_OBJECT_ITEMSTACK_REPAIRCOST: u16 = 101u16
+/// Operator ID for `OBJECT_ITEMSTACK_RARITY` (`rarity`).
+pub const OP_OBJECT_ITEMSTACK_RARITY: u16 = 102u16
+/// Operator ID for `OBJECT_ITEMSTACK_STRENGTH_VS_BLOCK` (`strength`).
+pub const OP_OBJECT_ITEMSTACK_STRENGTH_VS_BLOCK: u16 = 103u16
+/// Operator ID for `OBJECT_ITEMSTACK_CAN_HARVEST_BLOCK` (`can_harvest`).
+pub const OP_OBJECT_ITEMSTACK_CAN_HARVEST_BLOCK: u16 = 104u16
+/// Operator ID for `OBJECT_ITEMSTACK_BLOCK` (`block`).
+pub const OP_OBJECT_ITEMSTACK_BLOCK: u16 = 105u16
+/// Operator ID for `OBJECT_ITEMSTACK_ISFLUIDSTACK` (`is_fluidstack`).
+pub const OP_OBJECT_ITEMSTACK_ISFLUIDSTACK: u16 = 106u16
+/// Operator ID for `OBJECT_ITEMSTACK_FLUIDSTACK` (`fluidstack`).
+pub const OP_OBJECT_ITEMSTACK_FLUIDSTACK: u16 = 107u16
+/// Operator ID for `OBJECT_ITEMSTACK_FLUIDSTACKCAPACITY` (`fluidstack_capacity`).
+pub const OP_OBJECT_ITEMSTACK_FLUIDSTACKCAPACITY: u16 = 108u16
+/// Operator ID for `OBJECT_ITEMSTACK_ISDATAEQUAL` (`=NBT=`).
+pub const OP_OBJECT_ITEMSTACK_ISDATAEQUAL: u16 = 109u16
+/// Operator ID for `OBJECT_ITEMSTACK_ISITEMEQUALNODATA` (`=NoNBT=`).
+pub const OP_OBJECT_ITEMSTACK_ISITEMEQUALNODATA: u16 = 110u16
+/// Operator ID for `OBJECT_ITEMSTACK_ISRAWITEMEQUAL` (`=Raw=`).
+pub const OP_OBJECT_ITEMSTACK_ISRAWITEMEQUAL: u16 = 111u16
+/// Operator ID for `OBJECT_ITEMSTACK_MODNAME` (`mod`).
+pub const OP_OBJECT_ITEMSTACK_MODNAME: u16 = 112u16
+/// Operator ID for `OBJECT_ITEMSTACK_FUELBURNTIME` (`burn_time`).
+pub const OP_OBJECT_ITEMSTACK_FUELBURNTIME: u16 = 113u16
+/// Operator ID for `OBJECT_ITEMSTACK_CANBURN` (`can_burn`).
+pub const OP_OBJECT_ITEMSTACK_CANBURN: u16 = 114u16
+/// Operator ID for `OBJECT_ITEMSTACK_TAG` (`item_tag_names`).
+pub const OP_OBJECT_ITEMSTACK_TAG: u16 = 115u16
+/// Operator ID for `OBJECT_ITEMSTACK_TAG_STACKS` (`item_tag_values`).
+pub const OP_OBJECT_ITEMSTACK_TAG_STACKS: u16 = 116u16
+/// Operator ID for `OBJECT_ITEMSTACK_WITHSIZE` (`with_size`).
+pub const OP_OBJECT_ITEMSTACK_WITHSIZE: u16 = 117u16
+/// Operator ID for `OBJECT_ITEMSTACK_ISENERGYCONTAINER` (`is_energy_container`).
+pub const OP_OBJECT_ITEMSTACK_ISENERGYCONTAINER: u16 = 118u16
+/// Operator ID for `OBJECT_ITEMSTACK_STOREDENERGY` (`stored_energy`).
+pub const OP_OBJECT_ITEMSTACK_STOREDENERGY: u16 = 119u16
+/// Operator ID for `OBJECT_ITEMSTACK_ENERGYCAPACITY` (`capacity_energy`).
+pub const OP_OBJECT_ITEMSTACK_ENERGYCAPACITY: u16 = 120u16
+/// Operator ID for `OBJECT_ITEMSTACK_HASINVENTORY` (`has_inventory`).
+pub const OP_OBJECT_ITEMSTACK_HASINVENTORY: u16 = 121u16
+/// Operator ID for `OBJECT_ITEMSTACK_INVENTORYSIZE` (`inventory_size`).
+pub const OP_OBJECT_ITEMSTACK_INVENTORYSIZE: u16 = 122u16
+/// Operator ID for `OBJECT_ITEMSTACK_INVENTORY` (`inventory`).
+pub const OP_OBJECT_ITEMSTACK_INVENTORY: u16 = 123u16
+/// Operator ID for `OBJECT_ITEMSTACK_BY_NAME` (`item_by_name`).
+pub const OP_OBJECT_ITEMSTACK_BY_NAME: u16 = 124u16
+/// Operator ID for `OBJECT_ITEMSTACK_LIST_COUNT` (`item_list_count`).
+pub const OP_OBJECT_ITEMSTACK_LIST_COUNT: u16 = 125u16
+/// Operator ID for `OBJECT_ITEMSTACK_DATA` (`NBT()`).
+pub const OP_OBJECT_ITEMSTACK_DATA: u16 = 126u16
+/// Operator ID for `OBJECT_ITEMSTACK_HASDATA` (`has_nbt`).
+pub const OP_OBJECT_ITEMSTACK_HASDATA: u16 = 127u16
+/// Operator ID for `OBJECT_ITEMSTACK_DATA_KEYS` (`data_keys`).
+pub const OP_OBJECT_ITEMSTACK_DATA_KEYS: u16 = 128u16
+/// Operator ID for `OBJECT_ITEMSTACK_DATA_VALUE` (`data_value`).
+pub const OP_OBJECT_ITEMSTACK_DATA_VALUE: u16 = 129u16
+/// Operator ID for `OBJECT_ITEMSTACK_WITH_DATA` (`with_data`).
+pub const OP_OBJECT_ITEMSTACK_WITH_DATA: u16 = 130u16
+/// Operator ID for `OBJECT_ITEMSTACK_TOOLTIP` (`tooltip`).
+pub const OP_OBJECT_ITEMSTACK_TOOLTIP: u16 = 131u16
+/// Operator ID for `OBJECT_ITEMSTACK_ENTITY_TOOLTIP` (`entity_item_tooltip`).
+pub const OP_OBJECT_ITEMSTACK_ENTITY_TOOLTIP: u16 = 132u16
+/// Operator ID for `OBJECT_ENTITY_ISMOB` (`is_mob`).
+pub const OP_OBJECT_ENTITY_ISMOB: u16 = 133u16
+/// Operator ID for `OBJECT_ENTITY_ISANIMAL` (`is_animal`).
+pub const OP_OBJECT_ENTITY_ISANIMAL: u16 = 134u16
+/// Operator ID for `OBJECT_ENTITY_ISITEM` (`is_item`).
+pub const OP_OBJECT_ENTITY_ISITEM: u16 = 135u16
+/// Operator ID for `OBJECT_ENTITY_ISPLAYER` (`is_player`).
+pub const OP_OBJECT_ENTITY_ISPLAYER: u16 = 136u16
+/// Operator ID for `OBJECT_ENTITY_ISMINECART` (`is_minecart`).
+pub const OP_OBJECT_ENTITY_ISMINECART: u16 = 137u16
+/// Operator ID for `OBJECT_ENTITY_ITEMSTACK` (`item`).
+pub const OP_OBJECT_ENTITY_ITEMSTACK: u16 = 138u16
+/// Operator ID for `OBJECT_ENTITY_HEALTH` (`health`).
+pub const OP_OBJECT_ENTITY_HEALTH: u16 = 139u16
+/// Operator ID for `OBJECT_ENTITY_WIDTH` (`width`).
+pub const OP_OBJECT_ENTITY_WIDTH: u16 = 140u16
+/// Operator ID for `OBJECT_ENTITY_HEIGHT` (`height`).
+pub const OP_OBJECT_ENTITY_HEIGHT: u16 = 141u16
+/// Operator ID for `OBJECT_ENTITY_ISBURNING` (`is_burning`).
+pub const OP_OBJECT_ENTITY_ISBURNING: u16 = 142u16
+/// Operator ID for `OBJECT_ENTITY_ISWET` (`is_wet`).
+pub const OP_OBJECT_ENTITY_ISWET: u16 = 143u16
+/// Operator ID for `OBJECT_ENTITY_ISCROUCHING` (`is_crouching`).
+pub const OP_OBJECT_ENTITY_ISCROUCHING: u16 = 144u16
+/// Operator ID for `OBJECT_ENTITY_ISEATING` (`is_eating`).
+pub const OP_OBJECT_ENTITY_ISEATING: u16 = 145u16
+/// Operator ID for `OBJECT_ENTITY_ARMORINVENTORY` (`armor_inventory`).
+pub const OP_OBJECT_ENTITY_ARMORINVENTORY: u16 = 146u16
+/// Operator ID for `OBJECT_ENTITY_INVENTORY` (`inventory`).
+pub const OP_OBJECT_ENTITY_INVENTORY: u16 = 147u16
+/// Operator ID for `OBJECT_ENTITY_MODNAME` (`mod`).
+pub const OP_OBJECT_ENTITY_MODNAME: u16 = 148u16
+/// Operator ID for `OBJECT_PLAYER_TARGETBLOCK` (`target_block`).
+pub const OP_OBJECT_PLAYER_TARGETBLOCK: u16 = 149u16
+/// Operator ID for `OBJECT_PLAYER_TARGETENTITY` (`target_entity`).
+pub const OP_OBJECT_PLAYER_TARGETENTITY: u16 = 150u16
+/// Operator ID for `OBJECT_PLAYER_HASGUIOPEN` (`has_gui_open`).
+pub const OP_OBJECT_PLAYER_HASGUIOPEN: u16 = 151u16
+/// Operator ID for `OBJECT_ENTITY_HELDITEM_MAIN` (`held_item_1`).
+pub const OP_OBJECT_ENTITY_HELDITEM_MAIN: u16 = 152u16
+/// Operator ID for `OBJECT_ENTITY_HELDITEM_OFF` (`held_item_2`).
+pub const OP_OBJECT_ENTITY_HELDITEM_OFF: u16 = 153u16
+/// Operator ID for `OBJECT_ENTITY_MOUNTED` (`mounted`).
+pub const OP_OBJECT_ENTITY_MOUNTED: u16 = 154u16
+/// Operator ID for `OBJECT_ITEMFRAME_CONTENTS` (`itemframe_contents`).
+pub const OP_OBJECT_ITEMFRAME_CONTENTS: u16 = 155u16
+/// Operator ID for `OBJECT_ITEMFRAME_ROTATION` (`itemframe_rotation`).
+pub const OP_OBJECT_ITEMFRAME_ROTATION: u16 = 156u16
+/// Operator ID for `OBJECT_ENTITY_HURTSOUND` (`hurtsound`).
+pub const OP_OBJECT_ENTITY_HURTSOUND: u16 = 157u16
+/// Operator ID for `OBJECT_ENTITY_DEATHSOUND` (`deathsound`).
+pub const OP_OBJECT_ENTITY_DEATHSOUND: u16 = 158u16
+/// Operator ID for `OBJECT_ENTITY_AGE` (`age`).
+pub const OP_OBJECT_ENTITY_AGE: u16 = 159u16
+/// Operator ID for `OBJECT_ENTITY_ISCHILD` (`is_child`).
+pub const OP_OBJECT_ENTITY_ISCHILD: u16 = 160u16
+/// Operator ID for `OBJECT_ENTITY_CANBREED` (`canbreed`).
+pub const OP_OBJECT_ENTITY_CANBREED: u16 = 161u16
+/// Operator ID for `OBJECT_ENTITY_ISINLOVE` (`is_in_love`).
+pub const OP_OBJECT_ENTITY_ISINLOVE: u16 = 162u16
+/// Operator ID for `OBJECT_ENTITY_CANBREEDWITH` (`can_breed_with`).
+pub const OP_OBJECT_ENTITY_CANBREEDWITH: u16 = 163u16
+/// Operator ID for `OBJECT_ENTITY_ISSHEARABLE` (`is_shearable`).
+pub const OP_OBJECT_ENTITY_ISSHEARABLE: u16 = 164u16
+/// Operator ID for `OBJECT_ENTITY_NBT` (`NBT()`).
+pub const OP_OBJECT_ENTITY_NBT: u16 = 165u16
+/// Operator ID for `OBJECT_ENTITY_TYPE` (`entity_type`).
+pub const OP_OBJECT_ENTITY_TYPE: u16 = 166u16
+/// Operator ID for `OBJECT_ENTITY_ITEMS` (`entity_items`).
+pub const OP_OBJECT_ENTITY_ITEMS: u16 = 167u16
+/// Operator ID for `OBJECT_ENTITY_FLUIDS` (`entity_fluids`).
+pub const OP_OBJECT_ENTITY_FLUIDS: u16 = 168u16
+/// Operator ID for `OBJECT_ENTITY_ENERGY_STORED` (`entity_stored_energy`).
+pub const OP_OBJECT_ENTITY_ENERGY_STORED: u16 = 169u16
+/// Operator ID for `OBJECT_ENTITY_ENERGY_CAPACITY` (`entity_capacity_energy`).
+pub const OP_OBJECT_ENTITY_ENERGY_CAPACITY: u16 = 170u16
+/// Operator ID for `OBJECT_FLUIDSTACK_AMOUNT` (`amount`).
+pub const OP_OBJECT_FLUIDSTACK_AMOUNT: u16 = 171u16
+/// Operator ID for `OBJECT_FLUIDSTACK_BLOCK` (`block`).
+pub const OP_OBJECT_FLUIDSTACK_BLOCK: u16 = 172u16
+/// Operator ID for `OBJECT_FLUIDSTACK_LIGHT_LEVEL` (`light_level`).
+pub const OP_OBJECT_FLUIDSTACK_LIGHT_LEVEL: u16 = 173u16
+/// Operator ID for `OBJECT_FLUIDSTACK_DENSITY` (`density`).
+pub const OP_OBJECT_FLUIDSTACK_DENSITY: u16 = 174u16
+/// Operator ID for `OBJECT_FLUIDSTACK_TEMPERATURE` (`temperature`).
+pub const OP_OBJECT_FLUIDSTACK_TEMPERATURE: u16 = 175u16
+/// Operator ID for `OBJECT_FLUIDSTACK_VISCOSITY` (`viscosity`).
+pub const OP_OBJECT_FLUIDSTACK_VISCOSITY: u16 = 176u16
+/// Operator ID for `OBJECT_FLUIDSTACK_IS_LIGHTER_THAN_AIR` (`lighter_than_air`).
+pub const OP_OBJECT_FLUIDSTACK_IS_LIGHTER_THAN_AIR: u16 = 177u16
+/// Operator ID for `OBJECT_FLUIDSTACK_RARITY` (`rarity`).
+pub const OP_OBJECT_FLUIDSTACK_RARITY: u16 = 178u16
+/// Operator ID for `OBJECT_FLUIDSTACK_SOUND_BUCKET_EMPTY` (`sound_bucket_empty`).
+pub const OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_EMPTY: u16 = 179u16
+/// Operator ID for `OBJECT_FLUIDSTACK_SOUND_FLUID_VAPORIZE` (`sound_fluid_vaporize`).
+pub const OP_OBJECT_FLUIDSTACK_SOUND_FLUID_VAPORIZE: u16 = 180u16
+/// Operator ID for `OBJECT_FLUIDSTACK_SOUND_BUCKET_FILL` (`sound_bucket_fill`).
+pub const OP_OBJECT_FLUIDSTACK_SOUND_BUCKET_FILL: u16 = 181u16
+/// Operator ID for `OBJECT_FLUIDSTACK_BUCKET` (`bucket`).
+pub const OP_OBJECT_FLUIDSTACK_BUCKET: u16 = 182u16
+/// Operator ID for `OBJECT_FLUIDSTACK_ISRAWFLUIDEQUAL` (`=Raw=`).
+pub const OP_OBJECT_FLUIDSTACK_ISRAWFLUIDEQUAL: u16 = 183u16
+/// Operator ID for `OBJECT_FLUIDSTACK_MODNAME` (`mod`).
+pub const OP_OBJECT_FLUIDSTACK_MODNAME: u16 = 184u16
+/// Operator ID for `OBJECT_FLUIDSTACK_DATA` (`NBT()`).
+pub const OP_OBJECT_FLUIDSTACK_DATA: u16 = 185u16
+/// Operator ID for `OBJECT_FLUIDSTACK_WITH_AMOUNT` (`with_amount`).
+pub const OP_OBJECT_FLUIDSTACK_WITH_AMOUNT: u16 = 186u16
+/// Operator ID for `OBJECT_FLUIDSTACK_DATA_KEYS` (`data_keys`).
+pub const OP_OBJECT_FLUIDSTACK_DATA_KEYS: u16 = 187u16
+/// Operator ID for `OBJECT_FLUIDSTACK_DATA_VALUE` (`data_value`).
+pub const OP_OBJECT_FLUIDSTACK_DATA_VALUE: u16 = 188u16
+/// Operator ID for `OBJECT_FLUIDSTACK_WITH_DATA` (`with_data`).
+pub const OP_OBJECT_FLUIDSTACK_WITH_DATA: u16 = 189u16
+/// Operator ID for `OBJECT_FLUIDSTACK_TAG` (`fluid_tag_names`).
+pub const OP_OBJECT_FLUIDSTACK_TAG: u16 = 190u16
+/// Operator ID for `OBJECT_FLUIDSTACK_TAG_STACKS` (`fluid_tag_values`).
+pub const OP_OBJECT_FLUIDSTACK_TAG_STACKS: u16 = 191u16
+/// Operator ID for `OBJECT_FLUIDSTACK_BY_NAME` (`fluid_by_name`).
+pub const OP_OBJECT_FLUIDSTACK_BY_NAME: u16 = 192u16
+/// Operator ID for `OPERATOR_APPLY` (`apply`).
+pub const OP_OPERATOR_APPLY: u16 = 193u16
+/// Operator ID for `OPERATOR_APPLY_2` (`apply2`).
+pub const OP_OPERATOR_APPLY_2: u16 = 194u16
+/// Operator ID for `OPERATOR_APPLY_3` (`apply3`).
+pub const OP_OPERATOR_APPLY_3: u16 = 195u16
+/// Operator ID for `OPERATOR_APPLY_N` (`apply_n`).
+pub const OP_OPERATOR_APPLY_N: u16 = 196u16
+/// Operator ID for `OPERATOR_APPLY_0` (`apply0`).
+pub const OP_OPERATOR_APPLY_0: u16 = 197u16
+/// Operator ID for `OPERATOR_MAP` (`map`).
+pub const OP_OPERATOR_MAP: u16 = 198u16
+/// Operator ID for `OPERATOR_FILTER` (`filter`).
+pub const OP_OPERATOR_FILTER: u16 = 199u16
+/// Operator ID for `OPERATOR_CONJUNCTION` (`.&&.`).
+pub const OP_OPERATOR_CONJUNCTION: u16 = 200u16
+/// Operator ID for `OPERATOR_DISJUNCTION` (`.||.`).
+pub const OP_OPERATOR_DISJUNCTION: u16 = 201u16
+/// Operator ID for `OPERATOR_NEGATION` (`!.`).
+pub const OP_OPERATOR_NEGATION: u16 = 202u16
+/// Operator ID for `OPERATOR_PIPE` (`.`).
+pub const OP_OPERATOR_PIPE: u16 = 203u16
+/// Operator ID for `OPERATOR_PIPE2` (`.2`).
+pub const OP_OPERATOR_PIPE2: u16 = 204u16
+/// Operator ID for `OPERATOR_FLIP` (`flip`).
+pub const OP_OPERATOR_FLIP: u16 = 205u16
+/// Operator ID for `OPERATOR_REDUCE` (`reduce`).
+pub const OP_OPERATOR_REDUCE: u16 = 206u16
+/// Operator ID for `OPERATOR_REDUCE1` (`reduce1`).
+pub const OP_OPERATOR_REDUCE1: u16 = 207u16
+/// Operator ID for `OPERATOR_BY_NAME` (`op_by_name`).
+pub const OP_OPERATOR_BY_NAME: u16 = 208u16
+/// Operator ID for `NBT_COMPOUND_SIZE` (`NBT{}.size`).
+pub const OP_NBT_COMPOUND_SIZE: u16 = 209u16
+/// Operator ID for `NBT_COMPOUND_KEYS` (`NBT{}.keys`).
+pub const OP_NBT_COMPOUND_KEYS: u16 = 210u16
+/// Operator ID for `NBT_COMPOUND_HASKEY` (`NBT{}.has_key`).
+pub const OP_NBT_COMPOUND_HASKEY: u16 = 211u16
+/// Operator ID for `NBT_COMPOUND_VALUE_TYPE` (`NBT{}.type`).
+pub const OP_NBT_COMPOUND_VALUE_TYPE: u16 = 212u16
+/// Operator ID for `NBT_COMPOUND_VALUE_TAG` (`NBT{}.get_tag`).
+pub const OP_NBT_COMPOUND_VALUE_TAG: u16 = 213u16
+/// Operator ID for `NBT_COMPOUND_VALUE_BOOLEAN` (`NBT{}.get_boolean`).
+pub const OP_NBT_COMPOUND_VALUE_BOOLEAN: u16 = 214u16
+/// Operator ID for `NBT_COMPOUND_VALUE_INTEGER` (`NBT{}.get_integer`).
+pub const OP_NBT_COMPOUND_VALUE_INTEGER: u16 = 215u16
+/// Operator ID for `NBT_COMPOUND_VALUE_LONG` (`NBT{}.get_long`).
+pub const OP_NBT_COMPOUND_VALUE_LONG: u16 = 216u16
+/// Operator ID for `NBT_COMPOUND_VALUE_DOUBLE` (`NBT{}.get_double`).
+pub const OP_NBT_COMPOUND_VALUE_DOUBLE: u16 = 217u16
+/// Operator ID for `NBT_COMPOUND_VALUE_STRING` (`NBT{}.get_string`).
+pub const OP_NBT_COMPOUND_VALUE_STRING: u16 = 218u16
+/// Operator ID for `NBT_COMPOUND_VALUE_COMPOUND` (`NBT{}.get_compound`).
+pub const OP_NBT_COMPOUND_VALUE_COMPOUND: u16 = 219u16
+/// Operator ID for `NBT_COMPOUND_VALUE_LIST_TAG` (`NBT{}.get_list_tag`).
+pub const OP_NBT_COMPOUND_VALUE_LIST_TAG: u16 = 220u16
+/// Operator ID for `NBT_COMPOUND_VALUE_LIST_BYTE` (`NBT{}.get_list_byte`).
+pub const OP_NBT_COMPOUND_VALUE_LIST_BYTE: u16 = 221u16
+/// Operator ID for `NBT_COMPOUND_VALUE_LIST_INT` (`NBT{}.get_list_int`).
+pub const OP_NBT_COMPOUND_VALUE_LIST_INT: u16 = 222u16
+/// Operator ID for `NBT_COMPOUND_VALUE_LIST_LONG` (`NBT{}.get_list_long`).
+pub const OP_NBT_COMPOUND_VALUE_LIST_LONG: u16 = 223u16
+/// Operator ID for `NBT_COMPOUND_WITHOUT` (`NBT{}.without`).
+pub const OP_NBT_COMPOUND_WITHOUT: u16 = 224u16
+/// Operator ID for `NBT_COMPOUND_WITH_BOOLEAN` (`NBT{}.with_boolean`).
+pub const OP_NBT_COMPOUND_WITH_BOOLEAN: u16 = 225u16
+/// Operator ID for `NBT_COMPOUND_WITH_SHORT` (`NBT{}.with_short`).
+pub const OP_NBT_COMPOUND_WITH_SHORT: u16 = 226u16
+/// Operator ID for `NBT_COMPOUND_WITH_INTEGER` (`NBT{}.with_integer`).
+pub const OP_NBT_COMPOUND_WITH_INTEGER: u16 = 227u16
+/// Operator ID for `NBT_COMPOUND_WITH_LONG` (`NBT{}.with_long`).
+pub const OP_NBT_COMPOUND_WITH_LONG: u16 = 228u16
+/// Operator ID for `NBT_COMPOUND_WITH_DOUBLE` (`NBT{}.with_double`).
+pub const OP_NBT_COMPOUND_WITH_DOUBLE: u16 = 229u16
+/// Operator ID for `NBT_COMPOUND_WITH_FLOAT` (`NBT{}.with_float`).
+pub const OP_NBT_COMPOUND_WITH_FLOAT: u16 = 230u16
+/// Operator ID for `NBT_COMPOUND_WITH_STRING` (`NBT{}.with_string`).
+pub const OP_NBT_COMPOUND_WITH_STRING: u16 = 231u16
+/// Operator ID for `NBT_COMPOUND_WITH_COMPOUND` (`NBT{}.with_tag`).
+pub const OP_NBT_COMPOUND_WITH_COMPOUND: u16 = 232u16
+/// Operator ID for `NBT_COMPOUND_WITH_LIST_TAG` (`NBT{}.with_tag_list`).
+pub const OP_NBT_COMPOUND_WITH_LIST_TAG: u16 = 233u16
+/// Operator ID for `NBT_COMPOUND_WITH_LIST_BYTE` (`NBT{}.with_byte_list`).
+pub const OP_NBT_COMPOUND_WITH_LIST_BYTE: u16 = 234u16
+/// Operator ID for `NBT_COMPOUND_WITH_LIST_INT` (`NBT{}.with_int_list`).
+pub const OP_NBT_COMPOUND_WITH_LIST_INT: u16 = 235u16
+/// Operator ID for `NBT_COMPOUND_WITH_LIST_LONG` (`NBT{}.with_list_long`).
+pub const OP_NBT_COMPOUND_WITH_LIST_LONG: u16 = 236u16
+/// Operator ID for `NBT_COMPOUND_SUBSET` (`NBT{}.⊆`).
+pub const OP_NBT_COMPOUND_SUBSET: u16 = 237u16
+/// Operator ID for `NBT_COMPOUND_UNION` (`NBT{}.∪`).
+pub const OP_NBT_COMPOUND_UNION: u16 = 238u16
+/// Operator ID for `NBT_COMPOUND_INTERSECTION` (`NBT{}.∩`).
+pub const OP_NBT_COMPOUND_INTERSECTION: u16 = 239u16
+/// Operator ID for `NBT_COMPOUND_MINUS` (`NBT{}.∖`).
+pub const OP_NBT_COMPOUND_MINUS: u16 = 240u16
+/// Operator ID for `NBT_AS_BOOLEAN` (`NBT.as_boolean`).
+pub const OP_NBT_AS_BOOLEAN: u16 = 241u16
+/// Operator ID for `NBT_AS_BYTE` (`NBT.as_byte`).
+pub const OP_NBT_AS_BYTE: u16 = 242u16
+/// Operator ID for `NBT_AS_SHORT` (`NBT.as_short`).
+pub const OP_NBT_AS_SHORT: u16 = 243u16
+/// Operator ID for `NBT_AS_INT` (`NBT.as_int`).
+pub const OP_NBT_AS_INT: u16 = 244u16
+/// Operator ID for `NBT_AS_LONG` (`NBT.as_long`).
+pub const OP_NBT_AS_LONG: u16 = 245u16
+/// Operator ID for `NBT_AS_DOUBLE` (`NBT.as_double`).
+pub const OP_NBT_AS_DOUBLE: u16 = 246u16
+/// Operator ID for `NBT_AS_FLOAT` (`NBT.as_float`).
+pub const OP_NBT_AS_FLOAT: u16 = 247u16
+/// Operator ID for `NBT_AS_STRING` (`NBT.as_string`).
+pub const OP_NBT_AS_STRING: u16 = 248u16
+/// Operator ID for `NBT_AS_TAG_LIST` (`NBT.as_tag_list`).
+pub const OP_NBT_AS_TAG_LIST: u16 = 249u16
+/// Operator ID for `NBT_AS_BYTE_LIST` (`NBT.as_byte_list`).
+pub const OP_NBT_AS_BYTE_LIST: u16 = 250u16
+/// Operator ID for `NBT_AS_INT_LIST` (`NBT.as_int_list`).
+pub const OP_NBT_AS_INT_LIST: u16 = 251u16
+/// Operator ID for `NBT_AS_LONG_LIST` (`NBT.as_long_list`).
+pub const OP_NBT_AS_LONG_LIST: u16 = 252u16
+/// Operator ID for `NBT_FROM_BOOLEAN` (`NBT.from_boolean`).
+pub const OP_NBT_FROM_BOOLEAN: u16 = 253u16
+/// Operator ID for `NBT_FROM_SHORT` (`NBT.from_short`).
+pub const OP_NBT_FROM_SHORT: u16 = 254u16
+/// Operator ID for `NBT_FROM_BYTE` (`NBT.from_byte`).
+pub const OP_NBT_FROM_BYTE: u16 = 255u16
+/// Operator ID for `NBT_FROM_INT` (`NBT.from_int`).
+pub const OP_NBT_FROM_INT: u16 = 256u16
+/// Operator ID for `NBT_FROM_LONG` (`NBT.from_long`).
+pub const OP_NBT_FROM_LONG: u16 = 257u16
+/// Operator ID for `NBT_FROM_DOUBLE` (`NBT.from_double`).
+pub const OP_NBT_FROM_DOUBLE: u16 = 258u16
+/// Operator ID for `NBT_FROM_FLOAT` (`NBT.from_float`).
+pub const OP_NBT_FROM_FLOAT: u16 = 259u16
+/// Operator ID for `NBT_FROM_STRING` (`NBT.from_string`).
+pub const OP_NBT_FROM_STRING: u16 = 260u16
+/// Operator ID for `NBT_FROM_TAG_LIST` (`NBT.from_tag_list`).
+pub const OP_NBT_FROM_TAG_LIST: u16 = 261u16
+/// Operator ID for `NBT_FROM_BYTE_LIST` (`NBT.from_byte_list`).
+pub const OP_NBT_FROM_BYTE_LIST: u16 = 262u16
+/// Operator ID for `NBT_FROM_INT_LIST` (`NBT.from_int_list`).
+pub const OP_NBT_FROM_INT_LIST: u16 = 263u16
+/// Operator ID for `NBT_FROM_LONG_LIST` (`NBT.from_long_list`).
+pub const OP_NBT_FROM_LONG_LIST: u16 = 264u16
+/// Operator ID for `NBT_PATH_MATCH_FIRST` (`NBT.path_match_first`).
+pub const OP_NBT_PATH_MATCH_FIRST: u16 = 265u16
+/// Operator ID for `NBT_PATH_MATCH_ALL` (`NBT.path_match_all`).
+pub const OP_NBT_PATH_MATCH_ALL: u16 = 266u16
+/// Operator ID for `NBT_PATH_TEST` (`NBT.path_test`).
+pub const OP_NBT_PATH_TEST: u16 = 267u16
+/// Operator ID for `INGREDIENTS_ITEMS` (`Ingr.items`).
+pub const OP_INGREDIENTS_ITEMS: u16 = 268u16
+/// Operator ID for `INGREDIENTS_FLUIDS` (`Ingr.fluids`).
+pub const OP_INGREDIENTS_FLUIDS: u16 = 269u16
+/// Operator ID for `INGREDIENTS_ENERGIES` (`Ingr.energies`).
+pub const OP_INGREDIENTS_ENERGIES: u16 = 270u16
+/// Operator ID for `INGREDIENTS_WITH_ITEM` (`Ingr.with_item`).
+pub const OP_INGREDIENTS_WITH_ITEM: u16 = 271u16
+/// Operator ID for `INGREDIENTS_WITH_FLUID` (`Ingr.with_fluid`).
+pub const OP_INGREDIENTS_WITH_FLUID: u16 = 272u16
+/// Operator ID for `INGREDIENTS_WITH_ENERGY` (`Ingr.with_energy`).
+pub const OP_INGREDIENTS_WITH_ENERGY: u16 = 273u16
+/// Operator ID for `INGREDIENTS_WITH_ITEMS` (`Ingr.with_items`).
+pub const OP_INGREDIENTS_WITH_ITEMS: u16 = 274u16
+/// Operator ID for `INGREDIENTS_WITH_FLUIDS` (`Ingr.with_fluids`).
+pub const OP_INGREDIENTS_WITH_FLUIDS: u16 = 275u16
+/// Operator ID for `INGREDIENTS_WITH_ENERGIES` (`Ingr.with_energies`).
+pub const OP_INGREDIENTS_WITH_ENERGIES: u16 = 276u16
+/// Operator ID for `RECIPE_INPUT` (`recipe_in`).
+pub const OP_RECIPE_INPUT: u16 = 277u16
+/// Operator ID for `RECIPE_OUTPUT` (`recipe_out`).
+pub const OP_RECIPE_OUTPUT: u16 = 278u16
+/// Operator ID for `RECIPE_WITH_INPUT` (`Recipe.with_in`).
+pub const OP_RECIPE_WITH_INPUT: u16 = 279u16
+/// Operator ID for `RECIPE_WITH_OUTPUT` (`Recipe.with_out`).
+pub const OP_RECIPE_WITH_OUTPUT: u16 = 280u16
+/// Operator ID for `RECIPE_WITH_INPUT_OUTPUT` (`Recipe.with_io`).
+pub const OP_RECIPE_WITH_INPUT_OUTPUT: u16 = 281u16
+/// Operator ID for `PARSE_BOOLEAN` (`parse_boolean`).
+pub const OP_PARSE_BOOLEAN: u16 = 282u16
+/// Operator ID for `PARSE_DOUBLE` (`parse_double`).
+pub const OP_PARSE_DOUBLE: u16 = 283u16
+/// Operator ID for `PARSE_INTEGER` (`parse_integer`).
+pub const OP_PARSE_INTEGER: u16 = 284u16
+/// Operator ID for `PARSE_LONG` (`parse_long`).
+pub const OP_PARSE_LONG: u16 = 285u16
+/// Operator ID for `PARSE_NBT` (`parse_nbt`).
+pub const OP_PARSE_NBT: u16 = 286u16
+/// Operator ID for `GENERAL_CHOICE` (`?`).
+pub const OP_GENERAL_CHOICE: u16 = 287u16
+/// Operator ID for `GENERAL_IDENTITY` (`id`).
+pub const OP_GENERAL_IDENTITY: u16 = 288u16
+/// Operator ID for `GENERAL_CONSTANT` (`K`).
+pub const OP_GENERAL_CONSTANT: u16 = 289u16
+/// Operator ID for `GENERAL_ENCODE` (`encode`).
+pub const OP_GENERAL_ENCODE: u16 = 290u16
+/// Operator ID for `GENERAL_ENCODE_COMPRESSED` (`encode_compressed`).
+pub const OP_GENERAL_ENCODE_COMPRESSED: u16 = 291u16
+/// Operator ID for `GENERAL_DECODE` (`decode`).
+pub const OP_GENERAL_DECODE: u16 = 292u16
+
+/// Static metadata for one built-in Integrated Dynamics operator.
+pub struct OpMeta {
+    /// Dense operator index in `0..OP_COUNT`.
+    pub id: u16
+    /// Canonical unique name (e.g. "integrateddynamics:arithmetic.addition").
+    pub unique_name: str
+    /// Short interact/script name.
+    pub interact: str
+    /// Compact symbol shown in the Logic Programmer and Display Panel.
+    pub symbol: str
+    /// Human-readable English display name.
+    pub display: str
+    /// Category/kind string (e.g. "arithmetic", "list", "nbt").
+    pub kind: str
+    /// Arity (1..=4).
+    pub arity: u8
+    /// Input ValueType IDs (first `arity` entries valid).
+    pub inputs: [u8; 4]
+    /// Declared output ValueType ID.
+    pub output: u8
+    /// Non-empty GAP-* ID when this operator awaits a Marrow core primitive.
+    pub blocked_gap: str
+}
+
+priv fn om_mk(id: u16, uname: str, inter: str, sym: str, disp: str, kind: str, arity: u8, i0: u8, i1: u8, i2: u8, i3: u8, out: u8, gap: str) -> OpMeta {
+    OpMeta { id: id, unique_name: uname.clone(), interact: inter.clone(), symbol: sym.clone(), display: disp.clone(), kind: kind.clone(), arity: arity, inputs: [i0, i1, i2, i3], output: out, blocked_gap: gap.clone() }
+}
+
+priv fn om_fill_0(mut v: Vec<OpMeta>) {
+    v.push(om_mk(0u16, "integrateddynamics:logical.and", "and", "&&", "And", "logical", 2u8, VT_BOOLEAN, VT_BOOLEAN, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(1u16, "integrateddynamics:logical.or", "or", "||", "Or", "logical", 2u8, VT_BOOLEAN, VT_BOOLEAN, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(2u16, "integrateddynamics:logical.not", "not", "!", "Not", "logical", 1u8, VT_BOOLEAN, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(3u16, "integrateddynamics:logical.nand", "nand", "!&&", "Nand", "logical", 2u8, VT_BOOLEAN, VT_BOOLEAN, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(4u16, "integrateddynamics:logical.nor", "nor", "!||", "Nor", "logical", 2u8, VT_BOOLEAN, VT_BOOLEAN, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(5u16, "integrateddynamics:arithmetic.addition", "add", "+", "Addition", "arithmetic", 2u8, VT_NUMBER, VT_NUMBER, VT_ANY, VT_ANY, VT_NUMBER, ""))
+    v.push(om_mk(6u16, "integrateddynamics:arithmetic.subtraction", "subtract", "-", "Subtraction", "arithmetic", 2u8, VT_NUMBER, VT_NUMBER, VT_ANY, VT_ANY, VT_NUMBER, ""))
+    v.push(om_mk(7u16, "integrateddynamics:arithmetic.multiplication", "multiply", "*", "Multiplication", "arithmetic", 2u8, VT_NUMBER, VT_NUMBER, VT_ANY, VT_ANY, VT_NUMBER, ""))
+    v.push(om_mk(8u16, "integrateddynamics:arithmetic.division", "divide", "/", "Division", "arithmetic", 2u8, VT_NUMBER, VT_NUMBER, VT_ANY, VT_ANY, VT_NUMBER, ""))
+    v.push(om_mk(9u16, "integrateddynamics:arithmetic.maximum", "max", "max", "Maximum", "arithmetic", 2u8, VT_NUMBER, VT_NUMBER, VT_ANY, VT_ANY, VT_NUMBER, ""))
+    v.push(om_mk(10u16, "integrateddynamics:arithmetic.minimum", "min", "min", "Minimum", "arithmetic", 2u8, VT_NUMBER, VT_NUMBER, VT_ANY, VT_ANY, VT_NUMBER, ""))
+    v.push(om_mk(11u16, "integrateddynamics:arithmetic.increment", "increment", "++", "Increment", "arithmetic", 1u8, VT_NUMBER, VT_ANY, VT_ANY, VT_ANY, VT_NUMBER, ""))
+    v.push(om_mk(12u16, "integrateddynamics:arithmetic.decrement", "decrement", "--", "Decrement", "arithmetic", 1u8, VT_NUMBER, VT_ANY, VT_ANY, VT_ANY, VT_NUMBER, ""))
+    v.push(om_mk(13u16, "integrateddynamics:arithmetic.modulus", "modulus", "%", "Modulus", "arithmetic", 2u8, VT_NUMBER, VT_NUMBER, VT_ANY, VT_ANY, VT_NUMBER, ""))
+    v.push(om_mk(14u16, "integrateddynamics:double.sqrt", "sqrt", "sqrt", "Square Root", "double", 1u8, VT_DOUBLE, VT_ANY, VT_ANY, VT_ANY, VT_DOUBLE, ""))
+    v.push(om_mk(15u16, "integrateddynamics:double.pow", "pow", "pow", "Power", "double", 2u8, VT_DOUBLE, VT_DOUBLE, VT_ANY, VT_ANY, VT_DOUBLE, ""))
+    v.push(om_mk(16u16, "integrateddynamics:relational.equals", "equals", "==", "Equals", "relational", 2u8, VT_ANY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(17u16, "integrateddynamics:relational.gt", "gt", ">", "Greater Than", "relational", 2u8, VT_NUMBER, VT_NUMBER, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(18u16, "integrateddynamics:relational.lt", "lt", "<", "Less Than", "relational", 2u8, VT_NUMBER, VT_NUMBER, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(19u16, "integrateddynamics:relational.notequals", "notEquals", "!=", "Not Equals", "relational", 2u8, VT_ANY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(20u16, "integrateddynamics:relational.ge", "ge", ">=", "Greater Than or Equal", "relational", 2u8, VT_NUMBER, VT_NUMBER, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(21u16, "integrateddynamics:relational.le", "le", "<=", "Less Than or Equal", "relational", 2u8, VT_NUMBER, VT_NUMBER, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(22u16, "integrateddynamics:binary.and", "binaryAnd", "&", "And", "binary", 2u8, VT_INTEGER, VT_INTEGER, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(23u16, "integrateddynamics:binary.or", "binaryOr", "|", "Or", "binary", 2u8, VT_INTEGER, VT_INTEGER, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(24u16, "integrateddynamics:binary.xor", "xor", "^", "Xor", "binary", 2u8, VT_INTEGER, VT_INTEGER, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(25u16, "integrateddynamics:binary.complement", "complement", "~", "Complement", "binary", 1u8, VT_INTEGER, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(26u16, "integrateddynamics:binary.lshift", "leftShift", "<<", "Left Shift", "binary", 2u8, VT_INTEGER, VT_INTEGER, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(27u16, "integrateddynamics:binary.rshift", "rightShift", ">>", "Right Shift", "binary", 2u8, VT_INTEGER, VT_INTEGER, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(28u16, "integrateddynamics:binary.rzshift", "unsignedRightShift", ">>>", "Right Zero Shift", "binary", 2u8, VT_INTEGER, VT_INTEGER, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(29u16, "integrateddynamics:string.length", "length", "len", "Length", "string", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(30u16, "integrateddynamics:string.concat", "concat", "+", "Concat", "string", 2u8, VT_STRING, VT_STRING, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(31u16, "integrateddynamics:string.contains", "contains", "contains", "String Contains", "string", 2u8, VT_STRING, VT_STRING, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(32u16, "integrateddynamics:string.contains_regex", "containsRegex", "contains_regex", "Contains Regex", "string", 2u8, VT_STRING, VT_STRING, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(33u16, "integrateddynamics:string.matches_regex", "matchesRegex", "matches_regex", "Matches Regex", "string", 2u8, VT_STRING, VT_STRING, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(34u16, "integrateddynamics:string.index_of", "indexOf", "index_of", "Index Of", "string", 2u8, VT_STRING, VT_STRING, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(35u16, "integrateddynamics:string.index_of_regex", "indexOfRegex", "index_of_regex", "Index Of Regex", "string", 2u8, VT_STRING, VT_STRING, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(36u16, "integrateddynamics:string.starts_with", "startsWith", "starts_with", "Starts With", "string", 2u8, VT_STRING, VT_STRING, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(37u16, "integrateddynamics:string.ends_with", "endsWith", "ends_with", "Ends With", "string", 2u8, VT_STRING, VT_STRING, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(38u16, "integrateddynamics:string.split_on", "splitOn", "split_on", "Split On", "string", 2u8, VT_STRING, VT_STRING, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(39u16, "integrateddynamics:string.split_on_regex", "splitOnRegex", "split_on_regex", "Split On Regex", "string", 2u8, VT_STRING, VT_STRING, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(40u16, "integrateddynamics:string.substring", "substring", "substring", "Substring", "string", 3u8, VT_INTEGER, VT_INTEGER, VT_STRING, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(41u16, "integrateddynamics:string.regex_group", "regexGroup", "regex_group", "Regex Group", "string", 3u8, VT_STRING, VT_INTEGER, VT_STRING, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(42u16, "integrateddynamics:string.regex_groups", "regexGroups", "regex_groups", "Regex Groups", "string", 2u8, VT_STRING, VT_STRING, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(43u16, "integrateddynamics:string.regex_scan", "regexScan", "regex_scan", "Regex Scan", "string", 3u8, VT_STRING, VT_INTEGER, VT_STRING, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(44u16, "integrateddynamics:string.replace", "replace", "replace", "Replace", "string", 3u8, VT_STRING, VT_STRING, VT_STRING, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(45u16, "integrateddynamics:string.replace_regex", "replaceRegex", "replace_regex", "Replace Regex", "string", 3u8, VT_STRING, VT_STRING, VT_STRING, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(46u16, "integrateddynamics:string.join", "join", "join", "Join", "string", 2u8, VT_STRING, VT_LIST, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(47u16, "integrateddynamics:string.name", "name", "name", "To String", "string", 1u8, VT_NAMED, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(48u16, "integrateddynamics:string.unique_name", "uniqueName", "uname", "Unique Name", "string", 1u8, VT_UNIQUELY_NAMED, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(49u16, "integrateddynamics:string.string_error", "stringError", "error", "Error", "string", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(50u16, "integrateddynamics:number.round", "round", "|| ||", "Round", "number", 1u8, VT_NUMBER, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(51u16, "integrateddynamics:number.ceil", "ceil", "⌈ ⌉", "Ceil", "number", 1u8, VT_NUMBER, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(52u16, "integrateddynamics:number.floor", "floor", "⌊ ⌋", "Floor", "number", 1u8, VT_NUMBER, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(53u16, "integrateddynamics:number.compact", "compact", "compact", "Compact", "number", 1u8, VT_NUMBER, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(54u16, "integrateddynamics:number.cast_double", "castDouble", "()d", "Cast Number to Double", "number", 1u8, VT_NUMBER, VT_ANY, VT_ANY, VT_ANY, VT_DOUBLE, ""))
+    v.push(om_mk(55u16, "integrateddynamics:number.cast_long", "castLong", "()l", "Cast Number to Long", "number", 1u8, VT_NUMBER, VT_ANY, VT_ANY, VT_ANY, VT_LONG, ""))
+    v.push(om_mk(56u16, "integrateddynamics:number.cast_integer", "castInteger", "()i", "Cast Number to Integer", "number", 1u8, VT_NUMBER, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(57u16, "integrateddynamics:general.isnull", "isNull", "o", "Is Null", "general", 1u8, VT_ANY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(58u16, "integrateddynamics:general.isnotnull", "isNotNull", "o", "Is Not Null", "general", 1u8, VT_NULLABLE, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(59u16, "integrateddynamics:list.length", "length", "| |", "Length", "list", 1u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(60u16, "integrateddynamics:list.empty", "isEmpty", "∅", "Empty", "list", 1u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(61u16, "integrateddynamics:list.notempty", "notEmpty", "not_empty", "Not Empty", "list", 1u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(62u16, "integrateddynamics:list.get", "get", "get", "Get", "list", 2u8, VT_LIST, VT_INTEGER, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(63u16, "integrateddynamics:list.get_or_default", "getOrDefault", "get_or_default", "Get Or Default", "list", 3u8, VT_LIST, VT_INTEGER, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(64u16, "integrateddynamics:list.contains", "contains", "contains", "Contains", "list", 2u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(65u16, "integrateddynamics:list.contains_p", "containsPredicate", "contains_p", "Contains Predicate", "list", 2u8, VT_LIST, VT_OPERATOR, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(66u16, "integrateddynamics:list.count", "count", "count", "Count", "list", 2u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(67u16, "integrateddynamics:list.count_p", "countPredicate", "count_p", "Count Predicate", "list", 2u8, VT_LIST, VT_OPERATOR, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(68u16, "integrateddynamics:list.append", "append", "append", "Append", "list", 2u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(69u16, "integrateddynamics:list.concat", "concat", "concat", "Concat", "list", 2u8, VT_LIST, VT_LIST, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(70u16, "integrateddynamics:list.lazybuilt", "lazyBuilt", "lazybuilt", "Lazy List Builder", "list", 2u8, VT_ANY, VT_OPERATOR, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(71u16, "integrateddynamics:list.head", "head", "head", "Head", "list", 1u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(72u16, "integrateddynamics:list.tail", "tail", "tail", "Tail", "list", 1u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(73u16, "integrateddynamics:list.uniq_p", "uniquePredicate", "uniq_p", "Unique Predicate", "list", 2u8, VT_LIST, VT_OPERATOR, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(74u16, "integrateddynamics:list.uniq", "unique", "uniq", "Uniq", "list", 1u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(75u16, "integrateddynamics:list.slice", "slice", "slice", "Slice", "list", 3u8, VT_LIST, VT_INTEGER, VT_INTEGER, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(76u16, "integrateddynamics:list.intersection", "intersection", "∩", "Intersection", "list", 2u8, VT_LIST, VT_LIST, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(77u16, "integrateddynamics:list.equals_set", "equals_set", "=set=", "List Equals (Set)", "list", 2u8, VT_LIST, VT_LIST, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(78u16, "integrateddynamics:list.equals_multiset", "equals_multiset", "=multiset=", "List Equals (Multiset)", "list", 2u8, VT_LIST, VT_LIST, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(79u16, "integrateddynamics:block.opaque", "isOpaque", "opaque", "Opaque", "block", 1u8, VT_BLOCK, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(80u16, "integrateddynamics:block.itemstack", "itemStack", "itemstack", "Item", "block", 1u8, VT_BLOCK, VT_ANY, VT_ANY, VT_ANY, VT_ITEM, ""))
+    v.push(om_mk(81u16, "integrateddynamics:block.mod", "mod", "mod", "Mod", "block", 1u8, VT_BLOCK, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(82u16, "integrateddynamics:block.breaksound", "breakSound", "break_sound", "Block Break Sound", "block", 1u8, VT_BLOCK, VT_ANY, VT_ANY, VT_ANY, VT_STRING, "GAP-ID-07"))
+    v.push(om_mk(83u16, "integrateddynamics:block.placesound", "placeSound", "place_sound", "Block Place Sound", "block", 1u8, VT_BLOCK, VT_ANY, VT_ANY, VT_ANY, VT_STRING, "GAP-ID-07"))
+    v.push(om_mk(84u16, "integrateddynamics:block.stepsound", "stepSound", "step_sound", "Block Step Sound", "block", 1u8, VT_BLOCK, VT_ANY, VT_ANY, VT_ANY, VT_STRING, "GAP-ID-07"))
+    v.push(om_mk(85u16, "integrateddynamics:block.isshearable", "isShearable", "is_shearable", "Block Is Shearable", "block", 1u8, VT_BLOCK, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(86u16, "integrateddynamics:block.plantage", "plantAge", "plant_age", "Block Plant Age", "block", 1u8, VT_BLOCK, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(87u16, "integrateddynamics:block.blockbyname", "blockByName", "block_by_name", "Block By Name", "block", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_BLOCK, ""))
+    v.push(om_mk(88u16, "integrateddynamics:block.blockproperties", "properties", "block_props", "Block Properties", "block", 1u8, VT_BLOCK, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(89u16, "integrateddynamics:block.blockfromproperties", "withProperties", "block_with_props", "Block Properties", "block", 2u8, VT_BLOCK, VT_NBT, VT_ANY, VT_ANY, VT_BLOCK, ""))
+    v.push(om_mk(90u16, "integrateddynamics:block.blockpossibleproperties", "possibleProperties", "block_all_props", "Block Properties", "block", 1u8, VT_BLOCK, VT_ANY, VT_ANY, VT_ANY, VT_NBT, "GAP-ID-06"))
+    v.push(om_mk(91u16, "integrateddynamics:block.tag", "tags", "block_tag_names", "Block Tag Names", "block", 1u8, VT_BLOCK, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(92u16, "integrateddynamics:string.blocktag", "blocksByTag", "block_tag_values", "Block Tag Values", "string", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(93u16, "integrateddynamics:itemstack.size", "size", "size", "Size", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(94u16, "integrateddynamics:itemstack.maxsize", "maxSize", "maxsize", "Max size", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(95u16, "integrateddynamics:itemstack.stackable", "isStackable", "stackable", "Stackable", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(96u16, "integrateddynamics:itemstack.damageable", "isDamageable", "damageable", "Damageable", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(97u16, "integrateddynamics:itemstack.damage", "damage", "damage", "Damage", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(98u16, "integrateddynamics:itemstack.maxdamage", "maxDamage", "max_damage", "Max Damage", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(99u16, "integrateddynamics:itemstack.enchanted", "isEnchanted", "enchanted", "Enchanted", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+}
+
+priv fn om_fill_1(mut v: Vec<OpMeta>) {
+    v.push(om_mk(100u16, "integrateddynamics:itemstack.enchantable", "isEnchantable", "enchantable", "Enchantable", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, "GAP-ID-06"))
+    v.push(om_mk(101u16, "integrateddynamics:itemstack.repaircost", "repairCost", "repair_cost", "Repair Cost", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, "GAP-ID-06"))
+    v.push(om_mk(102u16, "integrateddynamics:itemstack.rarity", "rarity", "rarity", "Rarity", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_STRING, "GAP-ID-06"))
+    v.push(om_mk(103u16, "integrateddynamics:itemstack.strength", "strength", "strength", "Strength vs Block", "itemstack", 2u8, VT_ITEM, VT_BLOCK, VT_ANY, VT_ANY, VT_DOUBLE, "GAP-MR-03"))
+    v.push(om_mk(104u16, "integrateddynamics:itemstack.canharvest", "canHarvest", "can_harvest", "Can Harvest", "itemstack", 2u8, VT_ITEM, VT_BLOCK, VT_ANY, VT_ANY, VT_BOOLEAN, "GAP-MR-03"))
+    v.push(om_mk(105u16, "integrateddynamics:itemstack.block", "block", "block", "Block", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_BLOCK, ""))
+    v.push(om_mk(106u16, "integrateddynamics:itemstack.isfluidstack", "isFluidStack", "is_fluidstack", "Has Fluid", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(107u16, "integrateddynamics:itemstack.fluidstack", "fluidStack", "fluidstack", "Fluid", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_FLUID, ""))
+    v.push(om_mk(108u16, "integrateddynamics:itemstack.fluidstackcapacity", "fluidCapacity", "fluidstack_capacity", "Fluid Capacity", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_LONG, ""))
+    v.push(om_mk(109u16, "integrateddynamics:itemstack.isnbtequal", "isNbtEqual", "=NBT=", "NBT equals", "itemstack", 2u8, VT_ITEM, VT_ITEM, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(110u16, "integrateddynamics:itemstack.isitemequalnonbt", "isEqualNonNbt", "=NoNBT=", "Raw item equals no NBT", "itemstack", 2u8, VT_ITEM, VT_ITEM, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(111u16, "integrateddynamics:itemstack.israwitemequal", "isEqualRaw", "=Raw=", "Raw item equals", "itemstack", 2u8, VT_ITEM, VT_ITEM, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(112u16, "integrateddynamics:itemstack.mod", "mod", "mod", "Mod", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(113u16, "integrateddynamics:itemstack.burntime", "burnTime", "burn_time", "Fuel Burn Time", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, "GAP-AA-04"))
+    v.push(om_mk(114u16, "integrateddynamics:itemstack.canburn", "canBurn", "can_burn", "Is Fuel", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, "GAP-AA-04"))
+    v.push(om_mk(115u16, "integrateddynamics:itemstack.tag", "tags", "item_tag_names", "Item Tag Names", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(116u16, "integrateddynamics:string.tag", "itemsByTag", "item_tag_values", "Item Tag Values", "string", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(117u16, "integrateddynamics:itemstack.withsize", "withSize", "with_size", "Item With Stacksize", "itemstack", 2u8, VT_ITEM, VT_INTEGER, VT_ANY, VT_ANY, VT_ITEM, ""))
+    v.push(om_mk(118u16, "integrateddynamics:itemstack.isenergycontainer", "isEnergyContainer", "is_energy_container", "Is Energy Container", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(119u16, "integrateddynamics:itemstack.storedenergy", "energyStored", "stored_energy", "Energy Stored", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_LONG, ""))
+    v.push(om_mk(120u16, "integrateddynamics:itemstack.energycapacity", "energyCapacity", "capacity_energy", "Energy Capacity", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_LONG, ""))
+    v.push(om_mk(121u16, "integrateddynamics:itemstack.hasinventory", "hasInventory", "has_inventory", "Item Has Inventory", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(122u16, "integrateddynamics:itemstack.inventorysize", "inventorySize", "inventory_size", "Item Inventory Size", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(123u16, "integrateddynamics:itemstack.inventory", "inventory", "inventory", "Item Inventory", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(124u16, "integrateddynamics:itemstack.itembyname", "itemByName", "item_by_name", "Item By Name", "itemstack", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_ITEM, ""))
+    v.push(om_mk(125u16, "integrateddynamics:itemstack.itemlistcount", "itemListCount", "item_list_count", "Item List Count", "itemstack", 2u8, VT_LIST, VT_ITEM, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(126u16, "integrateddynamics:itemstack.nbt", "nbt", "NBT()", "Item NBT", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(127u16, "integrateddynamics:itemstack.hasnbt", "hasNbt", "has_nbt", "Has NBT", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(128u16, "integrateddynamics:itemstack.datakeys", "dataKeys", "data_keys", "Data Keys", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(129u16, "integrateddynamics:itemstack.datavalue", "dataValue", "data_value", "Data Value", "itemstack", 2u8, VT_ITEM, VT_STRING, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(130u16, "integrateddynamics:itemstack.withdata", "withData", "with_data", "With Data", "itemstack", 3u8, VT_ITEM, VT_STRING, VT_NBT, VT_ANY, VT_ITEM, ""))
+    v.push(om_mk(131u16, "integrateddynamics:itemstack.tooltip", "tooltip", "tooltip", "Tooltip", "itemstack", 1u8, VT_ITEM, VT_ANY, VT_ANY, VT_ANY, VT_LIST, "GAP-ID-06"))
+    v.push(om_mk(132u16, "integrateddynamics:entity.entityitemtooltip", "entityItemTooltip", "entity_item_tooltip", "Entity Tooltip", "entity", 2u8, VT_ENTITY, VT_ITEM, VT_ANY, VT_ANY, VT_LIST, "GAP-ID-06"))
+    v.push(om_mk(133u16, "integrateddynamics:entity.ismob", "isMob", "is_mob", "Is Mob", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(134u16, "integrateddynamics:entity.isanimal", "isAnimal", "is_animal", "Is Animal", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(135u16, "integrateddynamics:entity.isitem", "isItem", "is_item", "Is Item", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(136u16, "integrateddynamics:entity.isplayer", "isPlayer", "is_player", "Is Player", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(137u16, "integrateddynamics:entity.isminecart", "isMinecart", "is_minecart", "Is Minecart", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(138u16, "integrateddynamics:entity.item", "item", "item", "Item", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_ITEM, ""))
+    v.push(om_mk(139u16, "integrateddynamics:entity.health", "health", "health", "Health", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_DOUBLE, ""))
+    v.push(om_mk(140u16, "integrateddynamics:entity.width", "width", "width", "Width", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_DOUBLE, ""))
+    v.push(om_mk(141u16, "integrateddynamics:entity.height", "height", "height", "Height", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_DOUBLE, ""))
+    v.push(om_mk(142u16, "integrateddynamics:entity.isburning", "entityIsBurning", "is_burning", "Is Burning", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(143u16, "integrateddynamics:entity.iswet", "isWet", "is_wet", "Is Wet", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(144u16, "integrateddynamics:entity.iscrouching", "isCrouching", "is_crouching", "Is Crouching", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(145u16, "integrateddynamics:entity.iseating", "isEating", "is_eating", "Is Eating", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, "GAP-ID-04"))
+    v.push(om_mk(146u16, "integrateddynamics:entity.armorinventory", "armorInventory", "armor_inventory", "Armor Inventory", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(147u16, "integrateddynamics:entity.inventory", "inventory", "inventory", "Player Inventory", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(148u16, "integrateddynamics:entity.mod", "mod", "mod", "Mod", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(149u16, "integrateddynamics:entity.targetblock", "targetBlock", "target_block", "Target Block", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BLOCK, ""))
+    v.push(om_mk(150u16, "integrateddynamics:entity.targetentity", "targetEntity", "target_entity", "Target Entity", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_ENTITY, ""))
+    v.push(om_mk(151u16, "integrateddynamics:entity.hasguiopen", "hasGuiOpen", "has_gui_open", "Has Gui Open", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(152u16, "integrateddynamics:entity.helditem", "heldItem", "held_item_1", "Held Item Mainhand", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_ITEM, ""))
+    v.push(om_mk(153u16, "integrateddynamics:entity.helditemoffhand", "heldItemOffHand", "held_item_2", "Held Item Offhand", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_ITEM, ""))
+    v.push(om_mk(154u16, "integrateddynamics:entity.mounted", "mounted", "mounted", "Mounted Entities", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(155u16, "integrateddynamics:entity.itemframecontents", "itemFrameContents", "itemframe_contents", "Item Frame Contents", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_ITEM, ""))
+    v.push(om_mk(156u16, "integrateddynamics:entity.itemframerotation", "itemFrameRotation", "itemframe_rotation", "Item Frame Rotation", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(157u16, "integrateddynamics:entity.hurtsound", "hurtSound", "hurtsound", "Entity Hurt Sound", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_STRING, "GAP-ID-04"))
+    v.push(om_mk(158u16, "integrateddynamics:entity.deathsound", "deathSound", "deathsound", "Entity Death Sound", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_STRING, "GAP-ID-04"))
+    v.push(om_mk(159u16, "integrateddynamics:entity.age", "age", "age", "Entity Age", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(160u16, "integrateddynamics:entity.ischild", "isChild", "is_child", "Entity Is Child", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(161u16, "integrateddynamics:entity.canbreed", "canBreed", "canbreed", "Entity Can Breed", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, "GAP-AA-02"))
+    v.push(om_mk(162u16, "integrateddynamics:entity.isinlove", "isInLove", "is_in_love", "Entity Is In Love", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, "GAP-AA-02"))
+    v.push(om_mk(163u16, "integrateddynamics:entity.canbreedwith", "canBreedWith", "can_breed_with", "Entity Can Breed With", "entity", 2u8, VT_ENTITY, VT_ITEM, VT_ANY, VT_ANY, VT_BOOLEAN, "GAP-AA-02"))
+    v.push(om_mk(164u16, "integrateddynamics:entity.isshearable", "isShearable", "is_shearable", "Entity Is Shearable", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, "GAP-ID-04"))
+    v.push(om_mk(165u16, "integrateddynamics:entity.nbt", "nbt", "NBT()", "Entity NBT", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_NBT, "GAP-ID-04"))
+    v.push(om_mk(166u16, "integrateddynamics:entity.entitytype", "type", "entity_type", "Entity Type", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(167u16, "integrateddynamics:entity.entityitems", "items", "entity_items", "Entity Items", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(168u16, "integrateddynamics:entity.entityfluids", "fluids", "entity_fluids", "Entity Fluids", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(169u16, "integrateddynamics:entity.entityenergystored", "energy", "entity_stored_energy", "Entity Energy Stored", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_LONG, ""))
+    v.push(om_mk(170u16, "integrateddynamics:entity.entityenergycapacity", "energyCapacity", "entity_capacity_energy", "Entity Energy Capacity", "entity", 1u8, VT_ENTITY, VT_ANY, VT_ANY, VT_ANY, VT_LONG, ""))
+    v.push(om_mk(171u16, "integrateddynamics:fluidstack.amount", "amount", "amount", "Amount", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(172u16, "integrateddynamics:fluidstack.block", "block", "block", "Block", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_BLOCK, ""))
+    v.push(om_mk(173u16, "integrateddynamics:fluidstack.light_level", "lightLevel", "light_level", "Light level", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(174u16, "integrateddynamics:fluidstack.density", "density", "density", "Density", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(175u16, "integrateddynamics:fluidstack.temperature", "temperature", "temperature", "Temperature", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(176u16, "integrateddynamics:fluidstack.viscosity", "viscosity", "viscosity", "Viscosity", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(177u16, "integrateddynamics:fluidstack.lighter_than_air", "isLighterThanAir", "lighter_than_air", "Is Lighter Than Air", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(178u16, "integrateddynamics:fluidstack.rarity", "rarity", "rarity", "Rarity", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(179u16, "integrateddynamics:fluidstack.sound_bucket_empty", "bucketEmptySound", "sound_bucket_empty", "Bucket empty sound", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(180u16, "integrateddynamics:fluidstack.sound_fluid_vaporize", "fluidVaporizeSound", "sound_fluid_vaporize", "Fluid vaporize sound", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(181u16, "integrateddynamics:fluidstack.sound_bucket_fill", "bucketFillSound", "sound_bucket_fill", "Bucket fill sound", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(182u16, "integrateddynamics:fluidstack.bucket", "bucket", "bucket", "Bucket", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_ITEM, ""))
+    v.push(om_mk(183u16, "integrateddynamics:fluidstack.israwfluidequal", "isRawEqual", "=Raw=", "Raw fluid equals", "fluidstack", 2u8, VT_FLUID, VT_FLUID, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(184u16, "integrateddynamics:fluidstack.mod", "mod", "mod", "Mod", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(185u16, "integrateddynamics:fluidstack.nbt", "nbt", "NBT()", "Fluid NBT", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(186u16, "integrateddynamics:fluidstack.with_amount", "withAmount", "with_amount", "Fluid With Amount", "fluidstack", 2u8, VT_FLUID, VT_INTEGER, VT_ANY, VT_ANY, VT_FLUID, ""))
+    v.push(om_mk(187u16, "integrateddynamics:fluidstack.datakeys", "dataKeys", "data_keys", "Data Keys", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(188u16, "integrateddynamics:fluidstack.datavalue", "dataValue", "data_value", "Data Value", "fluidstack", 2u8, VT_FLUID, VT_STRING, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(189u16, "integrateddynamics:itemstack.withdata", "withData", "with_data", "With Data", "itemstack", 3u8, VT_FLUID, VT_STRING, VT_NBT, VT_ANY, VT_FLUID, ""))
+    v.push(om_mk(190u16, "integrateddynamics:fluidstack.tag", "tags", "fluid_tag_names", "Fluid Tag Names", "fluidstack", 1u8, VT_FLUID, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(191u16, "integrateddynamics:string.fluidtag", "fluidsByTag", "fluid_tag_values", "Fluid Tag Values", "string", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(192u16, "integrateddynamics:fluidstack.fluidbyname", "fluidByName", "fluid_by_name", "Fluid By Name", "fluidstack", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_FLUID, ""))
+    v.push(om_mk(193u16, "integrateddynamics:operator.apply", "apply", "apply", "Apply", "operator", 2u8, VT_OPERATOR, VT_ANY, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(194u16, "integrateddynamics:operator.apply2", "apply2", "apply2", "Apply 2", "operator", 3u8, VT_OPERATOR, VT_ANY, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(195u16, "integrateddynamics:operator.apply3", "apply3", "apply3", "Apply 3", "operator", 4u8, VT_OPERATOR, VT_ANY, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(196u16, "integrateddynamics:operator.apply_n", "apply_n", "apply_n", "Apply N", "operator", 2u8, VT_OPERATOR, VT_LIST, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(197u16, "integrateddynamics:operator.apply0", "apply0", "apply0", "Apply 0", "operator", 1u8, VT_OPERATOR, VT_ANY, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(198u16, "integrateddynamics:operator.map", "map", "map", "Map", "operator", 2u8, VT_OPERATOR, VT_LIST, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(199u16, "integrateddynamics:operator.filter", "filter", "filter", "Filter", "operator", 2u8, VT_OPERATOR, VT_LIST, VT_ANY, VT_ANY, VT_LIST, ""))
+}
+
+priv fn om_fill_2(mut v: Vec<OpMeta>) {
+    v.push(om_mk(200u16, "integrateddynamics:operator.conjunction", "conjunction", ".&&.", "Conjunction", "operator", 2u8, VT_OPERATOR, VT_OPERATOR, VT_ANY, VT_ANY, VT_OPERATOR, ""))
+    v.push(om_mk(201u16, "integrateddynamics:operator.disjunction", "disjunction", ".||.", "Disjunction", "operator", 2u8, VT_OPERATOR, VT_OPERATOR, VT_ANY, VT_ANY, VT_OPERATOR, ""))
+    v.push(om_mk(202u16, "integrateddynamics:operator.negation", "negation", "!.", "Negation", "operator", 1u8, VT_OPERATOR, VT_ANY, VT_ANY, VT_ANY, VT_OPERATOR, ""))
+    v.push(om_mk(203u16, "integrateddynamics:operator.pipe", "pipe", ".", "Pipe", "operator", 2u8, VT_OPERATOR, VT_OPERATOR, VT_ANY, VT_ANY, VT_OPERATOR, ""))
+    v.push(om_mk(204u16, "integrateddynamics:operator.pipe2", "pipe2", ".2", "Pipe 2", "operator", 3u8, VT_OPERATOR, VT_OPERATOR, VT_OPERATOR, VT_ANY, VT_OPERATOR, ""))
+    v.push(om_mk(205u16, "integrateddynamics:operator.flip", "flip", "flip", "Flip", "operator", 1u8, VT_OPERATOR, VT_ANY, VT_ANY, VT_ANY, VT_OPERATOR, ""))
+    v.push(om_mk(206u16, "integrateddynamics:operator.reduce", "reduce", "reduce", "Reduce", "operator", 3u8, VT_OPERATOR, VT_LIST, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(207u16, "integrateddynamics:operator.reduce1", "reduce1", "reduce1", "Reduce 1", "operator", 2u8, VT_OPERATOR, VT_LIST, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(208u16, "integrateddynamics:operator.by_name", "operatorByName", "op_by_name", "Operator By Name", "operator", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_OPERATOR, ""))
+    v.push(om_mk(209u16, "integrateddynamics:nbt.compound_size", "size", "NBT{}.size", "NBT Compound Size", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(210u16, "integrateddynamics:nbt.compound_keys", "keys", "NBT{}.keys", "NBT Compound Keys", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(211u16, "integrateddynamics:nbt.compound_haskey", "hasKey", "NBT{}.has_key", "NBT Compound Has Key", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(212u16, "integrateddynamics:nbt.compound_type", "type", "NBT{}.type", "NBT Compound Entry Type", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(213u16, "integrateddynamics:nbt.compound_value_tag", "getTag", "NBT{}.get_tag", "NBT Compound Value", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(214u16, "integrateddynamics:nbt.compound_value_boolean", "getBoolean", "NBT{}.get_boolean", "NBT Compound Value Boolean", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(215u16, "integrateddynamics:nbt.compound_value_integer", "getInteger", "NBT{}.get_integer", "NBT Compound Value Integer", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(216u16, "integrateddynamics:nbt.compound_value_long", "getLong", "NBT{}.get_long", "NBT Compound Value Long", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_LONG, ""))
+    v.push(om_mk(217u16, "integrateddynamics:nbt.compound_value_double", "getDouble", "NBT{}.get_double", "NBT Compound Value Double", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_DOUBLE, ""))
+    v.push(om_mk(218u16, "integrateddynamics:nbt.compound_value_string", "getString", "NBT{}.get_string", "NBT Compound Value String", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(219u16, "integrateddynamics:nbt.compound_value_compound", "getCompound", "NBT{}.get_compound", "NBT Compound Value Compound", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(220u16, "integrateddynamics:nbt.compound_value_list_tag", "getListTag", "NBT{}.get_list_tag", "NBT Compound Value List NBT", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(221u16, "integrateddynamics:nbt.compound_value_list_byte", "getListByte", "NBT{}.get_list_byte", "NBT Compound Value Byte Array", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(222u16, "integrateddynamics:nbt.compound_value_list_int", "getListInt", "NBT{}.get_list_int", "NBT Compound Value Integer Array", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(223u16, "integrateddynamics:nbt.compound_value_list_long", "getListLong", "NBT{}.get_list_long", "NBT Compound Value Long Array", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(224u16, "integrateddynamics:nbt.compound_without", "without", "NBT{}.without", "NBT Compound Without", "nbt", 2u8, VT_NBT, VT_STRING, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(225u16, "integrateddynamics:nbt.compound_with_boolean", "withBoolean", "NBT{}.with_boolean", "NBT Compound With Boolean", "nbt", 3u8, VT_NBT, VT_STRING, VT_BOOLEAN, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(226u16, "integrateddynamics:nbt.compound_with_short", "withShort", "NBT{}.with_short", "NBT Compound With Short", "nbt", 3u8, VT_NBT, VT_STRING, VT_INTEGER, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(227u16, "integrateddynamics:nbt.compound_with_integer", "withInteger", "NBT{}.with_integer", "NBT Compound With Integer", "nbt", 3u8, VT_NBT, VT_STRING, VT_INTEGER, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(228u16, "integrateddynamics:nbt.compound_with_long", "withLong", "NBT{}.with_long", "NBT Compound With Long", "nbt", 3u8, VT_NBT, VT_STRING, VT_LONG, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(229u16, "integrateddynamics:nbt.compound_with_double", "withDouble", "NBT{}.with_double", "NBT Compound With Double", "nbt", 3u8, VT_NBT, VT_STRING, VT_DOUBLE, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(230u16, "integrateddynamics:nbt.compound_with_float", "withFloat", "NBT{}.with_float", "NBT Compound With Float", "nbt", 3u8, VT_NBT, VT_STRING, VT_DOUBLE, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(231u16, "integrateddynamics:nbt.compound_with_string", "withString", "NBT{}.with_string", "NBT Compound With String", "nbt", 3u8, VT_NBT, VT_STRING, VT_STRING, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(232u16, "integrateddynamics:nbt.compound_with_tag", "withTag", "NBT{}.with_tag", "NBT Compound With NBT", "nbt", 3u8, VT_NBT, VT_STRING, VT_NBT, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(233u16, "integrateddynamics:nbt.compound_with_list_tag", "withTagList", "NBT{}.with_tag_list", "NBT Compound With NBT List", "nbt", 3u8, VT_NBT, VT_STRING, VT_LIST, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(234u16, "integrateddynamics:nbt.compound_with_list_byte", "withByteList", "NBT{}.with_byte_list", "NBT Compound With Byte List", "nbt", 3u8, VT_NBT, VT_STRING, VT_LIST, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(235u16, "integrateddynamics:nbt.compound_with_list_int", "withIntList", "NBT{}.with_int_list", "NBT Compound With Int List", "nbt", 3u8, VT_NBT, VT_STRING, VT_LIST, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(236u16, "integrateddynamics:nbt.compound_with_list_long", "withListLong", "NBT{}.with_list_long", "NBT Compound With Long List", "nbt", 3u8, VT_NBT, VT_STRING, VT_LIST, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(237u16, "integrateddynamics:nbt.compound_subset", "isSubset", "NBT{}.⊆", "NBT Compound Subset", "nbt", 2u8, VT_NBT, VT_NBT, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(238u16, "integrateddynamics:nbt.compound_union", "union", "NBT{}.∪", "NBT Compound Union", "nbt", 2u8, VT_NBT, VT_NBT, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(239u16, "integrateddynamics:nbt.compound_intersection", "intersection", "NBT{}.∩", "NBT Compound Intersection", "nbt", 2u8, VT_NBT, VT_NBT, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(240u16, "integrateddynamics:nbt.compound_minus", "minus", "NBT{}.∖", "NBT Compound Minus", "nbt", 2u8, VT_NBT, VT_NBT, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(241u16, "integrateddynamics:nbt.as_boolean", "asBoolean", "NBT.as_boolean", "NBT Boolean As Boolean", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(242u16, "integrateddynamics:nbt.as_byte", "asByte", "NBT.as_byte", "NBT Byte As Integer", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(243u16, "integrateddynamics:nbt.as_short", "asShort", "NBT.as_short", "NBT Short as Integer", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(244u16, "integrateddynamics:nbt.as_int", "asInt", "NBT.as_int", "NBT Integer As Integer", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(245u16, "integrateddynamics:nbt.as_long", "asLong", "NBT.as_long", "NBT Long As Long", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_LONG, ""))
+    v.push(om_mk(246u16, "integrateddynamics:nbt.as_double", "asDouble", "NBT.as_double", "NBT Double As Double", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_DOUBLE, ""))
+    v.push(om_mk(247u16, "integrateddynamics:nbt.as_float", "asFloat", "NBT.as_float", "NBT Float As Double", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_DOUBLE, ""))
+    v.push(om_mk(248u16, "integrateddynamics:nbt.as_string", "asString", "NBT.as_string", "NBT String As String", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(249u16, "integrateddynamics:nbt.as_tag_list", "asTagList", "NBT.as_tag_list", "NBT List As NBT List", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(250u16, "integrateddynamics:nbt.as_byte_list", "asByteList", "NBT.as_byte_list", "NBT Byte Array As Byte List", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(251u16, "integrateddynamics:nbt.as_int_list", "asIntList", "NBT.as_int_list", "NBT Integer Array As Integer List", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(252u16, "integrateddynamics:nbt.as_long_list", "asLongList", "NBT.as_long_list", "NBT Long Array As Long List", "nbt", 1u8, VT_NBT, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(253u16, "integrateddynamics:nbt.from_boolean", "asNbt", "NBT.from_boolean", "NBT Byte From Boolean", "nbt", 1u8, VT_BOOLEAN, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(254u16, "integrateddynamics:nbt.from_short", "from_short", "NBT.from_short", "NBT Short From Integer", "nbt", 1u8, VT_INTEGER, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(255u16, "integrateddynamics:nbt.from_byte", "from_byte", "NBT.from_byte", "NBT Byte From Integer", "nbt", 1u8, VT_INTEGER, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(256u16, "integrateddynamics:nbt.from_int", "asNbt", "NBT.from_int", "NBT Integer From Integer", "nbt", 1u8, VT_INTEGER, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(257u16, "integrateddynamics:nbt.from_long", "asNbt", "NBT.from_long", "NBT Long From Long", "nbt", 1u8, VT_LONG, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(258u16, "integrateddynamics:nbt.from_double", "asNbt", "NBT.from_double", "NBT Double From Double", "nbt", 1u8, VT_DOUBLE, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(259u16, "integrateddynamics:nbt.from_float", "from_float", "NBT.from_float", "NBT Float From Double", "nbt", 1u8, VT_DOUBLE, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(260u16, "integrateddynamics:nbt.from_string", "asNbt", "NBT.from_string", "NBT String From String", "nbt", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(261u16, "integrateddynamics:nbt.from_tag_list", "from_tag_list", "NBT.from_tag_list", "NBT List From Tag List", "nbt", 1u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(262u16, "integrateddynamics:nbt.from_byte_list", "from_byte_list", "NBT.from_byte_list", "NBT Byte Array From Byte List", "nbt", 1u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(263u16, "integrateddynamics:nbt.from_int_list", "from_int_list", "NBT.from_int_list", "NBT Integer Array From Integer List", "nbt", 1u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(264u16, "integrateddynamics:nbt.from_long_list", "from_long_list", "NBT.from_long_list", "NBT Long Array From Long List", "nbt", 1u8, VT_LIST, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(265u16, "integrateddynamics:nbt.path_match_first", "nbtPathMatchFirst", "NBT.path_match_first", "NBT Path Match First", "nbt", 2u8, VT_STRING, VT_NBT, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(266u16, "integrateddynamics:nbt.path_match_all", "nbtPathMatchAll", "NBT.path_match_all", "NBT Path Match All", "nbt", 2u8, VT_STRING, VT_NBT, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(267u16, "integrateddynamics:nbt.path_test", "nbtPathTest", "NBT.path_test", "NBT Path Test", "nbt", 2u8, VT_STRING, VT_NBT, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(268u16, "integrateddynamics:ingredients.items", "items", "Ingr.items", "Ingredient items", "ingredients", 1u8, VT_INGREDIENTS, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(269u16, "integrateddynamics:ingredients.fluids", "fluids", "Ingr.fluids", "Ingredient fluids", "ingredients", 1u8, VT_INGREDIENTS, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(270u16, "integrateddynamics:ingredients.energies", "energies", "Ingr.energies", "Ingredient energy elements", "ingredients", 1u8, VT_INGREDIENTS, VT_ANY, VT_ANY, VT_ANY, VT_LIST, ""))
+    v.push(om_mk(271u16, "integrateddynamics:ingredients.with_item", "withItem", "Ingr.with_item", "Ingredients With Item", "ingredients", 3u8, VT_INGREDIENTS, VT_INTEGER, VT_ITEM, VT_ANY, VT_INGREDIENTS, ""))
+    v.push(om_mk(272u16, "integrateddynamics:ingredients.with_fluid", "withFluid", "Ingr.with_fluid", "Ingredients With Fluid", "ingredients", 3u8, VT_INGREDIENTS, VT_INTEGER, VT_FLUID, VT_ANY, VT_INGREDIENTS, ""))
+    v.push(om_mk(273u16, "integrateddynamics:ingredients.with_energy", "withEnergy", "Ingr.with_energy", "Ingredients With Energy", "ingredients", 3u8, VT_INGREDIENTS, VT_INTEGER, VT_LONG, VT_ANY, VT_INGREDIENTS, ""))
+    v.push(om_mk(274u16, "integrateddynamics:ingredients.with_items", "withItems", "Ingr.with_items", "Ingredients With Items", "ingredients", 2u8, VT_INGREDIENTS, VT_LIST, VT_ANY, VT_ANY, VT_INGREDIENTS, ""))
+    v.push(om_mk(275u16, "integrateddynamics:ingredients.with_fluids", "withFluids", "Ingr.with_fluids", "Ingredients With Fluids", "ingredients", 2u8, VT_INGREDIENTS, VT_LIST, VT_ANY, VT_ANY, VT_INGREDIENTS, ""))
+    v.push(om_mk(276u16, "integrateddynamics:ingredients.with_energies", "withEnergies", "Ingr.with_energies", "Ingredients With Energy Elements", "ingredients", 2u8, VT_INGREDIENTS, VT_LIST, VT_ANY, VT_ANY, VT_INGREDIENTS, ""))
+    v.push(om_mk(277u16, "integrateddynamics:recipe.input", "input", "recipe_in", "Recipe Input Ingredients", "recipe", 1u8, VT_RECIPE, VT_ANY, VT_ANY, VT_ANY, VT_INGREDIENTS, ""))
+    v.push(om_mk(278u16, "integrateddynamics:recipe.output", "output", "recipe_out", "Recipe Output Ingredients", "recipe", 1u8, VT_RECIPE, VT_ANY, VT_ANY, VT_ANY, VT_INGREDIENTS, ""))
+    v.push(om_mk(279u16, "integrateddynamics:recipe.with_input", "withInput", "Recipe.with_in", "Recipe With Input Ingredients", "recipe", 2u8, VT_RECIPE, VT_INGREDIENTS, VT_ANY, VT_ANY, VT_RECIPE, ""))
+    v.push(om_mk(280u16, "integrateddynamics:recipe.with_output", "withOutput", "Recipe.with_out", "Recipe With Output Ingredients", "recipe", 2u8, VT_RECIPE, VT_INGREDIENTS, VT_ANY, VT_ANY, VT_RECIPE, ""))
+    v.push(om_mk(281u16, "integrateddynamics:recipe.with_input_output", "withInputOutput", "Recipe.with_io", "Recipe With Input and Output Ingredients", "recipe", 2u8, VT_INGREDIENTS, VT_INGREDIENTS, VT_ANY, VT_ANY, VT_RECIPE, ""))
+    v.push(om_mk(282u16, "integrateddynamics:parse.boolean", "parseBoolean", "parse_boolean", "Parse Boolean", "parse", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_BOOLEAN, ""))
+    v.push(om_mk(283u16, "integrateddynamics:parse.double", "parseDouble", "parse_double", "Parse Double", "parse", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_DOUBLE, ""))
+    v.push(om_mk(284u16, "integrateddynamics:parse.integer", "parseInteger", "parse_integer", "Parse Integer", "parse", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_INTEGER, ""))
+    v.push(om_mk(285u16, "integrateddynamics:parse.long", "parseLong", "parse_long", "Parse Long", "parse", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_LONG, ""))
+    v.push(om_mk(286u16, "integrateddynamics:parse.nbt", "parseNbt", "parse_nbt", "Parse Nbt", "parse", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_NBT, ""))
+    v.push(om_mk(287u16, "integrateddynamics:general.choice", "choice", "?", "Choice", "general", 3u8, VT_BOOLEAN, VT_ANY, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(288u16, "integrateddynamics:general.identity", "identity", "id", "Identity", "general", 1u8, VT_ANY, VT_ANY, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(289u16, "integrateddynamics:general.constant", "constant", "K", "Constant", "general", 2u8, VT_ANY, VT_ANY, VT_ANY, VT_ANY, VT_ANY, ""))
+    v.push(om_mk(290u16, "integrateddynamics:general.encode", "encode", "encode", "Encode", "general", 1u8, VT_ANY, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(291u16, "integrateddynamics:general.encode_compressed", "encodeCompressed", "encode_compressed", "Encode Compressed", "general", 1u8, VT_ANY, VT_ANY, VT_ANY, VT_ANY, VT_STRING, ""))
+    v.push(om_mk(292u16, "integrateddynamics:general.decode", "decode", "decode", "Decode", "general", 1u8, VT_STRING, VT_ANY, VT_ANY, VT_ANY, VT_ANY, ""))
+}
+
+/// Builds the complete 293-entry operator metadata table indexed by `OP_*`.
+pub fn build_op_catalog() -> Vec<OpMeta> {
+    let v: Vec<OpMeta> = Vec.with_capacity<OpMeta>(293u64)
+    om_fill_0(mut v)
+    om_fill_1(mut v)
+    om_fill_2(mut v)
+    v
+}
+
+/// Resolves an operator by unique name, interact name, symbol, or display name.
+pub fn find_op_by_name(cat: Vec<OpMeta>, name: str) -> Option<u16> {
+    if name.is_empty() { return .None }
+    let i: u64 = 0u64
+    while i < cat.len() {
+        if cat[i].unique_name == name || cat[i].interact == name || cat[i].symbol == name || cat[i].display == name {
+            return .Some(cat[i].id)
+        }
+        i += 1u64
+    }
+    let j: u64 = 0u64
+    while j < cat.len() {
+        if cat[j].unique_name.ends_with(name) { return .Some(cat[j].id) }
+        j += 1u64
+    }
+    .None
+}

@@ -1,0 +1,93 @@
+// Unofficial Marrow port of CyclopsMC/IntegratedDynamics (MIT, 26.1.2-1.38.1, f1595f4f).
+// Not made by, endorsed by, or affiliated with CyclopsMC, rubensworks, or upstream contributors.
+Mod {
+    id: "integrateddynamics"
+    name: "Integrated Dynamics (Unofficial Marrow Port)"
+    version: "0.0.1"
+    description: "Take full and automated control of your appliances with Menril trees, squeezers, drying basins, energy batteries, logic cables, multipart readers/writers/panels/connectors, variable cards, and a typed functional evaluation engine. Unofficial Marrow port of Integrated Dynamics 26.1.2-1.38.1."
+    license: "MIT"
+    authors: ["MarrowMC"]
+    contributors: [
+        "rubensworks (aka kroeser, upstream author)",
+        "josephcsible (upstream contributor)",
+        "CyclopsMC and Integrated Dynamics contributors",
+    ]
+    icon: "assets/integrateddynamics/icon.png"
+    repo: "https://github.com/MarrowMC/integrateddynamics"
+    homepage: "https://github.com/MarrowMC/integrateddynamics"
+    issues: "https://github.com/MarrowMC/integrateddynamics/issues"
+    links: [
+        Link { key: "modmenu.source", url: "https://github.com/MarrowMC/integrateddynamics" },
+        Link { key: "upstream", url: "https://github.com/CyclopsMC/IntegratedDynamics" },
+        Link { key: "modmenu.modrinth", url: "https://modrinth.com/mod/integrated-dynamics" },
+    ]
+    has_config_screen: true
+    namespaces: ["integrateddynamics"]
+    side: .Both
+    sdk: "^0.3.8"
+    mc: ["26.4.1"]
+    caps: [.Machine, .Render, .WorldRead, .WorldWrite, .Hud, .Input, .Assets, .Net, .Gen, .Save]
+    hooks: [
+        .Init,
+        .Shutdown,
+        .ServerTick,
+        .ClientTick,
+        .Input,
+        .PlayerJoin,
+        .PlayerLeave,
+        .BlockPlace,
+        .BlockBreak,
+        .BlockInteract,
+        .BlockAttack,
+        .ChunkLoad,
+        .ChunkUnload,
+        .ChunkGen,
+        .WorldLoad,
+        .WorldSave,
+        .WorldRenderInstanced,
+        .Hud2d,
+        .ScreenLifecycle,
+        .ItemTooltip,
+        .NetC2s,
+        .NetS2c,
+        .ItemAction,
+        .ConfigReload,
+        .CommandExec,
+        .PortIo,
+        .CraftEval,
+        .BlockEvent,
+    ]
+    commands: [
+        Command {
+            name: "integrateddynamics"
+            side: .Server
+            perm_level: 0
+            executable: true
+            children: [
+                Literal { name: "config", perm_level: 0, executable: true },
+                Literal {
+                    name: "networkdiagnostics"
+                    perm_level: 2
+                    executable: true
+                    children: [
+                        Literal { name: "start", perm_level: 2, executable: true },
+                        Literal { name: "stop", perm_level: 2, executable: true },
+                        Literal { name: "summary", perm_level: 2, executable: true },
+                    ]
+                },
+                Literal { name: "test", perm_level: 2, executable: true },
+                Literal {
+                    name: "generatenetwork"
+                    perm_level: 2
+                    executable: true
+                    children: [
+                        Arg { name: "size", kind: .Int, executable: true },
+                    ]
+                },
+                Literal { name: "crash", perm_level: 4, executable: true },
+            ]
+        },
+    ]
+    deps: []
+    include_c_tags: true
+}
