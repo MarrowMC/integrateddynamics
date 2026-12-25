@@ -16,7 +16,7 @@ It is not made by, endorsed by, or affiliated with CyclopsMC, rubensworks, or Mo
 
 ## Clean-Room Implementation and Exclusions
 
-- **Code:** All `.blood` code is written clean-room for standalone Marrow (Blood `0.0.22`, Minecraft `26.4.1`). No upstream Java code, CyclopsCore, CommonCapabilities, NeoForge, Mixin, or ASM code is included.
+- **Code:** All `.blood` code is written clean-room for standalone Marrow (Blood `0.0.23`, Minecraft `26.4.1`). No upstream Java code, CyclopsCore, CommonCapabilities, NeoForge, Mixin, or ASM code is included.
 - **Excluded bundled Java libraries:** Upstream ships `LICENSE-netty.txt` (Apache-2.0) and `LICENSE-re2j.txt` (BSD-3-Clause) for shadowed Java dependencies. Neither library is included here; regex matching is implemented clean-room in `regex.blood` using a bounded linear-time Thompson NFA, and network diagnostics runs as a native in-game screen instead of an embedded HTTP server.
 - **Excluded GUI container sheets:** Upstream `assets/integrateddynamics/textures/gui/*.png` container background sheets (derived from vanilla container layouts) are excluded and rebuilt with Marrow's native Minecraft-style 9-slice beveled UI primitives. Only `gui/advancements/backgrounds/dynamics.png` and `gui/icons.png` are retained.
 - **Excluded non-runtime files:** `data/integrateddynamics/web/diagnostics.html`, `data/integrateddynamics/test_environment/`, `data/integrateddynamics/neoforge/`, `data/neoforge/`, and `resources/textures/gui/*.psd` are excluded.
