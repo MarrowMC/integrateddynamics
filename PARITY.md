@@ -2,7 +2,8 @@
 
 - **Upstream:** `CyclopsMC/IntegratedDynamics` (MIT)
 - **Pinned release:** `26.1.2-1.38.1` (commit `f1595f4f8fec636f69f975d33819aad526cefccb`)
-- **Target:** Standalone Marrow (`marrow 0.3.9`, Blood `0.0.22`), unmodified vanilla Minecraft `26.4.1`
+- **Target:** Standalone Marrow (`sdk: "^0.3.9"`, Blood `0.0.23`), unmodified vanilla Minecraft `26.4.1`
+- **Verified snapshot:** `marrow 0.3.9`
 - **Status:** `100% PARITY` (`26 done`, `0 blocked`, `1 n/a`; zero stubs, zero silent fallbacks, zero remaining `GAP-*` blockers)
 
 ## Summary Counts

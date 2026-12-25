@@ -4,7 +4,7 @@
 
 ![Integrated Dynamics on standalone Marrow](./docs/cover.webp)
 
-Take full, automated control of your base on standalone Marrow (Blood `0.0.22`, unmodified vanilla Minecraft `26.4.1`). See [`PARITY.md`](./PARITY.md) for the full 27-row parity matrix (`293/293` operators, `241/241` aspects, zero stubs, zero silent fallbacks).
+Take full, automated control of your base on standalone Marrow (Blood `0.0.23`, unmodified vanilla Minecraft `26.4.1`). See [`PARITY.md`](./PARITY.md) for the full 27-row parity matrix (`293/293` operators, `241/241` aspects, zero stubs, zero silent fallbacks).
 
 ## Features
 
