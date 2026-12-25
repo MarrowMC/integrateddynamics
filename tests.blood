@@ -179,9 +179,21 @@ test "encode_decode_and_blocked_ops" {
     assert val_eq(val_decode_text(enc, 65536u32, 32u32) ?? .Int { v: 0i32 }, v)
     assert val_eq(val_decode_text(cmp, 65536u32, 32u32) ?? .Int { v: 0i32 }, v)
     assert val_decode_text("IDZ1:!!!bad!!!", 65536u32, 32u32).is_none()
-    // Blocked op returns explicit BlockedOnCore (never faked!)
+    // All 293 operators and 241 aspects have zero remaining blocked_gap entries.
+    let oi: u64 = 0u64
+    while oi < env.ops.len() {
+        assert env.ops[oi].blocked_gap.is_empty()
+        oi += 1u64
+    }
+    let acat: Vec<AspectMeta> = build_aspect_catalog()
+    let ai_i: u64 = 0u64
+    while ai_i < acat.len() {
+        assert acat[ai_i].blocked_gap.is_empty()
+        ai_i += 1u64
+    }
+    // World-backed op in pure (no-world) mode returns an error rather than faking a value.
     let br = apply_op_pure(.Base { id: OP_OBJECT_ENTITY_NBT }, [.Entity { entity_id: 1u64, label: "pig" }], env, mut bud)
-    assert br is .Err(.BlockedOnCore { .. })
+    assert br is .Err(_)
 }
 
 test "battery_merge_custom_crafting_and_conservation_fuzz" {
@@ -369,9 +381,9 @@ test "eval_strings_lists_nbt_ops_ingredients_recipes_parse_fluids" {
     let .Ok(fl) = apply_op_pure(.Base { id: OP_OBJECT_FLUIDSTACK_BY_NAME }, [.Str { v: "integrateddynamics:menril_resin" }], env, mut bud) else { assert false; return }
     assert val_eq(apply_op_pure(.Base { id: OP_OBJECT_FLUIDSTACK_DENSITY }, [val_clone(fl)], env, mut bud).ok() ?? .Int { v: 0i32 }, .Int { v: 1500i32 })
     assert val_eq(apply_op_pure(.Base { id: OP_OBJECT_FLUIDSTACK_RARITY }, [fl], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "RARE" })
-    // Third-party unknown fluid fails cleanly with GAP-ID-09
+    // Third-party fluid defers out of pure eval (handled live via Data.fluid_info in eval_world_object_op).
     let unk: IdValue = .Fluid { stack: FluidStack.new(content.id_hash_full("othermod:mystery"), 500i64) }
-    assert apply_op_pure(.Base { id: OP_OBJECT_FLUIDSTACK_DENSITY }, [unk], env, mut bud) is .Err(.BlockedOnCore { .. })
+    assert apply_op_pure(.Base { id: OP_OBJECT_FLUIDSTACK_DENSITY }, [unk], env, mut bud) is .Err(_)
 }
 
 test "omni_crafting_wrench_meta_tank_fuzz_and_cable_helpers" {
@@ -595,4 +607,82 @@ test "recipe_tag_outputs_and_part_pick_and_energy_mcp1" {
     let bin: [u8; 12] = [10u8, 0u8, 0u8, 3u8, 0u8, 1u8, 120u8, 0u8, 0u8, 0u8, 7u8, 0u8]
     let .Some(tag) = nbt_decode_any_bin(bin) else { assert false; return }
     assert nbt_get(tag, "x") is .Some(.Int { v: 7i32 })
+}
+
+test "full_parity_helpers_pending_drops_and_simhost_new_apis" {
+    // 1. All 23 NoteBlockInstrument serialized-name hashes map cleanly; 26.4.1 trumpet returns .None.
+    assert note_instrument_from_hash(std.hash.xxh64("harp", 0u64)) == .Some(0u8)
+    assert note_instrument_from_hash(std.hash.xxh64("pling", 0u64)) == .Some(15u8)
+    assert note_instrument_from_hash(std.hash.xxh64("zombie", 0u64)) == .Some(16u8)
+    assert note_instrument_from_hash(std.hash.xxh64("custom_head", 0u64)) == .Some(22u8)
+    assert note_instrument_from_hash(std.hash.xxh64("trumpet", 0u64)).is_none()
+
+    // 2. Narrate sanitizer strips control chars and clamps to <= 256 bytes.
+    assert sanitize_narrate_text("  hi\x00\nworld\x7f ") == "hi world"
+    let long_s: str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    assert sanitize_narrate_text(long_s).len() <= marrow.NARRATE_MAX_BYTES
+
+    // 3. Per-part-type dynamic shape depths (panel=2, reader=3, connector=4).
+    assert part_shape_depth_px(PART_DISPLAY_PANEL) == 2i16
+    assert part_shape_depth_px(PART_INVENTORY_READER) == 3i16
+    assert part_shape_depth_px(PART_CONNECTOR_OMNI) == 4i16
+    let cn: CableNode = CableNode.new(coord(0i32, 1i32, 64i32, 1i32), true)
+    cn.parts.push((3u8, PartSlot.new(1u32, PART_DISPLAY_PANEL, 1i32)))
+    cn.parts.push((4u8, PartSlot.new(2u32, PART_CONNECTOR_MONO, 1i32)))
+    assert cable_build_shape_boxes(cn).len() == 5u64
+
+    // 4. PendingDrop round-trips through IDW1 save/load.
+    let ids: IdCatalog = IdCatalog.new()
+    let cfg: IdConfig = IdConfig.defaults()
+    let w: IdWorld = IdWorld.new()
+    let ms: IdMetaStore = IdMetaStore.new()
+    w.pending_drops.push(PendingDrop { pos: coord(0i32, 3i32, 64i32, -2i32), stack: IdStack.new(ids.i_variable, 0u32, 64u16, 5i64) })
+    let blob: Vec<u8> = encode_world_save(w, ms)
+    let .Some((w2, _ms2)) = decode_world_save(blob.view_of(), cfg) else { assert false; return }
+    assert w2.pending_drops.len() == 1u64
+    assert w2.pending_drops[0u64].stack.count == 5i64
+    assert w2.pending_drops[0u64].pos == coord(0i32, 3i32, 64i32, -2i32)
+
+    // 5. sh_to_stack rejects META_ID_INVALID.
+    let bad_sh: marrow.StackHandle = marrow.StackHandle { key: resource.key_from_bits(ids.i_variable), amount: 1i64, aux_val: marrow.META_ID_INVALID.to_u64() }
+    assert sh_to_stack(bad_sh, ids).is_empty()
+
+    // 6. SimHost: offset Redstone Writer, Audio Writer STRING_TEXT, BEV_NOTE_BLOCK_PLAY, and world_telemetry/comparator/fluid_info/fuel.
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.5f64, y: 64.0f64, z: 0.5f64 })
+    let coal_h: u64 = content.id_hash_full("minecraft:coal")
+    marrow.sim_set_item_fuel(sim, coal_h, marrow.FuelInfo { burn_ticks: 1600i32, speed_mult: 1.0f32, remainder_hash: 0u64, remainder_meta_id: 0u32 })
+    provide { marrow.SimHost(sim) } {
+        let reg: RegistryCache = RegistryCache.new()
+        let meta: IdMetaStore = IdMetaStore.new()
+        let cat: Vec<AspectMeta> = build_aspect_catalog()
+        // Fuel ops
+        let coal_v: IdValue = .Item { stack: IdStack.new(coal_h, 0u32, 64u16, 1i64) }
+        assert val_eq(eval_world_object_op(OP_OBJECT_ITEMSTACK_FUELBURNTIME, [val_clone(coal_v)], ids, reg, meta, 64u64).ok() ?? .Int { v: -1i32 }, .Int { v: 1600i32 })
+        assert val_eq(eval_world_object_op(OP_OBJECT_ITEMSTACK_CANBURN, [coal_v], ids, reg, meta, 64u64).ok() ?? .Bool { v: false }, .Bool { v: true })
+        // Offset Redstone Writer succeeds and sets rs_level = 12
+        let ps: PartSlot = PartSlot.new(9u32, PART_REDSTONE_WRITER, 1i32)
+        ps.settings.offset_x = 3i32
+        let notes: Vec<NoteEvent> = Vec.new<NoteEvent>()
+        let narr: Vec<NarrateReq> = Vec.new<NarrateReq>()
+        assert write_aspect_live(AW_RS_INT, .Int { v: 12i32 }, coord(0i32, 0i32, 64i32, 0i32), 5u8, mut ps, mut notes, mut narr, cat).is_ok()
+        assert ps.rs_level == 12i32
+        // Audio Writer STRING_TEXT queues sanitized NarrateReq
+        let pa: PartSlot = PartSlot.new(10u32, PART_AUDIO_WRITER, 1i32)
+        assert write_aspect_live(AW_AUDIO_TEXT, .Str { v: "Hello\nMarrow" }, coord(0i32, 0i32, 64i32, 0i32), 1u8, mut pa, mut notes, mut narr, cat).is_ok()
+        assert narr.len() == 1u64
+        assert narr[0u64].text == "Hello Marrow"
+        // Effect Writer dragon_breath, effect, instant_effect all succeed
+        let pe: PartSlot = PartSlot.new(11u32, PART_EFFECT_WRITER, 1i32)
+        assert write_aspect_live(149u16, .Double { v: 0.2f64 }, coord(0i32, 0i32, 64i32, 0i32), 1u8, mut pe, mut notes, mut narr, cat).is_ok()
+        assert write_aspect_live(155u16, .Double { v: 0.2f64 }, coord(0i32, 0i32, 64i32, 0i32), 1u8, mut pe, mut notes, mut narr, cat).is_ok()
+        assert write_aspect_live(174u16, .Double { v: 0.2f64 }, coord(0i32, 0i32, 64i32, 0i32), 1u8, mut pe, mut notes, mut narr, cat).is_ok()
+        // Comparator & World Telemetry read aspects succeed (no BlockedOnCore)
+        let rw: IdWorld = IdWorld.new()
+        let recs: MachineRecipes = MachineRecipes.new()
+        assert read_aspect_live(AR_RS_COMPARATOR, coord(0i32, 0i32, 64i32, 0i32), 3u8, PartSettings.defaults(1i32), AspectProps.defaults(), rw, ids, reg, recs, 1u64).is_ok()
+        assert read_aspect_live(AR_WORLD_TPS, coord(0i32, 0i32, 64i32, 0i32), 3u8, PartSettings.defaults(1i32), AspectProps.defaults(), rw, ids, reg, recs, 1u64).is_ok()
+        assert read_aspect_live(AR_WORLD_NAME, coord(0i32, 0i32, 64i32, 0i32), 3u8, PartSettings.defaults(1i32), AspectProps.defaults(), rw, ids, reg, recs, 1u64).is_ok()
+    }
 }

@@ -723,7 +723,7 @@ pub fn render_id_screen(
         if w.find_cable(ss.pos) is .Some(ci) {
             if w.cables[ci].find_part(ss.face) is .Some(pi) {
                 let pk: u8 = w.cables[ci].parts[pi].1.kind
-                g_txt("id.pr.t", g_trunc(part_display_name(pk), 20u64), gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
+                g_txt("id.pr.t", g_trunc(part_display_name(pk), 26u64), gx + 8.0f32, gy + 6.0f32, 0x4040_40FFu32, false)
                 if g_btn("id.pr.set", "S", marrow.rect(gx + pw - 36.0f32, gy + 4.0f32, 14.0f32, 13.0f32), true) {
                     ss.return_kind = ss.kind; ss.kind = .PartSettings
                 }
