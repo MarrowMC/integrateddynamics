@@ -7,6 +7,8 @@ All notable changes to this unofficial Marrow port of Integrated Dynamics are re
 ### Highlights
 
 - Menril Saplings can be planted on grass, podzol, mud, moss and farmland, like vanilla saplings.
+- Fluids are counted correctly when they move between this mod and other mods. Before, amounts could be off by a factor of 81. ([#7](https://github.com/MarrowMC/integrateddynamics/pull/7))
+- Energy readers and writers respect locked and one-way ports of other mods. ([#7](https://github.com/MarrowMC/integrateddynamics/pull/7))
 
 **Full Changelog**: https://github.com/MarrowMC/integrateddynamics/compare/v0.0.1...v0.0.2
 
