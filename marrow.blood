@@ -3,7 +3,7 @@
 Mod {
     id: "integrateddynamics"
     name: "Integrated Dynamics (Unofficial Marrow Port)"
-    version: "0.0.1"
+    version: "0.0.2"
     description: "Take full and automated control of your appliances with Menril trees, squeezers, drying basins, energy batteries, logic cables, multipart readers/writers/panels/connectors, variable cards, and a typed functional evaluation engine. Unofficial Marrow port of Integrated Dynamics 26.1.2-1.38.1."
     license: "MIT"
     authors: ["MarrowMC"]
