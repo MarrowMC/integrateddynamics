@@ -2,6 +2,14 @@
 
 All notable changes to this unofficial Marrow port of Integrated Dynamics are recorded here.
 
+## 2026-12-28 v0.0.2
+
+### Highlights
+
+- Menril Saplings can be planted on grass, podzol, mud, moss and farmland, like vanilla saplings.
+
+**Full Changelog**: https://github.com/MarrowMC/integrateddynamics/compare/v0.0.1...v0.0.2
+
 ## 2026-12-26 v0.0.1
 
 ### Highlights

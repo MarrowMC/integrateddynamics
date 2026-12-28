@@ -469,7 +469,7 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
     let sap_ex: content.BlockExtras = content.block_extras_default()
     sap_ex.flags = content.MBLX_RANDOM_TICKS | content.MBLX_BONEMEALABLE | content.MBLX_PROPAGATES_SKYLIGHT
     sap_ex.support_rule = content.SUPPORT_TAG_BELOW
-    sap_ex.support_tag = "minecraft:dirt"
+    sap_ex.support_tag = "minecraft:supports_vegetation"
     sap_ex.push_reaction = content.PUSH_POPPED
     let _ = pack.set_block_extras(ID_NS, "menril_sapling", sap_ex)
     let sap_box: [content.QuarterBox; 1] = [content.QuarterBox.from_pixels(2i16, 0i16, 2i16, 14i16, 12i16, 14i16)]
