@@ -2929,7 +2929,10 @@ pub fn on_command_exec() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrit
 /// Extended hook `.PortIo`: synchronous item, fluid, and energy `PortBus` handler.
 pub fn on_port_io() needs { marrow.Core, marrow.WorldWrite, marrow.Save } {
     let .Some(req) = marrow.WorldWrite.port_io_request() else { return }
-    let .Some(lease) = hk_claim() else { return }
+    let .Some(lease) = hk_claim() else {
+        let _ = marrow.WorldWrite.port_io_reply(0i64, [])
+        return
+    }
     defer marrow.state_release<std.Box<IdLiveState>>(move lease)
     let sl: [IdLiveState] = std.Box.view_of_mut<IdLiveState>(mut lease.value)
     if hk_do_port_io(mut sl[0u64], req) {

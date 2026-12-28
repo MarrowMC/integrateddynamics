@@ -686,3 +686,262 @@ test "full_parity_helpers_pending_drops_and_simhost_new_apis" {
         assert read_aspect_live(AR_WORLD_NAME, coord(0i32, 0i32, 64i32, 0i32), 3u8, PartSettings.defaults(1i32), AspectProps.defaults(), rw, ids, reg, recs, 1u64).is_ok()
     }
 }
+
+priv fn mk_fluid_pio_req(op: u8, pos: BlockCoord, fluid_hash: u64, amount: i64, simulate: bool) -> marrow.PortIoRequest {
+    let r: marrow.PortIoRequest = marrow.port_io_request_empty()
+    r.op = op
+    r.dim = pos.dim
+    r.x = pos.x
+    r.y = pos.y
+    r.z = pos.z
+    r.domain = marrow.PORT_DOMAIN_FLUID
+    r.resource_hash = fluid_hash
+    r.amount = amount
+    r.simulate = simulate
+    r.slot_start = if op == marrow.PORT_IO_OP_QUERY { 0u32 } else { marrow.PORT_IO_SLOT_ANY }
+    r
+}
+
+test "portbus_fluid_units_conservation_and_overflow" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let ids: IdCatalog = IdCatalog.new()
+    let cfg: IdConfig = IdConfig.defaults()
+    let resin: u64 = ids.f_menril_resin
+    let w: IdWorld = IdWorld.new()
+    let p_sq: BlockCoord = coord(0i32, 0i32, 64i32, 0i32)
+    let p_db: BlockCoord = coord(0i32, 1i32, 64i32, 0i32)
+    let p_msq: BlockCoord = coord(0i32, 2i32, 64i32, 0i32)
+    let p_mdb: BlockCoord = coord(0i32, 3i32, 64i32, 0i32)
+    let p_big: BlockCoord = coord(0i32, 4i32, 64i32, 0i32)
+    let mdb: MachineNode = MachineNode.new(p_mdb, .MechDryingBasin, 2u8, cfg)
+    mdb.tank_in = FluidStack.new(resin, 500i64)
+    mdb.tank_out = FluidStack.new(resin, 250i64)
+    let big: MachineNode = MachineNode.new(p_big, .DryingBasin, 2u8, cfg)
+    big.tank_in_cap = resource.I64_MAX
+    big.tank_in = FluidStack.new(resin, resource.I64_MAX)
+    w.machines.push(MachineNode.new(p_sq, .Squeezer, 2u8, cfg))
+    w.machines.push(MachineNode.new(p_db, .DryingBasin, 2u8, cfg))
+    w.machines.push(MachineNode.new(p_msq, .MechSqueezer, 2u8, cfg))
+    w.machines.push(move mdb)
+    w.machines.push(move big)
+
+    // External fluid ports for query_fluids_at and push_fluid_to.
+    let k_q1: marrow.PortEndpointKey = marrow.port_endpoint_key(0i32, 10i32, 64i32, 0i32, 4u8, marrow.PORT_DOMAIN_FLUID)
+    let k_q2: marrow.PortEndpointKey = marrow.port_endpoint_key(0i32, 11i32, 64i32, 0i32, 4u8, marrow.PORT_DOMAIN_FLUID)
+    let k_tiny: marrow.PortEndpointKey = marrow.port_endpoint_key(0i32, 12i32, 64i32, 0i32, 4u8, marrow.PORT_DOMAIN_FLUID)
+    let k_frac: marrow.PortEndpointKey = marrow.port_endpoint_key(0i32, 13i32, 64i32, 0i32, 4u8, marrow.PORT_DOMAIN_FLUID)
+    let k_unsided: marrow.PortEndpointKey = marrow.port_endpoint_key(0i32, 14i32, 64i32, 0i32, mesh.FACE_NONE, marrow.PORT_DOMAIN_FLUID)
+    assert marrow.sim_port_register_full(sim, k_q1, 2u16, marrow.PORT_ACCESS_BOTH, resin, 0u32, 81_050i64, 810_010i64, 0u32)
+    assert marrow.sim_port_register_full(sim, k_q2, 2u16, marrow.PORT_ACCESS_BOTH, resin, 0u32, 80i64, 81_000i64, 0u32)
+    assert marrow.sim_port_register_full(sim, k_tiny, 2u16, marrow.PORT_ACCESS_BOTH, 0u64, 0u32, 0i64, 50i64, 0u32)
+    assert marrow.sim_port_register_full(sim, k_frac, 2u16, marrow.PORT_ACCESS_BOTH, 0u64, 0u32, 0i64, 200i64, 0u32)
+    assert marrow.sim_port_register_full(sim, k_unsided, 2u16, marrow.PORT_ACCESS_BOTH, 0u64, 0u32, 0i64, 81_000i64, 0u32)
+
+    provide { marrow.SimHost(sim) } {
+        // 1. Registered fluid capacities are in canonical units (81/mB).
+        let eps: Vec<IdPortEp> = Vec.new<IdPortEp>()
+        pb_register_machine(mut eps, p_sq, .Squeezer)
+        pb_register_machine(mut eps, p_db, .DryingBasin)
+        pb_register_machine(mut eps, p_msq, .MechSqueezer)
+        pb_register_machine(mut eps, p_mdb, .MechDryingBasin)
+        let .Some(v_sq) = marrow.sim_port_get(sim, marrow.port_endpoint_key(0i32, 0i32, 64i32, 0i32, mesh.FACE_NONE, marrow.PORT_DOMAIN_FLUID)) else { assert false; return }
+        let .Some(v_db) = marrow.sim_port_get(sim, marrow.port_endpoint_key(0i32, 1i32, 64i32, 0i32, mesh.FACE_NONE, marrow.PORT_DOMAIN_FLUID)) else { assert false; return }
+        let .Some(v_msq) = marrow.sim_port_get(sim, marrow.port_endpoint_key(0i32, 2i32, 64i32, 0i32, mesh.FACE_NONE, marrow.PORT_DOMAIN_FLUID)) else { assert false; return }
+        let .Some(v_mdb) = marrow.sim_port_get(sim, marrow.port_endpoint_key(0i32, 3i32, 64i32, 0i32, mesh.FACE_NONE, marrow.PORT_DOMAIN_FLUID)) else { assert false; return }
+        assert v_sq.capacity == 810_000i64
+        assert v_db.capacity == 81_000i64
+        assert v_msq.capacity == 8_100_000i64
+        assert v_mdb.capacity == 16_200_000i64
+
+        // 2. Incoming INSERT conserves < 81 droplet remainders and handles I64_MAX safely.
+        let r_neg: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_INSERT, p_db, resin, -81i64, false)
+        marrow.sim_set_port_io_request(sim, .Some(r_neg))
+        assert !pb_handle_request(r_neg, mut w, ids, cfg)
+        let .Some(rep_neg) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_neg.amount_or_total == 0i64
+
+        let r_sub: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_INSERT, p_db, resin, 80i64, false)
+        marrow.sim_set_port_io_request(sim, .Some(r_sub))
+        assert !pb_handle_request(r_sub, mut w, ids, cfg)
+        let .Some(rep_sub) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_sub.amount_or_total == 0i64
+        assert w.machines[1u64].tank_in.is_empty()
+
+        let r_sim: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_INSERT, p_db, resin, 200i64, true)
+        marrow.sim_set_port_io_request(sim, .Some(r_sim))
+        assert !pb_handle_request(r_sim, mut w, ids, cfg)
+        let .Some(rep_sim) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_sim.amount_or_total == 162i64
+        assert w.machines[1u64].tank_in.is_empty()
+
+        let r_ins: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_INSERT, p_db, resin, 200i64, false)
+        marrow.sim_set_port_io_request(sim, .Some(r_ins))
+        assert pb_handle_request(r_ins, mut w, ids, cfg)
+        let .Some(rep_ins) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_ins.amount_or_total == 162i64
+        assert w.machines[1u64].tank_in.amount == 2i64
+
+        let r_max: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_INSERT, p_db, resin, resource.I64_MAX, false)
+        marrow.sim_set_port_io_request(sim, .Some(r_max))
+        assert pb_handle_request(r_max, mut w, ids, cfg)
+        let .Some(rep_max) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_max.amount_or_total == 998i64 * 81i64
+        assert w.machines[1u64].tank_in.amount == 1_000i64
+
+        // 3. QUERY converts tank amounts and capacities to canonical units and saturates on overflow.
+        let r_qdb: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_QUERY, p_db, 0u64, 16i64, true)
+        marrow.sim_set_port_io_request(sim, .Some(r_qdb))
+        assert !pb_handle_request(r_qdb, mut w, ids, cfg)
+        let .Some(rep_qdb) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_qdb.amount_or_total == 1i64 && rep_qdb.slots.len() == 1u64
+        assert rep_qdb.slots[0u64].amount == 81_000i64 && rep_qdb.slots[0u64].capacity == 81_000i64
+
+        let r_qmdb: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_QUERY, p_mdb, 0u64, 16i64, true)
+        marrow.sim_set_port_io_request(sim, .Some(r_qmdb))
+        assert !pb_handle_request(r_qmdb, mut w, ids, cfg)
+        let .Some(rep_qmdb) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_qmdb.amount_or_total == 2i64 && rep_qmdb.slots.len() == 2u64
+        assert rep_qmdb.slots[0u64].amount == 40_500i64 && rep_qmdb.slots[0u64].capacity == 8_100_000i64
+        assert rep_qmdb.slots[1u64].amount == 20_250i64 && rep_qmdb.slots[1u64].capacity == 8_100_000i64
+
+        let r_qbig: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_QUERY, p_big, 0u64, 16i64, true)
+        marrow.sim_set_port_io_request(sim, .Some(r_qbig))
+        assert !pb_handle_request(r_qbig, mut w, ids, cfg)
+        let .Some(rep_qbig) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_qbig.slots[0u64].amount == resource.I64_MAX && rep_qbig.slots[0u64].capacity == resource.I64_MAX
+
+        // 4. Incoming EXTRACT conserves < 81 droplet remainders and handles I64_MAX safely.
+        let r_esub: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_EXTRACT, p_db, resin, 80i64, false)
+        marrow.sim_set_port_io_request(sim, .Some(r_esub))
+        assert !pb_handle_request(r_esub, mut w, ids, cfg)
+        let .Some(rep_esub) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_esub.amount_or_total == 0i64
+        assert w.machines[1u64].tank_in.amount == 1_000i64
+
+        let r_esim: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_EXTRACT, p_db, resin, 200i64, true)
+        marrow.sim_set_port_io_request(sim, .Some(r_esim))
+        assert !pb_handle_request(r_esim, mut w, ids, cfg)
+        let .Some(rep_esim) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_esim.amount_or_total == 162i64
+        assert w.machines[1u64].tank_in.amount == 1_000i64
+
+        let r_ext: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_EXTRACT, p_db, resin, 200i64, false)
+        marrow.sim_set_port_io_request(sim, .Some(r_ext))
+        assert pb_handle_request(r_ext, mut w, ids, cfg)
+        let .Some(rep_ext) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_ext.amount_or_total == 162i64
+        assert w.machines[1u64].tank_in.amount == 998i64
+
+        let r_emax: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_EXTRACT, p_db, resin, resource.I64_MAX, false)
+        marrow.sim_set_port_io_request(sim, .Some(r_emax))
+        assert pb_handle_request(r_emax, mut w, ids, cfg)
+        let .Some(rep_emax) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_emax.amount_or_total == 998i64 * 81i64
+        assert w.machines[1u64].tank_in.is_empty()
+
+        let r_emdb: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_EXTRACT, p_mdb, resin, 8_140i64, false)
+        marrow.sim_set_port_io_request(sim, .Some(r_emdb))
+        assert pb_handle_request(r_emdb, mut w, ids, cfg)
+        let .Some(rep_emdb) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_emdb.amount_or_total == 8_100i64
+        assert w.machines[3u64].tank_out.amount == 150i64
+        assert w.machines[3u64].tank_in.amount == 500i64
+
+        // 5. query_fluids_at converts canonical units back to whole mB.
+        let (ok1, t1): (bool, Vec<(FluidStack, i64)>) = query_fluids_at(w, coord(0i32, 10i32, 64i32, 0i32), 4u8)
+        assert ok1 && t1.len() == 1u64 && t1[0u64].0.fluid_hash == resin && t1[0u64].0.amount == 1_000i64 && t1[0u64].1 == 10_000i64
+        let (ok2, t2): (bool, Vec<(FluidStack, i64)>) = query_fluids_at(w, coord(0i32, 11i32, 64i32, 0i32), 4u8)
+        assert ok2 && t2.len() == 1u64 && t2[0u64].0.is_empty() && t2[0u64].1 == 1_000i64
+
+        // 6. push_fluid_to simulates first and commits only whole mB (never stranding < 81 droplets).
+        assert push_fluid_to(mut w, coord(0i32, 12i32, 64i32, 0i32), 4u8, resin, 10i64) == 0i64
+        let .Some(v_tiny) = marrow.sim_port_get(sim, k_tiny) else { assert false; return }
+        assert v_tiny.amount == 0i64
+
+        assert push_fluid_to(mut w, coord(0i32, 13i32, 64i32, 0i32), 4u8, resin, 10i64) == 2i64
+        let .Some(v_frac) = marrow.sim_port_get(sim, k_frac) else { assert false; return }
+        assert v_frac.amount == 162i64
+
+        assert push_fluid_to(mut w, coord(0i32, 14i32, 64i32, 0i32), 4u8, resin, 500i64) == 500i64
+        let .Some(v_u1) = marrow.sim_port_get(sim, k_unsided) else { assert false; return }
+        assert v_u1.amount == 40_500i64
+
+        assert push_fluid_to(mut w, coord(0i32, 14i32, 64i32, 0i32), 4u8, resin, resource.I64_MAX) == 500i64
+        let .Some(v_u2) = marrow.sim_port_get(sim, k_unsided) else { assert false; return }
+        assert v_u2.amount == 81_000i64
+    }
+}
+
+priv fn energy_q_eq(got: (bool, i64, i64, bool, bool), app: bool, en: i64, cap: i64, ce: bool, ci: bool) -> bool {
+    got.0 == app && got.1 == en && got.2 == cap && got.3 == ce && got.4 == ci
+}
+
+test "portbus_query_energy_access_flags_and_dynamic" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let ids: IdCatalog = IdCatalog.new()
+    let fe: u64 = ids.res_energy
+    assert fe == marrow.channel_hash("marrow:energy")
+
+    assert marrow.sim_port_register_full(sim, marrow.port_endpoint_key(0i32, 20i32, 64i32, 0i32, 4u8, marrow.PORT_DOMAIN_ENERGY), 2u16, marrow.PORT_ACCESS_NONE, fe, 0u32, 100i64, 1_000i64, 0u32)
+    assert marrow.sim_port_register_full(sim, marrow.port_endpoint_key(0i32, 21i32, 64i32, 0i32, 4u8, marrow.PORT_DOMAIN_ENERGY), 2u16, marrow.PORT_ACCESS_INSERT, fe, 0u32, 200i64, 1_000i64, 0u32)
+    assert marrow.sim_port_register_full(sim, marrow.port_endpoint_key(0i32, 22i32, 64i32, 0i32, 4u8, marrow.PORT_DOMAIN_ENERGY), 2u16, marrow.PORT_ACCESS_EXTRACT, fe, 0u32, 300i64, 1_000i64, 0u32)
+    assert marrow.sim_port_register_full(sim, marrow.port_endpoint_key(0i32, 23i32, 64i32, 0i32, 4u8, marrow.PORT_DOMAIN_ENERGY), 2u16, marrow.PORT_ACCESS_BOTH, fe, 0u32, 400i64, 1_000i64, 0u32)
+    assert marrow.sim_port_register_full(sim, marrow.port_endpoint_key(0i32, 24i32, 64i32, 0i32, 4u8, marrow.PORT_DOMAIN_ENERGY), 2u16, marrow.PORT_ACCESS_BOTH, fe, 0u32, 500i64, 1_000i64, marrow.PORT_FLAG_LOCKED)
+    assert marrow.sim_port_register_full(sim, marrow.port_endpoint_key(0i32, 25i32, 64i32, 0i32, mesh.FACE_NONE, marrow.PORT_DOMAIN_ENERGY), 2u16, marrow.PORT_ACCESS_EXTRACT, fe, 0u32, 600i64, 1_000i64, 0u32)
+    assert marrow.sim_port_register_full(sim, marrow.port_endpoint_key(0i32, 26i32, 64i32, 0i32, mesh.FACE_NONE, marrow.PORT_DOMAIN_ENERGY), 2u16, marrow.PORT_ACCESS_EXTRACT, 0u64, 0u32, 0i64, 10_000i64, marrow.PORT_FLAG_DYNAMIC)
+    marrow.sim_set_dynamic_port_slots(sim, 0i32, 26i32, 64i32, 0i32, mesh.FACE_NONE, marrow.PORT_DOMAIN_ENERGY, [
+        marrow.PortSlotView { resource_hash: fe, amount: 7_500i64, capacity: 20_000i64, meta_id: 0u32, flags: marrow.PORT_FLAG_DYNAMIC },
+    ])
+    assert marrow.sim_port_register_full(sim, marrow.port_endpoint_key(0i32, 27i32, 64i32, 0i32, mesh.FACE_NONE, marrow.PORT_DOMAIN_ENERGY), 2u16, marrow.PORT_ACCESS_BOTH, 0u64, 0u32, 0i64, 10_000i64, marrow.PORT_FLAG_DYNAMIC)
+    marrow.sim_set_dynamic_port_slots(sim, 0i32, 27i32, 64i32, 0i32, mesh.FACE_NONE, marrow.PORT_DOMAIN_ENERGY, [
+        marrow.PortSlotView { resource_hash: fe, amount: 7_500i64, capacity: 20_000i64, meta_id: 0u32, flags: marrow.PORT_FLAG_DYNAMIC | marrow.PORT_FLAG_LOCKED },
+    ])
+    assert marrow.sim_port_register_full(sim, marrow.port_endpoint_key(0i32, 28i32, 64i32, 0i32, mesh.FACE_NONE, marrow.PORT_DOMAIN_ENERGY), 2u16, marrow.PORT_ACCESS_BOTH, 0u64, 0u32, 0i64, 10_000i64, marrow.PORT_FLAG_DYNAMIC)
+
+    let w: IdWorld = IdWorld.new()
+    provide { marrow.SimHost(sim) } {
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 20i32, 64i32, 0i32), 4u8), true, 100i64, 1_000i64, false, false)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 21i32, 64i32, 0i32), 4u8), true, 200i64, 1_000i64, false, true)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 21i32, 64i32, 0i32), 5u8), false, 0i64, 0i64, false, false)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 22i32, 64i32, 0i32), 4u8), true, 300i64, 1_000i64, true, false)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 23i32, 64i32, 0i32), 4u8), true, 400i64, 1_000i64, true, true)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 24i32, 64i32, 0i32), 4u8), true, 500i64, 1_000i64, false, false)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 25i32, 64i32, 0i32), 4u8), true, 600i64, 1_000i64, true, false)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 25i32, 64i32, 0i32), mesh.FACE_NONE), true, 600i64, 1_000i64, true, false)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 26i32, 64i32, 0i32), 4u8), true, 7_500i64, 20_000i64, true, false)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 27i32, 64i32, 0i32), 4u8), true, 7_500i64, 20_000i64, false, false)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 28i32, 64i32, 0i32), 4u8), false, 0i64, 0i64, false, false)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, std.i32.MAX, 64i32, 0i32), 5u8), false, 0i64, 0i64, false, false)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, std.i32.MIN, 64i32, 0i32), 4u8), false, 0i64, 0i64, false, false)
+        assert energy_q_eq(query_energy_at(w, coord(0i32, 25i32, 64i32, 0i32), 99u8), false, 0i64, 0i64, false, false)
+    }
+}
+
+test "portbus_on_port_io_replies_zero_when_state_busy" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let ids: IdCatalog = IdCatalog.new()
+    provide { marrow.SimHost(sim) } {
+        reset_id_state()
+        on_init()
+        let .Some(lease) = hk_claim() else { assert false; return }
+
+        let r_ins: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_INSERT, coord(0i32, 0i32, 64i32, 0i32), ids.f_menril_resin, 81_000i64, false)
+        marrow.sim_set_port_io_request(sim, .Some(r_ins))
+        on_port_io()
+        let .Some(rep_ins) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_ins.amount_or_total == 0i64 && rep_ins.slots.is_empty()
+
+        let r_q: marrow.PortIoRequest = mk_fluid_pio_req(marrow.PORT_IO_OP_QUERY, coord(0i32, 0i32, 64i32, 0i32), 0u64, 16i64, true)
+        marrow.sim_set_port_io_request(sim, .Some(r_q))
+        on_port_io()
+        let .Some(rep_q) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rep_q.amount_or_total == 0i64 && rep_q.slots.is_empty()
+
+        marrow.state_release<std.Box<IdLiveState>>(move lease)
+        on_shutdown()
+        reset_id_state()
+    }
+}
