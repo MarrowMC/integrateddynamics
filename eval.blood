@@ -775,10 +775,39 @@ priv fn nbt_from_mat_list(op: u16, items: Vec<IdValue>) -> Result<NbtTag, EvalEr
     .Ok(.LongArray { items: move out })
 }
 
+// Counts UTF-8 Unicode scalar values in `s` before `byte_end` (clamped to `s.len()`).
+priv fn utf8_char_count(s: str, byte_end: u64) -> u64 {
+    let limit: u64 = if byte_end < s.len() { byte_end } else { s.len() }
+    let count: u64 = 0u64
+    let i: u64 = 0u64
+    while i < limit {
+        if (s.byte(i) & 0xC0u8) != 0x80u8 {
+            count += 1u64
+        }
+        i += 1u64
+    }
+    count
+}
+
+// Maps a 0-based UTF-8 scalar-value index to its byte offset in `s`, or `.None` if out of bounds.
+priv fn utf8_char_to_byte(s: str, char_idx: u64) -> Option<u64> {
+    let n: u64 = s.len()
+    let seen: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        if (s.byte(i) & 0xC0u8) != 0x80u8 {
+            if seen == char_idx { return .Some(i) }
+            seen += 1u64
+        }
+        i += 1u64
+    }
+    if seen == char_idx { .Some(n) } else { .None }
+}
+
 priv fn eval_string_op(op: u16, args: Vec<IdValue>, mut bud: EvalBudget) -> Result<IdValue, EvalError> {
     if op == OP_STRING_LENGTH {
         let s: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
-        return .Ok(.Int { v: s.len().to_i32() })
+        return .Ok(.Int { v: utf8_char_count(s, s.len()).to_i32() })
     }
     if op == OP_STRING_CONCAT {
         let a: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
@@ -806,14 +835,17 @@ priv fn eval_string_op(op: u16, args: Vec<IdValue>, mut bud: EvalBudget) -> Resu
     if op == OP_STRING_INDEX_OF {
         let needle: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
         let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
-        let idx: i32 = try { hay.find(needle)?.to_i32() } catch { NotFound { .. } => -1i32 }
+        let idx: i32 = try { utf8_char_count(hay, hay.find(needle)?).to_i32() } catch { NotFound { .. } => -1i32 }
         return .Ok(.Int { v: idx })
     }
     if op == OP_STRING_INDEX_OF_REGEX {
         let pat: str = match as_str(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
         let hay: str = match as_str(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
         let .Some(re) = regex_compile(pat) else { return .Err(.ParseError { msg: "invalid regex" }) }
-        let idx: i32 = match regex_find_from(re, hay, 0u64) { .Some(m) => m.starts[0u64], .None => -1i32 }
+        let idx: i32 = match regex_find_from(re, hay, 0u64) {
+            .Some(m) => if m.starts[0u64] < 0i32 { -1i32 } else { utf8_char_count(hay, hay.floor_char_boundary(m.starts[0u64].to_u64())).to_i32() },
+            .None => -1i32,
+        }
         return .Ok(.Int { v: idx })
     }
     if op == OP_STRING_STARTS_WITH {
@@ -852,10 +884,9 @@ priv fn eval_string_op(op: u16, args: Vec<IdValue>, mut bud: EvalBudget) -> Resu
         let from: i32 = match as_i32(args[0u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
         let to: i32 = match as_i32(args[1u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
         let s: str = match as_str(args[2u64]) { .Ok(x) => x, .Err(e) => return .Err(e) }
-        let n: i32 = s.len().to_i32()
-        if from < 0i32 || to < from || to > n { return .Err(.IndexError { msg: "substring bounds" }) }
-        let a: u64 = s.floor_char_boundary(from.to_u64())
-        let b: u64 = s.floor_char_boundary(to.to_u64())
+        if from < 0i32 || to < from { return .Err(.IndexError { msg: "substring bounds" }) }
+        let .Some(a) = utf8_char_to_byte(s, from.to_u64()) else { return .Err(.IndexError { msg: "substring bounds" }) }
+        let .Some(b) = utf8_char_to_byte(s, to.to_u64()) else { return .Err(.IndexError { msg: "substring bounds" }) }
         return .Ok(.Str { v: s[a..b].clone() })
     }
     if op == OP_STRING_REGEX_GROUP {
