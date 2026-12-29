@@ -386,6 +386,52 @@ test "eval_strings_lists_nbt_ops_ingredients_recipes_parse_fluids" {
     assert apply_op_pure(.Base { id: OP_OBJECT_FLUIDSTACK_DENSITY }, [unk], env, mut bud) is .Err(_)
 }
 
+test "eval_string_ops_utf8_scalar_indices" {
+    let env: PureEnv = PureEnv.new()
+    let bud: EvalBudget = EvalBudget.from_cfg(IdConfig.defaults())
+
+    // 2-byte UTF-8 sequence (U+00E9) followed by ASCII (issue #9).
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_LENGTH }, [.Str { v: "éx" }], env, mut bud).ok() ?? .Int { v: -1i32 }, .Int { v: 2i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "x" }, .Str { v: "éx" }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 1i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "é" }, .Str { v: "éx" }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 0i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 0i32 }, .Int { v: 1i32 }, .Str { v: "éx" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "é" })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 1i32 }, .Int { v: 2i32 }, .Str { v: "éx" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "x" })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 0i32 }, .Int { v: 2i32 }, .Str { v: "éx" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "éx" })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 1i32 }, .Int { v: 1i32 }, .Str { v: "éx" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "" })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 2i32 }, .Int { v: 2i32 }, .Str { v: "éx" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "" })
+
+    // Mixed 1-byte ('a'), 2-byte ('é' U+00E9), 3-byte ('€' U+20AC, '漢' U+6F22), and 4-byte ('😀' U+1F600) scalars.
+    let mixed: str = "aé€漢😀z"
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_LENGTH }, [.Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: -1i32 }, .Int { v: 6i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "a" }, .Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 0i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "é" }, .Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 1i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "€" }, .Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 2i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "漢" }, .Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 3i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "😀" }, .Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 4i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "z" }, .Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 5i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 0i32 }, .Int { v: 1i32 }, .Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "a" })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 2i32 }, .Int { v: 4i32 }, .Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "€漢" })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 4i32 }, .Int { v: 5i32 }, .Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "😀" })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 1i32 }, .Int { v: 5i32 }, .Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "é€漢😀" })
+
+    // Regex index returns a scalar-value offset, not a byte offset.
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF_REGEX }, [.Str { v: "x" }, .Str { v: "éx" }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 1i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF_REGEX }, [.Str { v: r"\d+" }, .Str { v: "é€😀42" }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 3i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF_REGEX }, [.Str { v: "q" }, .Str { v: mixed.clone() }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: -1i32 })
+
+    // Empty strings, empty needles, misses, and out-of-bounds substring indices.
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_LENGTH }, [.Str { v: "" }], env, mut bud).ok() ?? .Int { v: -1i32 }, .Int { v: 0i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "" }, .Str { v: "éx" }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 0i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "" }, .Str { v: "" }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: 0i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_INDEX_OF }, [.Str { v: "q" }, .Str { v: "éx" }], env, mut bud).ok() ?? .Int { v: -2i32 }, .Int { v: -1i32 })
+    assert val_eq(apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 0i32 }, .Int { v: 0i32 }, .Str { v: "" }], env, mut bud).ok() ?? .Int { v: 0i32 }, .Str { v: "" })
+    assert apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: -1i32 }, .Int { v: 1i32 }, .Str { v: "éx" }], env, mut bud) is .Err(.IndexError { .. })
+    assert apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 2i32 }, .Int { v: 1i32 }, .Str { v: "éx" }], env, mut bud) is .Err(.IndexError { .. })
+    assert apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 0i32 }, .Int { v: 3i32 }, .Str { v: "éx" }], env, mut bud) is .Err(.IndexError { .. })
+    assert apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 0i32 }, .Int { v: 1i32 }, .Str { v: "" }], env, mut bud) is .Err(.IndexError { .. })
+    assert apply_op_pure(.Base { id: OP_STRING_SUBSTRING }, [.Int { v: 0i32 }, .Int { v: 7i32 }, .Str { v: mixed }], env, mut bud) is .Err(.IndexError { .. })
+}
+
 test "omni_crafting_wrench_meta_tank_fuzz_and_cable_helpers" {
     let ids: IdCatalog = IdCatalog.new()
     let reg: RegistryCache = RegistryCache.new()
