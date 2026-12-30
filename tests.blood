@@ -991,3 +991,241 @@ test "portbus_on_port_io_replies_zero_when_state_busy" {
         reset_id_state()
     }
 }
+
+priv fn mk_nested_mat_list(levels: u32) -> IdValue {
+    let v: IdValue = .Int { v: 7i32 }
+    let i: u32 = 0u32
+    while i < levels {
+        let items: Vec<IdValue> = Vec.with_capacity<IdValue>(1u64)
+        items.push(move v)
+        v = .List { v: .Mat { elem_vt: VT_ANY, items: move items } }
+        i += 1u32
+    }
+    v
+}
+
+priv fn mk_nested_flip_op(flips: u32) -> IdValue {
+    let o: OpVal = .Base { id: OP_GENERAL_IDENTITY }
+    let i: u32 = 0u32
+    while i < flips {
+        o = .Flip { inner: op_box(move o) }
+        i += 1u32
+    }
+    .Op { v: move o }
+}
+
+priv fn mk_nested_tail_list(tails: u32) -> IdValue {
+    let l: IdList = .Mat { elem_vt: VT_INTEGER, items: Vec.new<IdValue>() }
+    let i: u32 = 0u32
+    while i < tails {
+        l = .Tail { src: list_box(move l) }
+        i += 1u32
+    }
+    .List { v: move l }
+}
+
+test "config_defaults_clamps_and_persistence_issue_13" {
+    let def: IdConfig = IdConfig.defaults()
+    assert def.mono_connector_max_range == 512i32
+    assert def.value_encoding_max_depth == 512u32
+
+    // Sanitize preserves upstream defaults and clamps both ends.
+    let s_def: IdConfig = IdConfig.sanitize(def)
+    assert s_def.mono_connector_max_range == 512i32
+    assert s_def.value_encoding_max_depth == 512u32
+
+    let lo: IdConfig = def
+    lo.mono_connector_max_range = 0i32
+    lo.value_encoding_max_depth = 0u32
+    let s_lo: IdConfig = IdConfig.sanitize(lo)
+    assert s_lo.mono_connector_max_range == 1i32
+    assert s_lo.value_encoding_max_depth == 1u32
+
+    let hi: IdConfig = def
+    hi.mono_connector_max_range = 100_000i32
+    hi.value_encoding_max_depth = 100_000u32
+    let s_hi: IdConfig = IdConfig.sanitize(hi)
+    assert s_hi.mono_connector_max_range == 4096i32
+    assert s_hi.value_encoding_max_depth == 1024u32
+
+    // EvalBudget inherits the 512 default.
+    let bud: EvalBudget = EvalBudget.from_cfg(def)
+    assert bud.max_enc_depth == 512u32
+
+    // Persistence round-trip and out-of-range .bcfg clamping (no wrap/trap).
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    provide { marrow.SimHost(sim) } {
+        let custom: IdConfig = def
+        custom.mono_connector_max_range = 1024i32
+        custom.value_encoding_max_depth = 768u32
+        IdConfig.save(custom)
+        let loaded: IdConfig = IdConfig.load()
+        assert loaded.mono_connector_max_range == 1024i32
+        assert loaded.value_encoding_max_depth == 768u32
+
+        marrow.Save.cfg_set("integrateddynamics.mono_connector_max_range", "999999999999")
+        marrow.Save.cfg_set("integrateddynamics.value_encoding_max_depth", "-5")
+        let clamped: IdConfig = IdConfig.load()
+        assert clamped.mono_connector_max_range == 4096i32
+        assert clamped.value_encoding_max_depth == 1u32
+    }
+}
+
+test "mono_connector_range_512_and_nearest_peer" {
+    let cfg: IdConfig = IdConfig.defaults()
+    assert cfg.mono_connector_max_range == 512i32
+
+    // Exact default range 512 links; 513 does not.
+    let w: IdWorld = IdWorld.new()
+    let c0: CableNode = CableNode.new(coord(0i32, 0i32, 64i32, 0i32), true)
+    c0.parts.push((5u8, PartSlot.new(w.alloc_part_id(), PART_CONNECTOR_MONO, 1i32)))
+    let c1: CableNode = CableNode.new(coord(0i32, 512i32, 64i32, 0i32), true)
+    c1.parts.push((4u8, PartSlot.new(w.alloc_part_id(), PART_CONNECTOR_MONO, 1i32)))
+    w.cables.push(move c0)
+    w.cables.push(move c1)
+    w.rebuild_networks(cfg)
+    assert w.networks.len() == 1u64
+    assert w.cables[0u64].parts[0u64].1.mono_linked
+    assert w.cables[0u64].parts[0u64].1.mono_peer == coord(0i32, 512i32, 64i32, 0i32)
+
+    let w_far: IdWorld = IdWorld.new()
+    let f0: CableNode = CableNode.new(coord(0i32, 0i32, 64i32, 0i32), true)
+    f0.parts.push((5u8, PartSlot.new(w_far.alloc_part_id(), PART_CONNECTOR_MONO, 1i32)))
+    let f1: CableNode = CableNode.new(coord(0i32, 513i32, 64i32, 0i32), true)
+    f1.parts.push((4u8, PartSlot.new(w_far.alloc_part_id(), PART_CONNECTOR_MONO, 1i32)))
+    w_far.cables.push(move f0)
+    w_far.cables.push(move f1)
+    w_far.rebuild_networks(cfg)
+    assert w_far.networks.len() == 2u64
+    assert !w_far.cables[0u64].parts[0u64].1.mono_linked
+
+    // Nearest peer wins regardless of cable insertion order, and max clamp 4096 links.
+    let w_near: IdWorld = IdWorld.new()
+    let n0: CableNode = CableNode.new(coord(0i32, 0i32, 64i32, 0i32), true)
+    n0.parts.push((5u8, PartSlot.new(w_near.alloc_part_id(), PART_CONNECTOR_MONO, 1i32)))
+    let n_far: CableNode = CableNode.new(coord(0i32, 400i32, 64i32, 0i32), true)
+    n_far.parts.push((4u8, PartSlot.new(w_near.alloc_part_id(), PART_CONNECTOR_MONO, 1i32)))
+    let n_mid: CableNode = CableNode.new(coord(0i32, 200i32, 64i32, 0i32), true)
+    n_mid.parts.push((4u8, PartSlot.new(w_near.alloc_part_id(), PART_CONNECTOR_MONO, 1i32)))
+    w_near.cables.push(move n0)
+    w_near.cables.push(move n_far)
+    w_near.cables.push(move n_mid)
+    w_near.rebuild_networks(cfg)
+    assert w_near.cables[0u64].parts[0u64].1.mono_peer == coord(0i32, 200i32, 64i32, 0i32)
+    assert !w_near.cables[1u64].parts[0u64].1.mono_linked
+
+    let cfg_max: IdConfig = cfg
+    cfg_max.mono_connector_max_range = 4096i32
+    let w_max: IdWorld = IdWorld.new()
+    let m0: CableNode = CableNode.new(coord(0i32, std.i32.MAX - 4097i32, 64i32, 0i32), true)
+    m0.parts.push((5u8, PartSlot.new(w_max.alloc_part_id(), PART_CONNECTOR_MONO, 1i32)))
+    let m1: CableNode = CableNode.new(coord(0i32, std.i32.MAX - 1i32, 64i32, 0i32), true)
+    m1.parts.push((4u8, PartSlot.new(w_max.alloc_part_id(), PART_CONNECTOR_MONO, 1i32)))
+    w_max.cables.push(move m0)
+    w_max.cables.push(move m1)
+    w_max.rebuild_networks(cfg_max)
+    assert w_max.networks.len() == 1u64
+}
+
+test "value_encoding_depth_512_and_max_clamp_stack_safety" {
+    let env: PureEnv = PureEnv.new()
+    let cfg: IdConfig = IdConfig.defaults()
+    let bud: EvalBudget = EvalBudget.from_cfg(cfg)
+
+    // Each nested .List(.Mat([..])) adds 2 codec depth levels (val -> list -> val).
+    // 256 levels reaches exact depth 512; 257 reaches 514 (rejected at default 512).
+    let list_512: IdValue = mk_nested_mat_list(256u32)
+    let .Some(enc_l) = val_encode_text(list_512, false, cfg.value_encoding_max_len, cfg.value_encoding_max_depth) else { assert false; return }
+    let .Some(cmp_l) = val_encode_text(list_512, true, cfg.value_encoding_max_len, cfg.value_encoding_max_depth) else { assert false; return }
+    let .Some(dec_l) = val_decode_text(enc_l, cfg.value_encoding_max_len, cfg.value_encoding_max_depth) else { assert false; return }
+    let .Some(dec_lc) = val_decode_text(cmp_l, cfg.value_encoding_max_len, cfg.value_encoding_max_depth) else { assert false; return }
+    assert val_eq(dec_l, list_512)
+    assert val_eq(dec_lc, list_512)
+    let cl_l: IdValue = val_clone(dec_l)
+    assert val_eq(cl_l, list_512)
+    assert !val_to_compact_str(cl_l, env.ops, env.reg, env.ids).is_empty()
+
+    // Also exercise OP_GENERAL_ENCODE / OP_GENERAL_DECODE with default EvalBudget.
+    let .Ok(ev_enc) = apply_op_pure(.Base { id: OP_GENERAL_ENCODE }, [val_clone(list_512)], env, mut bud) else { assert false; return }
+    let .Ok(ev_dec) = apply_op_pure(.Base { id: OP_GENERAL_DECODE }, [move ev_enc], env, mut bud) else { assert false; return }
+    assert val_eq(ev_dec, list_512)
+
+    let list_over: IdValue = mk_nested_mat_list(257u32)
+    assert val_encode_text(list_over, false, cfg.value_encoding_max_len, 512u32).is_none()
+    let .Some(enc_over) = val_encode_text(list_over, false, cfg.value_encoding_max_len, 1024u32) else { assert false; return }
+    assert val_decode_text(enc_over, cfg.value_encoding_max_len, 512u32).is_none()
+
+    // Single-step depth nesting: .Op(.Flip^511(.Base)) reaches exact depth 512.
+    let op_512: IdValue = mk_nested_flip_op(511u32)
+    let .Some(enc_op) = val_encode_text(op_512, false, cfg.value_encoding_max_len, 512u32) else { assert false; return }
+    let .Some(dec_op) = val_decode_text(enc_op, cfg.value_encoding_max_len, 512u32) else { assert false; return }
+    let cl_op: IdValue = val_clone(dec_op)
+    if cl_op is .Op { v: ov } {
+        assert op_arity(ov, env.ops) == 1u8
+        assert !op_to_str(ov, env.ops).is_empty()
+    } else {
+        assert false
+    }
+    let op_513: IdValue = mk_nested_flip_op(512u32)
+    assert val_encode_text(op_513, false, cfg.value_encoding_max_len, 512u32).is_none()
+
+    // Single-step lazy list nesting: .List(.Tail^511(.Mat([]))) reaches exact depth 512.
+    let tail_512: IdValue = mk_nested_tail_list(511u32)
+    let .Some(enc_t) = val_encode_text(tail_512, false, cfg.value_encoding_max_len, 512u32) else { assert false; return }
+    let .Some(dec_t) = val_decode_text(enc_t, cfg.value_encoding_max_len, 512u32) else { assert false; return }
+    let cl_t: IdValue = val_clone(dec_t)
+    if cl_t is .List { v: lv } { assert !list_is_infinite(lv) } else { assert false }
+
+    // Max clamp (1024): verify encode, decode, clone, eq, and drop do not overflow the stack.
+    let list_1024: IdValue = mk_nested_mat_list(512u32)
+    let .Some(enc_l1k) = val_encode_text(list_1024, false, cfg.value_encoding_max_len, 1024u32) else { assert false; return }
+    let .Some(dec_l1k) = val_decode_text(enc_l1k, cfg.value_encoding_max_len, 1024u32) else { assert false; return }
+    assert val_eq(dec_l1k, list_1024)
+    let _cl_l1k: IdValue = val_clone(dec_l1k)
+
+    let op_1024: IdValue = mk_nested_flip_op(1023u32)
+    let .Some(enc_o1k) = val_encode_text(op_1024, false, cfg.value_encoding_max_len, 1024u32) else { assert false; return }
+    let .Some(dec_o1k) = val_decode_text(enc_o1k, cfg.value_encoding_max_len, 1024u32) else { assert false; return }
+    let _cl_o1k: IdValue = val_clone(dec_o1k)
+
+    let tail_1024: IdValue = mk_nested_tail_list(1023u32)
+    let .Some(enc_t1k) = val_encode_text(tail_1024, false, cfg.value_encoding_max_len, 1024u32) else { assert false; return }
+    let .Some(dec_t1k) = val_decode_text(enc_t1k, cfg.value_encoding_max_len, 1024u32) else { assert false; return }
+    let _cl_t1k: IdValue = val_clone(dec_t1k)
+
+    // Verify operand/element ordering through the iterative decoder across compound variants.
+    let multi: IdValue = .List { v: .Mat { elem_vt: VT_INTEGER, items: [.Int { v: 1i32 }, .Int { v: 2i32 }, .Int { v: 3i32 }] } }
+    let .Some(em) = val_encode_text(multi, false, 65536u32, 32u32) else { assert false; return }
+    assert val_eq(val_decode_text(em, 65536u32, 32u32) ?? .Int { v: 0i32 }, multi)
+
+    let curried: OpVal = .Curried {
+        inner: op_box(.Base { id: OP_GENERAL_CHOICE }),
+        args: [.Bool { v: true }, .Int { v: 10i32 }],
+    }
+    let pipe: OpVal = .Pipe {
+        f: op_box(.Base { id: OP_ARITHMETIC_INCREMENT }),
+        g: op_box(.Base { id: OP_ARITHMETIC_DECREMENT }),
+    }
+    let pipe2: OpVal = .Pipe2 {
+        f: op_box(move curried),
+        g: op_box(move pipe),
+        h: op_box(.Base { id: OP_ARITHMETIC_ADDITION }),
+    }
+    let p2_val: IdValue = .Op { v: move pipe2 }
+    let .Some(ep2) = val_encode_text(p2_val, false, 65536u32, 32u32) else { assert false; return }
+    let .Some(dp2) = val_decode_text(ep2, 65536u32, 32u32) else { assert false; return }
+    assert val_eq(dp2, p2_val)
+
+    let la: IdList = .Mat { elem_vt: VT_INTEGER, items: [.Int { v: 11i32 }] }
+    let lb: IdList = .Mat { elem_vt: VT_INTEGER, items: [.Int { v: 22i32 }] }
+    let cat_l: IdList = .Concat { a: list_box(move la), b: list_box(move lb) }
+    let app_l: IdList = .Append { src: list_box(move cat_l), val: val_box(.Int { v: 33i32 }) }
+    let map_l: IdList = .Mapped { src: list_box(move app_l), op: op_box(.Base { id: OP_GENERAL_IDENTITY }) }
+    let flt_l: IdList = .Filtered { src: list_box(move map_l), op: op_box(.Base { id: OP_GENERAL_IDENTITY }) }
+    let lv_in: IdValue = .List { v: move flt_l }
+    let .Some(elv) = val_encode_text(lv_in, false, 65536u32, 32u32) else { assert false; return }
+    let .Some(dlv) = val_decode_text(elv, 65536u32, 32u32) else { assert false; return }
+    let .Some(elv2) = val_encode_text(dlv, false, 65536u32, 32u32) else { assert false; return }
+    assert elv == elv2
+}
