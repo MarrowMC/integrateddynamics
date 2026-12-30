@@ -367,72 +367,30 @@ pub fn list_box(move l: IdList) -> Vec<IdList> {
     v
 }
 
+priv fn pop_vals_rev(mut vals: Vec<IdValue>, n: u64) -> Vec<IdValue> {
+    let rev: Vec<IdValue> = Vec.with_capacity<IdValue>(n)
+    let i: u64 = 0u64
+    while i < n {
+        let x: IdValue = try { vals.pop()? } catch { NotFound => break }
+        rev.push(move x)
+        i += 1u64
+    }
+    let out: Vec<IdValue> = Vec.with_capacity<IdValue>(rev.len())
+    while !rev.is_empty() {
+        let x: IdValue = try { rev.pop()? } catch { NotFound => break }
+        out.push(move x)
+    }
+    out
+}
+
 /// Deep-clones an `OpVal`.
 pub fn op_clone(o: OpVal) -> OpVal {
-    match o {
-        .Base { id } => .Base { id: id },
-        .Curried { inner, args } => {
-            let a: Vec<IdValue> = Vec.with_capacity<IdValue>(args.len())
-            let i: u64 = 0u64
-            while i < args.len() { a.push(val_clone(args[i])); i += 1u64 }
-            let iv: Vec<OpVal> = if inner.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(inner[0u64])) }
-            .Curried { inner: move iv, args: move a }
-        }
-        .Pipe { f, g } => .Pipe {
-            f: if f.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(f[0u64])) },
-            g: if g.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(g[0u64])) },
-        },
-        .Pipe2 { f, g, h } => .Pipe2 {
-            f: if f.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(f[0u64])) },
-            g: if g.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(g[0u64])) },
-            h: if h.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(h[0u64])) },
-        },
-        .Flip { inner } => .Flip { inner: if inner.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(inner[0u64])) } },
-        .Conj { f, g } => .Conj {
-            f: if f.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(f[0u64])) },
-            g: if g.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(g[0u64])) },
-        },
-        .Disj { f, g } => .Disj {
-            f: if f.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(f[0u64])) },
-            g: if g.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(g[0u64])) },
-        },
-        .Neg { inner } => .Neg { inner: if inner.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(inner[0u64])) } },
-        .NetVarById { net_id } => .NetVarById { net_id: net_id },
-        .RecipeHandler { pos, mode } => .RecipeHandler { pos: pos, mode: mode },
-    }
+    o.clone()
 }
 
 /// Deep-clones an `IdList`.
 pub fn list_clone(l: IdList) -> IdList {
-    match l {
-        .Mat { elem_vt, items } => {
-            let o: Vec<IdValue> = Vec.with_capacity<IdValue>(items.len())
-            let i: u64 = 0u64
-            while i < items.len() { o.push(val_clone(items[i])); i += 1u64 }
-            .Mat { elem_vt: elem_vt, items: move o }
-        }
-        .LazyBuilt { seed, op } => .LazyBuilt {
-            seed: if seed.is_empty() { Vec.new<IdValue>() } else { val_box(val_clone(seed[0u64])) },
-            op: if op.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(op[0u64])) },
-        },
-        .Mapped { src, op } => .Mapped {
-            src: if src.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(src[0u64])) },
-            op: if op.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(op[0u64])) },
-        },
-        .Filtered { src, op } => .Filtered {
-            src: if src.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(src[0u64])) },
-            op: if op.is_empty() { Vec.new<OpVal>() } else { op_box(op_clone(op[0u64])) },
-        },
-        .Tail { src } => .Tail { src: if src.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(src[0u64])) } },
-        .Concat { a, b } => .Concat {
-            a: if a.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(a[0u64])) },
-            b: if b.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(b[0u64])) },
-        },
-        .Append { src, val } => .Append {
-            src: if src.is_empty() { Vec.new<IdList>() } else { list_box(list_clone(src[0u64])) },
-            val: if val.is_empty() { Vec.new<IdValue>() } else { val_box(val_clone(val[0u64])) },
-        },
-    }
+    l.clone()
 }
 
 /// Returns true when `l` is structurally infinite (e.g. `LazyBuilt` or derived from one).
@@ -450,22 +408,7 @@ pub fn list_is_infinite(l: IdList) -> bool {
 
 /// Deep-clones an `IdValue`.
 pub fn val_clone(v: IdValue) -> IdValue {
-    match v {
-        .Bool { v: x } => .Bool { v: x },
-        .Int { v: x } => .Int { v: x },
-        .Double { v: x } => .Double { v: x },
-        .Long { v: x } => .Long { v: x },
-        .Str { v: x } => .Str { v: x.clone() },
-        .List { v: x } => .List { v: list_clone(x) },
-        .Op { v: x } => .Op { v: op_clone(x) },
-        .Nbt { v: x } => .Nbt { v: nbt_clone(x) },
-        .Block { state_name } => .Block { state_name: state_name.clone() },
-        .Item { stack } => .Item { stack: stack },
-        .Entity { entity_id, label } => .Entity { entity_id: entity_id, label: label.clone() },
-        .Fluid { stack } => .Fluid { stack: stack },
-        .Ingredients { v: x } => .Ingredients { v: ing_clone(x) },
-        .Recipe { v: x } => .Recipe { v: recipe_clone(x) },
-    }
+    v.clone()
 }
 
 /// Deep-clones a `VarFacade`.
@@ -590,22 +533,24 @@ pub fn op_output_vt(o: OpVal, cat: Vec<OpMeta>) -> u8 {
     }
 }
 
-/// Returns a compact display string for an `OpVal`.
-pub fn op_to_str(o: OpVal, cat: Vec<OpMeta>) -> str {
+priv const COMPACT_STR_MAX_DEPTH: u32 = 16u32
+
+priv fn op_to_str_d(o: OpVal, cat: Vec<OpMeta>, depth: u32) -> str {
+    if depth >= COMPACT_STR_MAX_DEPTH { return "..." }
     match o {
         .Base { id } => if id.to_u64() < cat.len() { cat[id.to_u64()].symbol.clone() } else { "op#${id}" },
         .Curried { inner, args } => {
-            let s: str = if inner.is_empty() { "?" } else { op_to_str(inner[0u64], cat) }
+            let s: str = if inner.is_empty() { "?" } else { op_to_str_d(inner[0u64], cat, depth + 1u32) }
             "${s}(+${args.len()})"
         }
         .Pipe { f, g } => {
-            let fs: str = if f.is_empty() { "?" } else { op_to_str(f[0u64], cat) }
-            let gs: str = if g.is_empty() { "?" } else { op_to_str(g[0u64], cat) }
+            let fs: str = if f.is_empty() { "?" } else { op_to_str_d(f[0u64], cat, depth + 1u32) }
+            let gs: str = if g.is_empty() { "?" } else { op_to_str_d(g[0u64], cat, depth + 1u32) }
             "(${fs} . ${gs})"
         }
         .Pipe2 { .. } => "pipe2",
         .Flip { inner } => {
-            let s: str = if inner.is_empty() { "?" } else { op_to_str(inner[0u64], cat) }
+            let s: str = if inner.is_empty() { "?" } else { op_to_str_d(inner[0u64], cat, depth + 1u32) }
             "flip(${s})"
         }
         .Conj { .. } => "conj",
@@ -614,6 +559,11 @@ pub fn op_to_str(o: OpVal, cat: Vec<OpMeta>) -> str {
         .NetVarById { .. } => "var_by_id",
         .RecipeHandler { .. } => "recipe_fn",
     }
+}
+
+/// Returns a compact display string for an `OpVal`.
+pub fn op_to_str(o: OpVal, cat: Vec<OpMeta>) -> str {
+    op_to_str_d(o, cat, 0u32)
 }
 
 /// Returns true if `v` is null under `ValueTypeCategoryNullable`.
@@ -710,8 +660,8 @@ priv fn op_eq(a: OpVal, b: OpVal) -> bool {
     }
 }
 
-/// Formats an `IdValue` into a compact human-readable string.
-pub fn val_to_compact_str(v: IdValue, cat: Vec<OpMeta>, reg: RegistryCache, ids: IdCatalog) -> str {
+priv fn val_to_compact_str_d(v: IdValue, cat: Vec<OpMeta>, reg: RegistryCache, ids: IdCatalog, depth: u32) -> str {
+    if depth >= COMPACT_STR_MAX_DEPTH { return "..." }
     match v {
         .Bool { v: b } => if b { "true" } else { "false" },
         .Int { v: i } => "${i}",
@@ -722,7 +672,7 @@ pub fn val_to_compact_str(v: IdValue, cat: Vec<OpMeta>, reg: RegistryCache, ids:
             if s.len() > 10u64 { s[0u64..10u64].clone() } else { s }
         }
         .Str { v: s } => s.clone(),
-        .Op { v: o } => op_to_str(o, cat),
+        .Op { v: o } => op_to_str_d(o, cat, depth),
         .Nbt { v: t } => {
             let s: str = nbt_to_snbt(t)
             if s.is_empty() { "null" } else if s.len() > 64u64 { "${s[0u64..s.floor_char_boundary(61u64)].clone()}..." } else { s }
@@ -744,13 +694,14 @@ pub fn val_to_compact_str(v: IdValue, cat: Vec<OpMeta>, reg: RegistryCache, ids:
         }
         .List { v: l } => match l {
             .Mat { items, .. } => {
+                if depth + 1u32 >= COMPACT_STR_MAX_DEPTH { return "[...]" }
                 let b: std.bytes.Bytes = std.bytes.Bytes.new()
                 b.push_byte(91u8)
                 let lim: u64 = if items.len() > 6u64 { 6u64 } else { items.len() }
                 let i: u64 = 0u64
                 while i < lim {
                     if i > 0u64 { b.push_str(", ") }
-                    b.push_str(val_to_compact_str(items[i], cat, reg, ids))
+                    b.push_str(val_to_compact_str_d(items[i], cat, reg, ids, depth + 1u32))
                     i += 1u64
                 }
                 if items.len() > 6u64 { b.push_str(", ...") }
@@ -762,6 +713,11 @@ pub fn val_to_compact_str(v: IdValue, cat: Vec<OpMeta>, reg: RegistryCache, ids:
         .Ingredients { v: ig } => "Ing(${ig.items.len()}i,${ig.fluids.len()}f,${ig.energies.len()}e)",
         .Recipe { v: r } => if !r.present { "null" } else { "Recipe(${r.input.items.len()}->${r.output.items.len()})" },
     }
+}
+
+/// Formats an `IdValue` into a compact human-readable string.
+pub fn val_to_compact_str(v: IdValue, cat: Vec<OpMeta>, reg: RegistryCache, ids: IdCatalog) -> str {
+    val_to_compact_str_d(v, cat, reg, ids, 0u32)
 }
 
 // --- Bounded binary codec for IdValue, OpVal, IdList, VarFacade ---
@@ -927,67 +883,6 @@ pub fn op_encode_bin(o: OpVal, mut b: std.bytes.Bytes, depth: u32, max_d: u32, m
     }
 }
 
-/// Decodes an `OpVal` from `src` at `off`.
-pub fn op_decode_bin(src: [u8], mut off: u64, depth: u32, max_d: u32) -> Option<OpVal> {
-    if depth > max_d || off >= src.len() { return .None }
-    let tag: u8 = src[off]
-    off += 1u64
-    if tag == 0u8 {
-        if off + 2u64 > src.len() { return .None }
-        let id: u16 = wire.get_u16_le(src, off)
-        off += 2u64
-        if id.to_u32() >= OP_COUNT { return .None }
-        return .Some(.Base { id: id })
-    }
-    if tag == 1u8 {
-        let .Some(inn) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        if off >= src.len() { return .None }
-        let na: u64 = src[off].to_u64()
-        off += 1u64
-        if na > 8u64 { return .None }
-        let args: Vec<IdValue> = Vec.with_capacity<IdValue>(na)
-        let i: u64 = 0u64
-        while i < na {
-            let .Some(av) = val_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-            args.push(move av)
-            i += 1u64
-        }
-        return .Some(.Curried { inner: op_box(move inn), args: move args })
-    }
-    if tag == 2u8 || tag == 5u8 || tag == 6u8 {
-        let .Some(f) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        let .Some(g) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        if tag == 2u8 { return .Some(.Pipe { f: op_box(move f), g: op_box(move g) }) }
-        if tag == 5u8 { return .Some(.Conj { f: op_box(move f), g: op_box(move g) }) }
-        return .Some(.Disj { f: op_box(move f), g: op_box(move g) })
-    }
-    if tag == 3u8 {
-        let .Some(f) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        let .Some(g) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        let .Some(h) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        return .Some(.Pipe2 { f: op_box(move f), g: op_box(move g), h: op_box(move h) })
-    }
-    if tag == 4u8 || tag == 7u8 {
-        let .Some(inn) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        if tag == 4u8 { return .Some(.Flip { inner: op_box(move inn) }) }
-        return .Some(.Neg { inner: op_box(move inn) })
-    }
-    if tag == 8u8 {
-        if off + 4u64 > src.len() { return .None }
-        let nid: u32 = wire.get_u32_le(src, off)
-        off += 4u64
-        return .Some(.NetVarById { net_id: nid })
-    }
-    if tag == 9u8 {
-        if off + 17u64 > src.len() { return .None }
-        let p: BlockCoord = coord(wire.get_i32_le(src, off), wire.get_i32_le(src, off + 4u64), wire.get_i32_le(src, off + 8u64), wire.get_i32_le(src, off + 12u64))
-        let mode: u8 = src[off + 16u64]
-        off += 17u64
-        return .Some(.RecipeHandler { pos: p, mode: mode })
-    }
-    .None
-}
-
 priv fn list_encode_bin(l: IdList, mut b: std.bytes.Bytes, depth: u32, max_d: u32, max_len: u64) -> bool {
     if depth > max_d || b.len() + 8u64 > max_len { return false }
     match l {
@@ -1034,53 +929,6 @@ priv fn list_encode_bin(l: IdList, mut b: std.bytes.Bytes, depth: u32, max_d: u3
             list_encode_bin(src[0u64], mut b, depth + 1u32, max_d, max_len) && val_encode_bin(val[0u64], mut b, depth + 1u32, max_d, max_len)
         }
     }
-}
-
-priv fn list_decode_bin(src: [u8], mut off: u64, depth: u32, max_d: u32) -> Option<IdList> {
-    if depth > max_d || off >= src.len() { return .None }
-    let tag: u8 = src[off]
-    off += 1u64
-    if tag == 0u8 {
-        if off + 5u64 > src.len() { return .None }
-        let evt: u8 = src[off]
-        let n: u64 = wire.get_u32_le(src, off + 1u64).to_u64()
-        off += 5u64
-        if n > 2048u64 || evt >= VT_TOTAL_COUNT { return .None }
-        let items: Vec<IdValue> = Vec.with_capacity<IdValue>(n)
-        let i: u64 = 0u64
-        while i < n {
-            let .Some(v) = val_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-            items.push(move v)
-            i += 1u64
-        }
-        return .Some(.Mat { elem_vt: evt, items: move items })
-    }
-    if tag == 1u8 {
-        let .Some(sd) = val_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        let .Some(op) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        return .Some(.LazyBuilt { seed: val_box(move sd), op: op_box(move op) })
-    }
-    if tag == 2u8 || tag == 3u8 {
-        let .Some(ls) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        let .Some(op) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        if tag == 2u8 { return .Some(.Mapped { src: list_box(move ls), op: op_box(move op) }) }
-        return .Some(.Filtered { src: list_box(move ls), op: op_box(move op) })
-    }
-    if tag == 4u8 {
-        let .Some(ls) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        return .Some(.Tail { src: list_box(move ls) })
-    }
-    if tag == 5u8 {
-        let .Some(a) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        let .Some(b) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        return .Some(.Concat { a: list_box(move a), b: list_box(move b) })
-    }
-    if tag == 6u8 {
-        let .Some(ls) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        let .Some(v) = val_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        return .Some(.Append { src: list_box(move ls), val: val_box(move v) })
-    }
-    .None
 }
 
 /// Encodes an `IdValue` into `b` with strict depth and length bounds.
@@ -1133,87 +981,270 @@ pub fn val_encode_bin(v: IdValue, mut b: std.bytes.Bytes, depth: u32, max_d: u32
     }
 }
 
-/// Decodes an `IdValue` from `src` at `off`.
+priv enum DecTask {
+    Val { pub depth: u32 }
+    List { pub depth: u32 }
+    Op { pub depth: u32 }
+    ReadCurriedArgs { pub depth: u32 }
+    MkValList
+    MkValOp
+    MkOpCurried { pub n_args: u64 }
+    MkOpBin { pub tag: u8 }
+    MkOpPipe2
+    MkOpUnary { pub tag: u8 }
+    MkListMat { pub elem_vt: u8, pub n: u64 }
+    MkListLazy
+    MkListMap { pub tag: u8 }
+    MkListTail
+    MkListConcat
+    MkListAppend
+}
+
+priv fn decode_bin_iter(src: [u8], mut off: u64, move root: DecTask, max_d: u32, mut vals: Vec<IdValue>, mut lists: Vec<IdList>, mut ops: Vec<OpVal>) -> bool {
+    let work: Vec<DecTask> = Vec.new<DecTask>()
+    work.push(move root)
+    while !work.is_empty() {
+        let task: DecTask = try { work.pop()? } catch { NotFound => return false }
+        match task {
+            .Val { depth } => {
+                if depth > max_d || off >= src.len() { return false }
+                let tag: u8 = src[off]
+                off += 1u64
+                if tag == VT_BOOLEAN {
+                    if off >= src.len() { return false }
+                    let x: u8 = src[off]
+                    off += 1u64
+                    vals.push(.Bool { v: x != 0u8 })
+                } else if tag == VT_INTEGER {
+                    if off + 4u64 > src.len() { return false }
+                    let x: i32 = wire.get_i32_le(src, off)
+                    off += 4u64
+                    vals.push(.Int { v: x })
+                } else if tag == VT_DOUBLE {
+                    if off + 8u64 > src.len() { return false }
+                    let x: f64 = wire.get_f64_le(src, off)
+                    off += 8u64
+                    vals.push(.Double { v: x })
+                } else if tag == VT_LONG {
+                    if off + 8u64 > src.len() { return false }
+                    let x: i64 = wire.get_i64_le(src, off)
+                    off += 8u64
+                    vals.push(.Long { v: x })
+                } else if tag == VT_STRING {
+                    let .Some(s) = vb_get_str(src, mut off, 65536u64) else { return false }
+                    vals.push(.Str { v: move s })
+                } else if tag == VT_LIST {
+                    work.push(.MkValList)
+                    work.push(.List { depth: depth + 1u32 })
+                } else if tag == VT_OPERATOR {
+                    work.push(.MkValOp)
+                    work.push(.Op { depth: depth + 1u32 })
+                } else if tag == VT_NBT {
+                    let .Some(s) = vb_get_str(src, mut off, 65536u64) else { return false }
+                    let .Some(t) = nbt_parse_snbt(s) else { return false }
+                    vals.push(.Nbt { v: move t })
+                } else if tag == VT_BLOCK {
+                    let .Some(s) = vb_get_str(src, mut off, 1024u64) else { return false }
+                    vals.push(.Block { state_name: move s })
+                } else if tag == VT_ITEM {
+                    let .Some(st) = vb_get_stack(src, mut off) else { return false }
+                    vals.push(.Item { stack: st })
+                } else if tag == VT_ENTITY {
+                    if off + 8u64 > src.len() { return false }
+                    let eid: u64 = wire.get_u64_le(src, off)
+                    off += 8u64
+                    let .Some(lbl) = vb_get_str(src, mut off, 256u64) else { return false }
+                    vals.push(.Entity { entity_id: eid, label: move lbl })
+                } else if tag == VT_FLUID {
+                    if off + 16u64 > src.len() { return false }
+                    let fh: u64 = wire.get_u64_le(src, off)
+                    let fa: i64 = wire.get_i64_le(src, off + 8u64)
+                    off += 16u64
+                    vals.push(.Fluid { stack: FluidStack.new(fh, fa) })
+                } else if tag == VT_INGREDIENTS {
+                    let .Some(ig) = vb_get_ing(src, mut off) else { return false }
+                    vals.push(.Ingredients { v: move ig })
+                } else if tag == VT_RECIPE {
+                    if off >= src.len() { return false }
+                    let pr: bool = src[off] != 0u8
+                    off += 1u64
+                    let .Some(inp) = vb_get_ing(src, mut off) else { return false }
+                    let .Some(out) = vb_get_ing(src, mut off) else { return false }
+                    vals.push(.Recipe { v: RecipeVal { present: pr, input: move inp, output: move out } })
+                } else {
+                    return false
+                }
+            }
+            .List { depth } => {
+                if depth > max_d || off >= src.len() { return false }
+                let tag: u8 = src[off]
+                off += 1u64
+                let nd: u32 = depth + 1u32
+                if tag == 0u8 {
+                    if off + 5u64 > src.len() { return false }
+                    let evt: u8 = src[off]
+                    let n: u64 = wire.get_u32_le(src, off + 1u64).to_u64()
+                    off += 5u64
+                    if n > 2048u64 || evt >= VT_TOTAL_COUNT || n > src.len() - off { return false }
+                    work.push(.MkListMat { elem_vt: evt, n: n })
+                    let i: u64 = 0u64
+                    while i < n { work.push(.Val { depth: nd }); i += 1u64 }
+                } else if tag == 1u8 {
+                    work.push(.MkListLazy)
+                    work.push(.Op { depth: nd })
+                    work.push(.Val { depth: nd })
+                } else if tag == 2u8 || tag == 3u8 {
+                    work.push(.MkListMap { tag: tag })
+                    work.push(.Op { depth: nd })
+                    work.push(.List { depth: nd })
+                } else if tag == 4u8 {
+                    work.push(.MkListTail)
+                    work.push(.List { depth: nd })
+                } else if tag == 5u8 {
+                    work.push(.MkListConcat)
+                    work.push(.List { depth: nd })
+                    work.push(.List { depth: nd })
+                } else if tag == 6u8 {
+                    work.push(.MkListAppend)
+                    work.push(.Val { depth: nd })
+                    work.push(.List { depth: nd })
+                } else {
+                    return false
+                }
+            }
+            .Op { depth } => {
+                if depth > max_d || off >= src.len() { return false }
+                let tag: u8 = src[off]
+                off += 1u64
+                let nd: u32 = depth + 1u32
+                if tag == 0u8 {
+                    if off + 2u64 > src.len() { return false }
+                    let id: u16 = wire.get_u16_le(src, off)
+                    off += 2u64
+                    if id.to_u32() >= OP_COUNT { return false }
+                    ops.push(.Base { id: id })
+                } else if tag == 1u8 {
+                    work.push(.ReadCurriedArgs { depth: nd })
+                    work.push(.Op { depth: nd })
+                } else if tag == 2u8 || tag == 5u8 || tag == 6u8 {
+                    work.push(.MkOpBin { tag: tag })
+                    work.push(.Op { depth: nd })
+                    work.push(.Op { depth: nd })
+                } else if tag == 3u8 {
+                    work.push(.MkOpPipe2)
+                    work.push(.Op { depth: nd })
+                    work.push(.Op { depth: nd })
+                    work.push(.Op { depth: nd })
+                } else if tag == 4u8 || tag == 7u8 {
+                    work.push(.MkOpUnary { tag: tag })
+                    work.push(.Op { depth: nd })
+                } else if tag == 8u8 {
+                    if off + 4u64 > src.len() { return false }
+                    let nid: u32 = wire.get_u32_le(src, off)
+                    off += 4u64
+                    ops.push(.NetVarById { net_id: nid })
+                } else if tag == 9u8 {
+                    if off + 17u64 > src.len() { return false }
+                    let p: BlockCoord = coord(wire.get_i32_le(src, off), wire.get_i32_le(src, off + 4u64), wire.get_i32_le(src, off + 8u64), wire.get_i32_le(src, off + 12u64))
+                    let mode: u8 = src[off + 16u64]
+                    off += 17u64
+                    ops.push(.RecipeHandler { pos: p, mode: mode })
+                } else {
+                    return false
+                }
+            }
+            .ReadCurriedArgs { depth } => {
+                if off >= src.len() { return false }
+                let na: u64 = src[off].to_u64()
+                off += 1u64
+                if na > 8u64 || na > src.len() - off { return false }
+                work.push(.MkOpCurried { n_args: na })
+                let i: u64 = 0u64
+                while i < na { work.push(.Val { depth: depth }); i += 1u64 }
+            }
+            .MkValList => {
+                let l: IdList = try { lists.pop()? } catch { NotFound => return false }
+                vals.push(.List { v: move l })
+            }
+            .MkValOp => {
+                let o: OpVal = try { ops.pop()? } catch { NotFound => return false }
+                vals.push(.Op { v: move o })
+            }
+            .MkOpCurried { n_args } => {
+                if vals.len() < n_args { return false }
+                let args: Vec<IdValue> = pop_vals_rev(mut vals, n_args)
+                let inn: OpVal = try { ops.pop()? } catch { NotFound => return false }
+                ops.push(.Curried { inner: op_box(move inn), args: move args })
+            }
+            .MkOpBin { tag } => {
+                let g: OpVal = try { ops.pop()? } catch { NotFound => return false }
+                let f: OpVal = try { ops.pop()? } catch { NotFound => return false }
+                if tag == 2u8 { ops.push(.Pipe { f: op_box(move f), g: op_box(move g) }) }
+                else if tag == 5u8 { ops.push(.Conj { f: op_box(move f), g: op_box(move g) }) }
+                else { ops.push(.Disj { f: op_box(move f), g: op_box(move g) }) }
+            }
+            .MkOpPipe2 => {
+                let h: OpVal = try { ops.pop()? } catch { NotFound => return false }
+                let g: OpVal = try { ops.pop()? } catch { NotFound => return false }
+                let f: OpVal = try { ops.pop()? } catch { NotFound => return false }
+                ops.push(.Pipe2 { f: op_box(move f), g: op_box(move g), h: op_box(move h) })
+            }
+            .MkOpUnary { tag } => {
+                let inn: OpVal = try { ops.pop()? } catch { NotFound => return false }
+                if tag == 4u8 { ops.push(.Flip { inner: op_box(move inn) }) }
+                else { ops.push(.Neg { inner: op_box(move inn) }) }
+            }
+            .MkListMat { elem_vt, n } => {
+                if vals.len() < n { return false }
+                let items: Vec<IdValue> = pop_vals_rev(mut vals, n)
+                lists.push(.Mat { elem_vt: elem_vt, items: move items })
+            }
+            .MkListLazy => {
+                let op: OpVal = try { ops.pop()? } catch { NotFound => return false }
+                let sd: IdValue = try { vals.pop()? } catch { NotFound => return false }
+                lists.push(.LazyBuilt { seed: val_box(move sd), op: op_box(move op) })
+            }
+            .MkListMap { tag } => {
+                let op: OpVal = try { ops.pop()? } catch { NotFound => return false }
+                let ls: IdList = try { lists.pop()? } catch { NotFound => return false }
+                if tag == 2u8 { lists.push(.Mapped { src: list_box(move ls), op: op_box(move op) }) }
+                else { lists.push(.Filtered { src: list_box(move ls), op: op_box(move op) }) }
+            }
+            .MkListTail => {
+                let ls: IdList = try { lists.pop()? } catch { NotFound => return false }
+                lists.push(.Tail { src: list_box(move ls) })
+            }
+            .MkListConcat => {
+                let lb: IdList = try { lists.pop()? } catch { NotFound => return false }
+                let la: IdList = try { lists.pop()? } catch { NotFound => return false }
+                lists.push(.Concat { a: list_box(move la), b: list_box(move lb) })
+            }
+            .MkListAppend => {
+                let v: IdValue = try { vals.pop()? } catch { NotFound => return false }
+                let ls: IdList = try { lists.pop()? } catch { NotFound => return false }
+                lists.push(.Append { src: list_box(move ls), val: val_box(move v) })
+            }
+        }
+    }
+    true
+}
+
+/// Decodes an `OpVal` from `src` at `off` iteratively (constant call-stack depth).
+pub fn op_decode_bin(src: [u8], mut off: u64, depth: u32, max_d: u32) -> Option<OpVal> {
+    let vals: Vec<IdValue> = Vec.new<IdValue>()
+    let lists: Vec<IdList> = Vec.new<IdList>()
+    let ops: Vec<OpVal> = Vec.new<OpVal>()
+    if !decode_bin_iter(src, mut off, .Op { depth: depth }, max_d, mut vals, mut lists, mut ops) { return .None }
+    try { .Some(ops.pop()?) } catch { NotFound => .None }
+}
+
+/// Decodes an `IdValue` from `src` at `off` iteratively (constant call-stack depth).
 pub fn val_decode_bin(src: [u8], mut off: u64, depth: u32, max_d: u32) -> Option<IdValue> {
-    if depth > max_d || off >= src.len() { return .None }
-    let tag: u8 = src[off]
-    off += 1u64
-    if tag == VT_BOOLEAN {
-        if off >= src.len() { return .None }
-        let x: u8 = src[off]
-        off += 1u64
-        return .Some(.Bool { v: x != 0u8 })
-    }
-    if tag == VT_INTEGER {
-        if off + 4u64 > src.len() { return .None }
-        let x: i32 = wire.get_i32_le(src, off)
-        off += 4u64
-        return .Some(.Int { v: x })
-    }
-    if tag == VT_DOUBLE {
-        if off + 8u64 > src.len() { return .None }
-        let x: f64 = wire.get_f64_le(src, off)
-        off += 8u64
-        return .Some(.Double { v: x })
-    }
-    if tag == VT_LONG {
-        if off + 8u64 > src.len() { return .None }
-        let x: i64 = wire.get_i64_le(src, off)
-        off += 8u64
-        return .Some(.Long { v: x })
-    }
-    if tag == VT_STRING {
-        let .Some(s) = vb_get_str(src, mut off, 65536u64) else { return .None }
-        return .Some(.Str { v: move s })
-    }
-    if tag == VT_LIST {
-        let .Some(l) = list_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        return .Some(.List { v: move l })
-    }
-    if tag == VT_OPERATOR {
-        let .Some(o) = op_decode_bin(src, mut off, depth + 1u32, max_d) else { return .None }
-        return .Some(.Op { v: move o })
-    }
-    if tag == VT_NBT {
-        let .Some(s) = vb_get_str(src, mut off, 65536u64) else { return .None }
-        let .Some(t) = nbt_parse_snbt(s) else { return .None }
-        return .Some(.Nbt { v: move t })
-    }
-    if tag == VT_BLOCK {
-        let .Some(s) = vb_get_str(src, mut off, 1024u64) else { return .None }
-        return .Some(.Block { state_name: move s })
-    }
-    if tag == VT_ITEM {
-        let .Some(st) = vb_get_stack(src, mut off) else { return .None }
-        return .Some(.Item { stack: st })
-    }
-    if tag == VT_ENTITY {
-        if off + 8u64 > src.len() { return .None }
-        let eid: u64 = wire.get_u64_le(src, off)
-        off += 8u64
-        let .Some(lbl) = vb_get_str(src, mut off, 256u64) else { return .None }
-        return .Some(.Entity { entity_id: eid, label: move lbl })
-    }
-    if tag == VT_FLUID {
-        if off + 16u64 > src.len() { return .None }
-        let fh: u64 = wire.get_u64_le(src, off)
-        let fa: i64 = wire.get_i64_le(src, off + 8u64)
-        off += 16u64
-        return .Some(.Fluid { stack: FluidStack.new(fh, fa) })
-    }
-    if tag == VT_INGREDIENTS {
-        let .Some(ig) = vb_get_ing(src, mut off) else { return .None }
-        return .Some(.Ingredients { v: move ig })
-    }
-    if tag == VT_RECIPE {
-        if off >= src.len() { return .None }
-        let pr: bool = src[off] != 0u8
-        off += 1u64
-        let .Some(inp) = vb_get_ing(src, mut off) else { return .None }
-        let .Some(out) = vb_get_ing(src, mut off) else { return .None }
-        return .Some(.Recipe { v: RecipeVal { present: pr, input: move inp, output: move out } })
-    }
-    .None
+    let vals: Vec<IdValue> = Vec.new<IdValue>()
+    let lists: Vec<IdList> = Vec.new<IdList>()
+    let ops: Vec<OpVal> = Vec.new<OpVal>()
+    if !decode_bin_iter(src, mut off, .Val { depth: depth }, max_d, mut vals, mut lists, mut ops) { return .None }
+    try { .Some(vals.pop()?) } catch { NotFound => .None }
 }
 
 /// Encodes a `VarFacade` into binary bytes (for `MCP1` `integrateddynamics:variable`).

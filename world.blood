@@ -886,7 +886,10 @@ pub fn IdWorld.rebuild_networks(mut w: IdWorld, cfg: IdConfig) {
     while mi < nm { w.machines[mi].net_id = 0u32; mi += 1u64 }
 
     // 2. Pair facing Mono-Directional Connectors within `mono_connector_max_range`.
+    // Scan known cables directly so cost is O(cables) per connector regardless of range,
+    // with zero chunk loads and i64 deltas to avoid i32 coordinate overflow.
     let mono_edges: Vec<(u64, u64)> = Vec.new<(u64, u64)>()
+    let max_mono_r: i64 = cfg.mono_connector_max_range.to_i64()
     let a: u64 = 0u64
     while a < nc {
         let pa: u64 = 0u64
@@ -895,24 +898,48 @@ pub fn IdWorld.rebuild_networks(mut w: IdWorld, cfg: IdConfig) {
                 let fa: u8 = w.cables[a].parts[pa].0
                 let opp: u8 = face_opposite(fa)
                 let ap: BlockCoord = w.cables[a].pos
-                let d: i32 = 1i32
-                while d <= cfg.mono_connector_max_range {
-                    let tp: BlockCoord = coord_step(ap, fa, d)
-                    if w.find_cable(tp) is .Some(b) {
-                        if w.cables[b].find_part(opp) is .Some(pb) {
-                            if w.cables[b].parts[pb].1.kind == PART_CONNECTOR_MONO && !w.cables[b].parts[pb].1.mono_linked {
-                                w.cables[a].parts[pa].1.mono_linked = true
-                                w.cables[a].parts[pa].1.mono_peer = tp
-                                w.cables[a].parts[pa].1.status = PART_STATUS_ACTIVE
-                                w.cables[b].parts[pb].1.mono_linked = true
-                                w.cables[b].parts[pb].1.mono_peer = ap
-                                w.cables[b].parts[pb].1.status = PART_STATUS_ACTIVE
-                                mono_edges.push((a, b))
-                                break
+                let best_dist: i64 = max_mono_r + 1i64
+                let best_b: u64 = 0u64
+                let best_pb: u64 = 0u64
+                let found: bool = false
+                let b: u64 = 0u64
+                while b < nc {
+                    let bp: BlockCoord = w.cables[b].pos
+                    if bp.dim == ap.dim {
+                        let rx: i64 = bp.x.to_i64() - ap.x.to_i64()
+                        let ry: i64 = bp.y.to_i64() - ap.y.to_i64()
+                        let rz: i64 = bp.z.to_i64() - ap.z.to_i64()
+                        let dist: i64 = match fa {
+                            0u8 => if rx == 0i64 && rz == 0i64 { -ry } else { 0i64 },
+                            1u8 => if rx == 0i64 && rz == 0i64 { ry } else { 0i64 },
+                            2u8 => if rx == 0i64 && ry == 0i64 { -rz } else { 0i64 },
+                            3u8 => if rx == 0i64 && ry == 0i64 { rz } else { 0i64 },
+                            4u8 => if ry == 0i64 && rz == 0i64 { -rx } else { 0i64 },
+                            5u8 => if ry == 0i64 && rz == 0i64 { rx } else { 0i64 },
+                            _ => 0i64,
+                        }
+                        if dist >= 1i64 && dist <= max_mono_r && dist < best_dist {
+                            if w.cables[b].find_part(opp) is .Some(pb) {
+                                if w.cables[b].parts[pb].1.kind == PART_CONNECTOR_MONO && !w.cables[b].parts[pb].1.mono_linked {
+                                    best_dist = dist
+                                    best_b = b
+                                    best_pb = pb
+                                    found = true
+                                }
                             }
                         }
                     }
-                    d += 1i32
+                    b += 1u64
+                }
+                if found {
+                    let tp: BlockCoord = w.cables[best_b].pos
+                    w.cables[a].parts[pa].1.mono_linked = true
+                    w.cables[a].parts[pa].1.mono_peer = tp
+                    w.cables[a].parts[pa].1.status = PART_STATUS_ACTIVE
+                    w.cables[best_b].parts[best_pb].1.mono_linked = true
+                    w.cables[best_b].parts[best_pb].1.mono_peer = ap
+                    w.cables[best_b].parts[best_pb].1.status = PART_STATUS_ACTIVE
+                    mono_edges.push((a, best_b))
                 }
             }
             pa += 1u64

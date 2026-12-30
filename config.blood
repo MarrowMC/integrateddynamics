@@ -34,7 +34,7 @@ pub struct IdConfig {
     pub delay_max_history: i32
     /// 1-in-N chance for a generated Menril trunk log to be filled (default 10).
     pub filled_menril_log_chance: i32
-    /// Maximum line-of-sight range for Mono-Directional Connectors in blocks (default 64).
+    /// Maximum line-of-sight range for Mono-Directional Connectors in blocks (default 512).
     pub mono_connector_max_range: i32
     /// Maximum offset radius per axis for `enhancement_offset` (default 16).
     pub max_part_offset: i32
@@ -50,7 +50,7 @@ pub struct IdConfig {
     pub value_decoding_enabled: bool
     /// Maximum uncompressed encoded value length in bytes (default 65536).
     pub value_encoding_max_len: u32
-    /// Maximum nesting depth for encoded values (default 64).
+    /// Maximum nesting depth for encoded values (default 512).
     pub value_encoding_max_depth: u32
     /// Whether Light Panels place `invisible_light` blocks in front of them.
     pub invisible_light_block: bool
@@ -88,7 +88,7 @@ pub fn IdConfig.defaults() -> IdConfig {
         mech_drying_rate: 80i64,
         delay_max_history: 1024i32,
         filled_menril_log_chance: 10i32,
-        mono_connector_max_range: 64i32,
+        mono_connector_max_range: 512i32,
         max_part_offset: 16i32,
         part_overlay_render_dist: 15i32,
         max_eval_steps: 8192u32,
@@ -96,7 +96,7 @@ pub fn IdConfig.defaults() -> IdConfig {
         max_list_len: 2048u32,
         value_decoding_enabled: true,
         value_encoding_max_len: 65536u32,
-        value_encoding_max_depth: 64u32,
+        value_encoding_max_depth: 512u32,
         invisible_light_block: true,
         generate_menril_trees: true,
         menril_berries_night_vision: true,
@@ -130,7 +130,7 @@ pub fn IdConfig.sanitize(c: IdConfig) -> IdConfig {
     if o.delay_max_history > 4096i32 { o.delay_max_history = 4096i32 }
     if o.filled_menril_log_chance < 1i32 { o.filled_menril_log_chance = 1i32 }
     if o.mono_connector_max_range < 1i32 { o.mono_connector_max_range = 1i32 }
-    if o.mono_connector_max_range > 256i32 { o.mono_connector_max_range = 256i32 }
+    if o.mono_connector_max_range > 4096i32 { o.mono_connector_max_range = 4096i32 }
     if o.max_part_offset < 1i32 { o.max_part_offset = 1i32 }
     if o.max_part_offset > 64i32 { o.max_part_offset = 64i32 }
     if o.part_overlay_render_dist < 4i32 { o.part_overlay_render_dist = 4i32 }
@@ -143,8 +143,8 @@ pub fn IdConfig.sanitize(c: IdConfig) -> IdConfig {
     if o.max_list_len > 16_384u32 { o.max_list_len = 16_384u32 }
     if o.value_encoding_max_len < 64u32 { o.value_encoding_max_len = 64u32 }
     if o.value_encoding_max_len > 65536u32 { o.value_encoding_max_len = 65536u32 }
-    if o.value_encoding_max_depth < 4u32 { o.value_encoding_max_depth = 4u32 }
-    if o.value_encoding_max_depth > 128u32 { o.value_encoding_max_depth = 128u32 }
+    if o.value_encoding_max_depth < 1u32 { o.value_encoding_max_depth = 1u32 }
+    if o.value_encoding_max_depth > 1024u32 { o.value_encoding_max_depth = 1024u32 }
     o
 }
 
@@ -194,13 +194,14 @@ pub fn IdConfig.load() -> IdConfig needs { marrow.Save } {
     d.mech_drying_rate = cfg_get_i64("integrateddynamics.mech_drying_rate", d.mech_drying_rate)
     d.delay_max_history = cfg_get_i64("integrateddynamics.delay_max_history", d.delay_max_history.to_i64()).to_i32()
     d.filled_menril_log_chance = cfg_get_i64("integrateddynamics.filled_menril_log_chance", d.filled_menril_log_chance.to_i64()).to_i32()
-    d.mono_connector_max_range = cfg_get_i64("integrateddynamics.mono_connector_max_range", d.mono_connector_max_range.to_i64()).to_i32()
+    d.mono_connector_max_range = std.num.clamp(cfg_get_i64("integrateddynamics.mono_connector_max_range", d.mono_connector_max_range.to_i64()), 1i64, 4096i64).to_i32()
     d.max_part_offset = cfg_get_i64("integrateddynamics.max_part_offset", d.max_part_offset.to_i64()).to_i32()
     d.part_overlay_render_dist = cfg_get_i64("integrateddynamics.part_overlay_render_dist", d.part_overlay_render_dist.to_i64()).to_i32()
     d.max_eval_steps = cfg_get_i64("integrateddynamics.max_eval_steps", d.max_eval_steps.to_i64()).to_u32()
     d.max_eval_depth = cfg_get_i64("integrateddynamics.max_eval_depth", d.max_eval_depth.to_i64()).to_u32()
     d.max_list_len = cfg_get_i64("integrateddynamics.max_list_len", d.max_list_len.to_i64()).to_u32()
     d.value_decoding_enabled = cfg_get_bool("integrateddynamics.value_decoding_enabled", d.value_decoding_enabled)
+    d.value_encoding_max_depth = std.num.clamp(cfg_get_i64("integrateddynamics.value_encoding_max_depth", d.value_encoding_max_depth.to_i64()), 1i64, 1024i64).to_u32()
     d.invisible_light_block = cfg_get_bool("integrateddynamics.invisible_light_block", d.invisible_light_block)
     d.generate_menril_trees = cfg_get_bool("integrateddynamics.generate_menril_trees", d.generate_menril_trees)
     d.menril_berries_night_vision = cfg_get_bool("integrateddynamics.menril_berries_night_vision", d.menril_berries_night_vision)
@@ -228,6 +229,7 @@ pub fn IdConfig.save(c: IdConfig) needs { marrow.Save } {
     marrow.Save.cfg_set("integrateddynamics.max_eval_depth", "${s.max_eval_depth}")
     marrow.Save.cfg_set("integrateddynamics.max_list_len", "${s.max_list_len}")
     marrow.Save.cfg_set("integrateddynamics.value_decoding_enabled", if s.value_decoding_enabled { "true" } else { "false" })
+    marrow.Save.cfg_set("integrateddynamics.value_encoding_max_depth", "${s.value_encoding_max_depth}")
     marrow.Save.cfg_set("integrateddynamics.invisible_light_block", if s.invisible_light_block { "true" } else { "false" })
     marrow.Save.cfg_set("integrateddynamics.generate_menril_trees", if s.generate_menril_trees { "true" } else { "false" })
     marrow.Save.cfg_set("integrateddynamics.menril_berries_night_vision", if s.menril_berries_night_vision { "true" } else { "false" })
