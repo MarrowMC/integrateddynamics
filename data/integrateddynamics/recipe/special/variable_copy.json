@@ -1,5 +1,15 @@
 {
   "type": "marrow:custom_crafting",
   "id": "integrateddynamics:special/variable_copy",
-  "category": "misc"
+  "category": "misc",
+  "pattern": [
+    "VV"
+  ],
+  "key": {
+    "V": "integrateddynamics:variable"
+  },
+  "result": {
+    "id": "integrateddynamics:variable",
+    "count": 2
+  }
 }

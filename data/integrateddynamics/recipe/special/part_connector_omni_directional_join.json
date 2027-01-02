@@ -1,5 +1,16 @@
 {
   "type": "marrow:custom_crafting",
   "id": "integrateddynamics:special/part_connector_omni_directional_join",
-  "category": "misc"
+  "category": "misc",
+  "group": "integrateddynamics:part_connector_omni_directional",
+  "pattern": [
+    "OO"
+  ],
+  "key": {
+    "O": "integrateddynamics:part_connector_omni_directional"
+  },
+  "result": {
+    "id": "integrateddynamics:part_connector_omni_directional",
+    "count": 2
+  }
 }

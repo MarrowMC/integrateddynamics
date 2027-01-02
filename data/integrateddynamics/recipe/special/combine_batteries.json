@@ -1,5 +1,15 @@
 {
   "type": "marrow:custom_crafting",
   "id": "integrateddynamics:special/combine_batteries",
-  "category": "misc"
+  "category": "misc",
+  "pattern": [
+    "BB"
+  ],
+  "key": {
+    "B": "integrateddynamics:energy_battery"
+  },
+  "result": {
+    "id": "integrateddynamics:energy_battery",
+    "count": 1
+  }
 }
