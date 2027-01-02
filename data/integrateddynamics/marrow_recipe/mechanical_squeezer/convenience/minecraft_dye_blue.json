@@ -1,0 +1,22 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 5,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:cornflower",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:blue_dye",
+      "count": 4
+    },
+    {
+      "item": "minecraft:blue_dye",
+      "count": 2,
+      "chance_bps": 5000
+    }
+  ]
+}

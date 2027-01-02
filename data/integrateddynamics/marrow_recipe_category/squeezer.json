@@ -1,0 +1,11 @@
+{
+  "id": "integrateddynamics:squeezer",
+  "title_key": "block.integrateddynamics.squeezer",
+  "title": "Squeezer",
+  "icon": "integrateddynamics:squeezer",
+  "workstations": [
+    "integrateddynamics:squeezer"
+  ],
+  "layout": "processing",
+  "sort_order": 10
+}

@@ -1,0 +1,27 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 40,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "tag": "c:ores/copper",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:raw_materials/copper",
+      "count": 8
+    },
+    {
+      "tag": "c:raw_materials/copper",
+      "count": 2,
+      "chance_bps": 5000
+    },
+    {
+      "tag": "c:raw_materials/copper",
+      "count": 2,
+      "chance_bps": 2500
+    }
+  ]
+}

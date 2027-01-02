@@ -1,0 +1,15 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "item": "minecraft:popped_chorus_fruit",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "fluid": "integrateddynamics:liquid_chorus",
+      "amount": 125
+    }
+  ]
+}

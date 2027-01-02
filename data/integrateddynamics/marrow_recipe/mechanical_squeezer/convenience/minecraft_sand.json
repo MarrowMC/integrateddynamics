@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 10,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "tag": "c:glass_blocks",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:sand",
+      "count": 1
+    }
+  ]
+}

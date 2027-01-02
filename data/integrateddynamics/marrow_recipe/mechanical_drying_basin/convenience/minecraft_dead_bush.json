@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_drying_basin",
+  "duration_ticks": 15,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "tag": "minecraft:saplings",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:dead_bush",
+      "count": 1
+    }
+  ]
+}

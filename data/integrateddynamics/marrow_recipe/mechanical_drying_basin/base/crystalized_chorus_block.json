@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_drying_basin",
+  "duration_ticks": 30,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "fluid": "integrateddynamics:liquid_chorus",
+      "amount": 1000
+    }
+  ],
+  "outputs": [
+    {
+      "item": "integrateddynamics:crystalized_chorus_block",
+      "count": 1
+    }
+  ]
+}

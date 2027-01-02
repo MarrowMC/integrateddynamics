@@ -1,0 +1,19 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "item": "minecraft:mud",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:dirt",
+      "count": 1
+    },
+    {
+      "fluid": "minecraft:water",
+      "amount": 250
+    }
+  ]
+}

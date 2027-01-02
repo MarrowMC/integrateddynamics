@@ -1,0 +1,25 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "tag": "c:ores/coal",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:coal",
+      "count": 4
+    },
+    {
+      "item": "minecraft:coal",
+      "count": 1,
+      "chance_bps": 5000
+    },
+    {
+      "item": "minecraft:coal",
+      "count": 1,
+      "chance_bps": 5000
+    }
+  ]
+}

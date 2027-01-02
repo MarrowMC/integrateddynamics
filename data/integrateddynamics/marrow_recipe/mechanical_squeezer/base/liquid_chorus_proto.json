@@ -1,0 +1,27 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 15,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "integrateddynamics:proto_chorus",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "integrateddynamics:crystalized_chorus_chunk",
+      "count": 1,
+      "chance_bps": 5000
+    },
+    {
+      "item": "integrateddynamics:crystalized_chorus_chunk",
+      "count": 1,
+      "chance_bps": 5000
+    },
+    {
+      "fluid": "integrateddynamics:liquid_chorus",
+      "amount": 125
+    }
+  ]
+}

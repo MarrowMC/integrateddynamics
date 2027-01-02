@@ -1,0 +1,22 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 40,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "tag": "c:ores/coal",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:coal",
+      "count": 6
+    },
+    {
+      "item": "minecraft:coal",
+      "count": 1,
+      "chance_bps": 5000
+    }
+  ]
+}

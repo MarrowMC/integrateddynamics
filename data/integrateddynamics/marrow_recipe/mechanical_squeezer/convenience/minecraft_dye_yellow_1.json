@@ -1,0 +1,22 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 5,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:dandelion",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:yellow_dye",
+      "count": 4
+    },
+    {
+      "item": "minecraft:yellow_dye",
+      "count": 2,
+      "chance_bps": 5000
+    }
+  ]
+}

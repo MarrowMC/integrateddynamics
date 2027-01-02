@@ -1,0 +1,15 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "item": "minecraft:cornflower",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:blue_dye",
+      "count": 4
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 40,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:breeze_rod",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:wind_charge",
+      "count": 6
+    }
+  ]
+}

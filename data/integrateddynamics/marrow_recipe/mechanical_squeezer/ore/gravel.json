@@ -1,0 +1,22 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 40,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:cobblestone",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:gravel",
+      "count": 1
+    },
+    {
+      "item": "minecraft:flint",
+      "count": 1,
+      "chance_bps": 5000
+    }
+  ]
+}

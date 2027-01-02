@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_drying_basin",
+  "duration_ticks": 10,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:kelp",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:dried_kelp",
+      "count": 1
+    }
+  ]
+}

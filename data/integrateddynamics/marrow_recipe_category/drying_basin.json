@@ -1,0 +1,11 @@
+{
+  "id": "integrateddynamics:drying_basin",
+  "title_key": "block.integrateddynamics.drying_basin",
+  "title": "Drying Basin",
+  "icon": "integrateddynamics:drying_basin",
+  "workstations": [
+    "integrateddynamics:drying_basin"
+  ],
+  "layout": "fluid_processing",
+  "sort_order": 30
+}

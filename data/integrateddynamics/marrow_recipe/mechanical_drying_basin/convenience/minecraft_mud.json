@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_drying_basin",
+  "duration_ticks": 10,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:mud",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:dirt",
+      "count": 1
+    }
+  ]
+}

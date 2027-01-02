@@ -1,0 +1,25 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "tag": "minecraft:wool",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:string",
+      "count": 2
+    },
+    {
+      "item": "minecraft:string",
+      "count": 1,
+      "chance_bps": 5000
+    },
+    {
+      "item": "minecraft:string",
+      "count": 1,
+      "chance_bps": 5000
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "item": "minecraft:obsidian",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:dusts/obsidian",
+      "count": 1
+    }
+  ]
+}

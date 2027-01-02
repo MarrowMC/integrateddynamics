@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 5,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "tag": "minecraft:wool",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:string",
+      "count": 4
+    }
+  ]
+}

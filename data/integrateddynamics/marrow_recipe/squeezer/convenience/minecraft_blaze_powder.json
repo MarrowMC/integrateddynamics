@@ -1,0 +1,19 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "item": "minecraft:blaze_rod",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:blaze_powder",
+      "count": 3
+    },
+    {
+      "item": "minecraft:blaze_powder",
+      "count": 1
+    }
+  ]
+}

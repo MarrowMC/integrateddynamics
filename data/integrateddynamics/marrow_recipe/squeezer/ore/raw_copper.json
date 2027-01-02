@@ -1,0 +1,25 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "tag": "c:ores/copper",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:raw_materials/copper",
+      "count": 4
+    },
+    {
+      "tag": "c:raw_materials/copper",
+      "count": 2,
+      "chance_bps": 5000
+    },
+    {
+      "tag": "c:raw_materials/copper",
+      "count": 2,
+      "chance_bps": 5000
+    }
+  ]
+}

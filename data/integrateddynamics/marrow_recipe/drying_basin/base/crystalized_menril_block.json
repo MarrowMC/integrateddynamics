@@ -1,0 +1,16 @@
+{
+  "type": "integrateddynamics:drying_basin",
+  "duration_ticks": 150,
+  "inputs": [
+    {
+      "fluid": "integrateddynamics:menril_resin",
+      "amount": 1000
+    }
+  ],
+  "outputs": [
+    {
+      "item": "integrateddynamics:crystalized_menril_block",
+      "count": 1
+    }
+  ]
+}

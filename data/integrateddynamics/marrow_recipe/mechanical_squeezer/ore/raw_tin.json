@@ -1,0 +1,27 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 40,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "tag": "c:ores/tin",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:raw_materials/tin",
+      "count": 3
+    },
+    {
+      "tag": "c:raw_materials/tin",
+      "count": 2,
+      "chance_bps": 5000
+    },
+    {
+      "tag": "c:raw_materials/tin",
+      "count": 2,
+      "chance_bps": 5000
+    }
+  ]
+}

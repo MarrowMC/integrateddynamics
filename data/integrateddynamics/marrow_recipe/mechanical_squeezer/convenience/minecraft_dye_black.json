@@ -1,0 +1,22 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 5,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:wither_rose",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:black_dye",
+      "count": 4
+    },
+    {
+      "item": "minecraft:black_dye",
+      "count": 2,
+      "chance_bps": 5000
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 30,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:gilded_blackstone",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:nuggets/gold",
+      "count": 4
+    },
+    {
+      "tag": "c:nuggets/gold",
+      "count": 5,
+      "chance_bps": 5000
+    }
+  ]
+}

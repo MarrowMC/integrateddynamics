@@ -1,0 +1,15 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "item": "minecraft:peony",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:pink_dye",
+      "count": 8
+    }
+  ]
+}
