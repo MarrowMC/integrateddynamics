@@ -1,5 +1,15 @@
 {
   "type": "marrow:custom_crafting",
   "id": "integrateddynamics:special/clear_part",
-  "category": "misc"
+  "category": "misc",
+  "pattern": [
+    "P"
+  ],
+  "key": {
+    "P": "#integrateddynamics:parts"
+  },
+  "result": {
+    "id": "integrateddynamics:part_display_panel",
+    "count": 1
+  }
 }

@@ -1,5 +1,15 @@
 {
   "type": "marrow:custom_crafting",
   "id": "integrateddynamics:special/clear_delay",
-  "category": "misc"
+  "category": "misc",
+  "pattern": [
+    "D"
+  ],
+  "key": {
+    "D": "integrateddynamics:delay"
+  },
+  "result": {
+    "id": "integrateddynamics:delay",
+    "count": 1
+  }
 }

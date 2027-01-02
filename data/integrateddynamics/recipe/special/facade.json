@@ -1,5 +1,16 @@
 {
   "type": "marrow:custom_crafting",
   "id": "integrateddynamics:special/facade",
-  "category": "misc"
+  "category": "misc",
+  "pattern": [
+    "FB"
+  ],
+  "key": {
+    "F": "integrateddynamics:facade",
+    "B": "minecraft:stone"
+  },
+  "result": {
+    "id": "integrateddynamics:facade",
+    "count": 1
+  }
 }

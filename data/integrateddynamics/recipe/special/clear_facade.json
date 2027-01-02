@@ -1,5 +1,15 @@
 {
   "type": "marrow:custom_crafting",
   "id": "integrateddynamics:special/clear_facade",
-  "category": "misc"
+  "category": "misc",
+  "pattern": [
+    "F"
+  ],
+  "key": {
+    "F": "integrateddynamics:facade"
+  },
+  "result": {
+    "id": "integrateddynamics:facade",
+    "count": 1
+  }
 }
