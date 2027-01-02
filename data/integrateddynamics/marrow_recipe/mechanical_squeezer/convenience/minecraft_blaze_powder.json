@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 40,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:blaze_rod",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:blaze_powder",
+      "count": 5
+    }
+  ]
+}

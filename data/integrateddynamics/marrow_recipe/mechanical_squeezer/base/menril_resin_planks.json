@@ -1,0 +1,21 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 15,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "integrateddynamics:menril_planks",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "integrateddynamics:crystalized_menril_chunk",
+      "count": 1
+    },
+    {
+      "fluid": "integrateddynamics:menril_resin",
+      "amount": 250
+    }
+  ]
+}

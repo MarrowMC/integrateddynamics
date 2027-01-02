@@ -1,0 +1,26 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "duration_ticks": 40,
+  "inputs": [
+    {
+      "tag": "c:ores/lapis",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:gems/lapis",
+      "count": 8
+    },
+    {
+      "tag": "c:gems/lapis",
+      "count": 2,
+      "chance_bps": 5000
+    },
+    {
+      "tag": "c:gems/lapis",
+      "count": 2,
+      "chance_bps": 5000
+    }
+  ]
+}

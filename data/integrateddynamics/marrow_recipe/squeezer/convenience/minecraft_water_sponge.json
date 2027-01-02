@@ -1,0 +1,19 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "item": "minecraft:wet_sponge",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:sponge",
+      "count": 1
+    },
+    {
+      "fluid": "minecraft:water",
+      "amount": 50
+    }
+  ]
+}

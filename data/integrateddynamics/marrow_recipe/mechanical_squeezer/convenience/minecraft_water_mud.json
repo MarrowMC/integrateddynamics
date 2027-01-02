@@ -1,0 +1,21 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 20,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:mud",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:dirt",
+      "count": 1
+    },
+    {
+      "fluid": "minecraft:water",
+      "amount": 250
+    }
+  ]
+}

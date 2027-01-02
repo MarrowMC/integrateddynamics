@@ -1,0 +1,19 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "item": "minecraft:breeze_rod",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:wind_charge",
+      "count": 5
+    },
+    {
+      "item": "minecraft:wind_charge",
+      "count": 1
+    }
+  ]
+}

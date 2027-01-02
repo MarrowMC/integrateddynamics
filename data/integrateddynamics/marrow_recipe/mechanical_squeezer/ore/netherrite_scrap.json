@@ -1,0 +1,22 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 40,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:ancient_debris",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:netherite_scrap",
+      "count": 1
+    },
+    {
+      "item": "minecraft:netherite_scrap",
+      "count": 1,
+      "chance_bps": 7500
+    }
+  ]
+}

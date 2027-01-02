@@ -1,0 +1,24 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "item": "minecraft:cactus",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:green_dye",
+      "count": 4
+    },
+    {
+      "item": "minecraft:green_dye",
+      "count": 2,
+      "chance_bps": 5000
+    },
+    {
+      "fluid": "minecraft:water",
+      "amount": 500
+    }
+  ]
+}

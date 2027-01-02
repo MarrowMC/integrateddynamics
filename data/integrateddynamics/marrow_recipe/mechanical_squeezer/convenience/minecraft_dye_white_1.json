@@ -1,0 +1,22 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 5,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:lily_of_the_valley",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:white_dye",
+      "count": 4
+    },
+    {
+      "item": "minecraft:white_dye",
+      "count": 2,
+      "chance_bps": 5000
+    }
+  ]
+}

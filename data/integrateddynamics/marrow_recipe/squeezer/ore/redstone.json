@@ -1,0 +1,25 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "tag": "c:ores/redstone",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:redstone",
+      "count": 8
+    },
+    {
+      "item": "minecraft:redstone",
+      "count": 2,
+      "chance_bps": 5000
+    },
+    {
+      "item": "minecraft:redstone",
+      "count": 2,
+      "chance_bps": 5000
+    }
+  ]
+}

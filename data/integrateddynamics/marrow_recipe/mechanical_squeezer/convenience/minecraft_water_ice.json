@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 20,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:ice",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "fluid": "minecraft:water",
+      "amount": 1000
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 40,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "tag": "c:ores/redstone",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:redstone",
+      "count": 12
+    },
+    {
+      "item": "minecraft:redstone",
+      "count": 2,
+      "chance_bps": 5000
+    }
+  ]
+}

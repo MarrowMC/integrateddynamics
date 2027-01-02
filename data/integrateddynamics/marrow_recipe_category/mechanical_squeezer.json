@@ -1,0 +1,12 @@
+{
+  "id": "integrateddynamics:mechanical_squeezer",
+  "title_key": "block.integrateddynamics.mechanical_squeezer",
+  "title": "Mechanical Squeezer",
+  "icon": "integrateddynamics:mechanical_squeezer",
+  "workstations": [
+    "integrateddynamics:mechanical_squeezer"
+  ],
+  "layout": "processing",
+  "energy_unit": "FE",
+  "sort_order": 20
+}

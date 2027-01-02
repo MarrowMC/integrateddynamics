@@ -1,0 +1,21 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "duration_ticks": 40,
+  "inputs": [
+    {
+      "tag": "c:ores/quartz",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:gems/quartz",
+      "count": 2
+    },
+    {
+      "tag": "c:gems/quartz",
+      "count": 1,
+      "chance_bps": 5000
+    }
+  ]
+}

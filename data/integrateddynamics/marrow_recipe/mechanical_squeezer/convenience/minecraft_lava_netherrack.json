@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 750,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:netherrack",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "fluid": "minecraft:lava",
+      "amount": 1000
+    }
+  ]
+}

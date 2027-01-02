@@ -1,0 +1,22 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 40,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "tag": "c:ores/lapis",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:gems/lapis",
+      "count": 12
+    },
+    {
+      "tag": "c:gems/lapis",
+      "count": 2,
+      "chance_bps": 5000
+    }
+  ]
+}

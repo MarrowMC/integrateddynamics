@@ -1,0 +1,12 @@
+{
+  "id": "integrateddynamics:mechanical_drying_basin",
+  "title_key": "block.integrateddynamics.mechanical_drying_basin",
+  "title": "Mechanical Drying Basin",
+  "icon": "integrateddynamics:mechanical_drying_basin",
+  "workstations": [
+    "integrateddynamics:mechanical_drying_basin"
+  ],
+  "layout": "fluid_processing",
+  "energy_unit": "FE",
+  "sort_order": 40
+}

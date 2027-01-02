@@ -1,0 +1,26 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 20,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:cactus",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:green_dye",
+      "count": 4
+    },
+    {
+      "item": "minecraft:green_dye",
+      "count": 2,
+      "chance_bps": 5000
+    },
+    {
+      "fluid": "minecraft:water",
+      "amount": 500
+    }
+  ]
+}

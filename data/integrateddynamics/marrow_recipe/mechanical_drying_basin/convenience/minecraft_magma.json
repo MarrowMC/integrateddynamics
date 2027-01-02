@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_drying_basin",
+  "duration_ticks": 100,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "fluid": "minecraft:lava",
+      "amount": 1000
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:magma_block",
+      "count": 1
+    }
+  ]
+}

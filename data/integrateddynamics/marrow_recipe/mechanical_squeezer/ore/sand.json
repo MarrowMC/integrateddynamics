@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 30,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:sandstone",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:sand",
+      "count": 2
+    }
+  ]
+}

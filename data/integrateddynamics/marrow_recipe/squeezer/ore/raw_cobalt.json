@@ -1,0 +1,21 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "duration_ticks": 40,
+  "inputs": [
+    {
+      "tag": "c:ores/cobalt",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:raw_materials/cobalt",
+      "count": 2
+    },
+    {
+      "tag": "c:raw_materials/cobalt",
+      "count": 1,
+      "chance_bps": 7500
+    }
+  ]
+}

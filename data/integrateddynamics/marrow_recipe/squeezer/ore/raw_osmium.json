@@ -1,0 +1,21 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "duration_ticks": 40,
+  "inputs": [
+    {
+      "tag": "c:ores/osmium",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:raw_materials/osmium",
+      "count": 2
+    },
+    {
+      "tag": "c:raw_materials/osmium",
+      "count": 1,
+      "chance_bps": 7500
+    }
+  ]
+}

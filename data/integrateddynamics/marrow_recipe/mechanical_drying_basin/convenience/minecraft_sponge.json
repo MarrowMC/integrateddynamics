@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_drying_basin",
+  "duration_ticks": 20,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:wet_sponge",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:sponge",
+      "count": 1
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 15,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:wet_sponge",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:sponge",
+      "count": 1
+    },
+    {
+      "fluid": "minecraft:water",
+      "amount": 50
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "type": "integrateddynamics:drying_basin",
+  "duration_ticks": 400,
+  "inputs": [
+    {
+      "item": "minecraft:clay",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:terracotta",
+      "count": 1
+    }
+  ]
+}

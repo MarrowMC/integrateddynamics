@@ -1229,3 +1229,49 @@ test "value_encoding_depth_512_and_max_clamp_stack_safety" {
     let .Some(elv2) = val_encode_text(dlv, false, 65536u32, 32u32) else { assert false; return }
     assert elv == elv2
 }
+
+test "machine recipe catalog invariants match canonical marrow_recipe export (200 recipes)" {
+    let recs: MachineRecipes = MachineRecipes.new()
+    assert recs.squeezer.len() == 72u64
+    assert recs.mech_squeezer.len() == 76u64
+    assert recs.drying.len() == 25u64
+    assert recs.mech_drying.len() == 27u64
+
+    let cfg: IdConfig = IdConfig.defaults()
+    assert cfg.mech_squeezer_rate == 80i64
+    assert cfg.mech_drying_rate == 80i64
+
+    let i: u64 = 0u64
+    while i < recs.squeezer.len() {
+        assert !recs.squeezer[i].name.is_empty() && !recs.squeezer[i].input_item.is_empty()
+        assert recs.squeezer[i].out_items.len() > 0u64 || recs.squeezer[i].out_fluid_mb > 0i64
+        let j: u64 = 0u64
+        while j < recs.squeezer[i].out_items.len() {
+            let cb: u32 = recs.squeezer[i].out_items[j].chance_bps
+            assert cb >= 1u32 && cb <= 10000u32 && recs.squeezer[i].out_items[j].count > 0i64
+            j += 1u64
+        }
+        i += 1u64
+    }
+    i = 0u64
+    while i < recs.mech_squeezer.len() {
+        assert !recs.mech_squeezer[i].name.is_empty() && !recs.mech_squeezer[i].input_item.is_empty()
+        assert recs.mech_squeezer[i].duration > 0i32
+        assert recs.mech_squeezer[i].out_items.len() > 0u64 || recs.mech_squeezer[i].out_fluid_mb > 0i64
+        i += 1u64
+    }
+    i = 0u64
+    while i < recs.drying.len() {
+        assert !recs.drying[i].name.is_empty() && recs.drying[i].duration > 0i32
+        assert !recs.drying[i].input_item.is_empty() || recs.drying[i].input_fluid_mb > 0i64
+        assert recs.drying[i].out_item_count > 0i64 || recs.drying[i].out_fluid_mb > 0i64
+        i += 1u64
+    }
+    i = 0u64
+    while i < recs.mech_drying.len() {
+        assert !recs.mech_drying[i].name.is_empty() && recs.mech_drying[i].duration > 0i32
+        assert !recs.mech_drying[i].input_item.is_empty() || recs.mech_drying[i].input_fluid_mb > 0i64
+        assert recs.mech_drying[i].out_item_count > 0i64 || recs.mech_drying[i].out_fluid_mb > 0i64
+        i += 1u64
+    }
+}

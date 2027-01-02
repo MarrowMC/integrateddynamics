@@ -1,0 +1,21 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "duration_ticks": 40,
+  "inputs": [
+    {
+      "tag": "c:ores/emerald",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:gems/emerald",
+      "count": 1
+    },
+    {
+      "tag": "c:gems/emerald",
+      "count": 1,
+      "chance_bps": 7500
+    }
+  ]
+}

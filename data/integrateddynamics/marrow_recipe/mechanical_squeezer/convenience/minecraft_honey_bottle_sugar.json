@@ -1,0 +1,22 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 20,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:honey_bottle",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:sugar",
+      "count": 5
+    },
+    {
+      "item": "minecraft:sugar",
+      "count": 1,
+      "chance_bps": 7500
+    }
+  ]
+}

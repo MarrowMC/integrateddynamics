@@ -1,0 +1,21 @@
+{
+  "type": "integrateddynamics:mechanical_drying_basin",
+  "duration_ticks": 10,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:light_gray_terracotta",
+      "count": 1
+    },
+    {
+      "fluid": "minecraft:water",
+      "amount": 250
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:terracotta",
+      "count": 1
+    }
+  ]
+}

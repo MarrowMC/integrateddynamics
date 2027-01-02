@@ -1,0 +1,15 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "item": "minecraft:lily_of_the_valley",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:white_dye",
+      "count": 4
+    }
+  ]
+}

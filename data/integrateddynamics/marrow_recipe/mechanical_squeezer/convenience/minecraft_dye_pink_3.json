@@ -1,0 +1,27 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 5,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:cactus_flower",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:pink_dye",
+      "count": 4
+    },
+    {
+      "item": "minecraft:pink_dye",
+      "count": 1,
+      "chance_bps": 5000
+    },
+    {
+      "item": "minecraft:pink_dye",
+      "count": 1,
+      "chance_bps": 5000
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "duration_ticks": 40,
+  "inputs": [
+    {
+      "tag": "c:ores/lead",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:raw_materials/lead",
+      "count": 2
+    },
+    {
+      "tag": "c:raw_materials/lead",
+      "count": 1,
+      "chance_bps": 7500
+    }
+  ]
+}

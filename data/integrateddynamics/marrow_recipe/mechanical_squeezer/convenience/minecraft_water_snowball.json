@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 10,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:snowball",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "fluid": "minecraft:water",
+      "amount": 250
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "type": "integrateddynamics:mechanical_squeezer",
+  "duration_ticks": 60,
+  "energy_per_tick": 80,
+  "inputs": [
+    {
+      "item": "minecraft:obsidian",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "tag": "c:dusts/obsidian",
+      "count": 2
+    }
+  ]
+}

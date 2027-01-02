@@ -1,0 +1,15 @@
+{
+  "type": "integrateddynamics:squeezer",
+  "inputs": [
+    {
+      "item": "integrateddynamics:proto_chorus",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "fluid": "integrateddynamics:liquid_chorus",
+      "amount": 125
+    }
+  ]
+}
